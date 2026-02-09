@@ -1,6 +1,7 @@
 /** @file Game.cpp Game loop and frame stepping. */
 
 #include "controllers/Game.h"
+#include "controllers/AudioManager.h"
 #include "controllers/EngineCore.h"
 #include "systems/HierarchySystem.h"
 #include "systems/ReactiveUI.h"
@@ -41,6 +42,16 @@ bool Game::Initialize(const std::string& configPath)
     htmlRenderer = m_core.GetHTMLRenderer();
     registry = m_core.GetRegistry();
     scriptManager = m_core.GetScriptManager();
+
+    // Apply audio config volumes
+    AudioManager &audio = AudioManager::GetInstance();
+    if (audio.IsInitialized())
+    {
+        audio.SetMasterVolume(conf.MasterVolume);
+        audio.SetMusicVolume(conf.MusicVolume);
+        audio.SetSFXVolume(conf.SFXVolume);
+        audio.SetMuted(conf.AudioMuted);
+    }
 
     // Hold splash until HTML renderer completes first frame
     if (m_core.IsSplashActive())
@@ -477,6 +488,7 @@ void Game::Shutdown()
     {
         m_sceneTarget.Shutdown();
     }
+    AudioManager::GetInstance().Shutdown();
     m_core.Shutdown();
     LOG_INFO("[Game] Shutdown complete");
 }

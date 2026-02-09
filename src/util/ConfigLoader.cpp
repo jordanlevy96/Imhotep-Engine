@@ -81,6 +81,22 @@ namespace ConfigLoader
             }
             std::cout << "[ConfigLoader] Python settings parsed" << std::endl;
 
+            // Parse audio settings (optional)
+            std::cout << "[ConfigLoader] Parsing audio settings..." << std::endl;
+            YAML::Node audio = yamlConfig["audio"];
+            if (audio)
+            {
+                if (audio["masterVolume"])
+                    config.MasterVolume = audio["masterVolume"].as<float>();
+                if (audio["musicVolume"])
+                    config.MusicVolume = audio["musicVolume"].as<float>();
+                if (audio["sfxVolume"])
+                    config.SFXVolume = audio["sfxVolume"].as<float>();
+                if (audio["muted"])
+                    config.AudioMuted = audio["muted"].as<bool>();
+            }
+            std::cout << "[ConfigLoader] Audio settings parsed" << std::endl;
+
             std::cout << "[ConfigLoader] Configuration loaded successfully from " << configPath << std::endl;
             return true;
         }

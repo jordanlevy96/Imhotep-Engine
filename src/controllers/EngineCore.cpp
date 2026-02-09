@@ -14,6 +14,7 @@
  */
 
 #include "controllers/EngineCore.h"
+#include "controllers/AudioManager.h"
 #include "controllers/ResourceManager.h"
 #include "systems/SkyBackgroundRenderer.h"
 #include "systems/SplashScreen.h"
@@ -157,6 +158,9 @@ bool EngineCore::Initialize(const std::string &logPath, const std::string &appNa
 
     // Show splash immediately after GL context is ready
     ShowSplash();
+
+    // Audio is non-fatal: log warning and continue if it fails
+    InitializeAudio();
 
     if (!InitializeHTMLRenderer())
     {
@@ -321,6 +325,17 @@ bool EngineCore::InitializeWindow(int width, int height)
     LOG_INFO("INIT - Camera: SUCCESS ({}x{})", width, height);
 
     m_windowInitialized = true;
+    return true;
+}
+
+bool EngineCore::InitializeAudio()
+{
+    AudioManager &audio = AudioManager::GetInstance();
+    if (!audio.Initialize())
+    {
+        LOG_WARNING("Audio initialization failed - game will continue without audio");
+        return false;
+    }
     return true;
 }
 

@@ -18,6 +18,7 @@
 | [doctest](https://github.com/doctest/doctest) 2.5.3 | C++ tests (`tests/`, not shipped) | MIT | CMake `FetchContent` |
 | [stb_image, stb_image_write](https://github.com/nothings/stb) | Image loading (textures, splash, UI images), scenario JPEG capture | MIT or public domain | Vendored (`external/headers/`) |
 | [tinyobjloader](https://github.com/tinyobjloader/tinyobjloader) | OBJ mesh loading | MIT | Vendored (`external/headers/`) |
+| [miniaudio](https://github.com/mackron/miniaudio) 0.11.24 | Music and sound effects | MIT-0 or public domain | Vendored (`external/headers/`) |
 | [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) | Local MCP server (`tools/mcp/`) | MIT | `tools/mcp/uv.lock` |
 
 See each project for full license text. Build tooling: [CMake](https://cmake.org/), [uv](https://github.com/astral-sh/uv), and [Homebrew](https://brew.sh/) on macOS.
