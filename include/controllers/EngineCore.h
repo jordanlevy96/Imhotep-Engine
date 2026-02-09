@@ -89,6 +89,13 @@ public:
     bool InitializeWindow(int width, int height);
 
     /**
+     * @brief Initialize audio engine (non-fatal, game continues without audio)
+     * @return true if audio initialized successfully, false otherwise
+     * @note Always returns gracefully; audio failure does not prevent engine startup
+     */
+    bool InitializeAudio();
+
+    /**
      * @brief Initialize HTML renderer (must be called after InitializeWindow)
      * @return true if successful, false otherwise
      */

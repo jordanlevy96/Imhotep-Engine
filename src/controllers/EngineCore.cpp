@@ -26,6 +26,7 @@
  */
 
 #include "controllers/EngineCore.h"
+#include "controllers/AudioManager.h"
 #include "util/Logger.h"
 #include "util/ConfigLoader.h"
 #include "util/Version.h"
@@ -149,6 +150,9 @@ bool EngineCore::Initialize(const std::string &logPath, const std::string &appNa
         return false;
     }
 
+    // Audio is non-fatal: log warning and continue if it fails
+    InitializeAudio();
+
     if (!InitializeHTMLRenderer())
     {
         LOG_CRITICAL("Failed to initialize HTMLRenderer");
@@ -214,6 +218,17 @@ bool EngineCore::InitializeWindow(int width, int height)
     LOG_INFO("INIT - Camera: SUCCESS ({}x{})", width, height);
 
     m_windowInitialized = true;
+    return true;
+}
+
+bool EngineCore::InitializeAudio()
+{
+    AudioManager &audio = AudioManager::GetInstance();
+    if (!audio.Initialize())
+    {
+        LOG_WARNING("Audio initialization failed - game will continue without audio");
+        return false;
+    }
     return true;
 }
 

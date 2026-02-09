@@ -33,4 +33,10 @@ struct Config
     std::string PythonHome = "";          ///< Python home directory (empty = auto-detect)
     std::string PythonPath = "";          ///< Additional Python module paths
     bool BundledPython = false;           ///< True if using bundled Python runtime
+
+    // Audio configuration
+    float MasterVolume = 1.0f;            ///< Master audio volume (0.0-1.0)
+    float MusicVolume = 0.7f;             ///< Music volume multiplier (0.0-1.0)
+    float SFXVolume = 1.0f;              ///< SFX volume multiplier (0.0-1.0)
+    bool AudioMuted = false;              ///< Start with audio muted
 };

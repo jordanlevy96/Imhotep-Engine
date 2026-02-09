@@ -46,6 +46,7 @@ Valid values: `TraceL3`, `TraceL2`, `TraceL1`, `Debug`, `Info`, `Warning`, `Erro
 - GLFW† (Linux: may need `brew install glfw` or `apt-get install libglfw3-dev`)
 - GLAD†
 - Quill†
+- miniaudio (single header in `external/headers/`)
 - yaml-cpp‡
 - GLM‡
 - Dear ImGui‡

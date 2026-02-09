@@ -78,6 +78,7 @@
 ```
 App (controllers/App.cpp)
 ├─► WindowManager (GLFW + OpenGL context)
+├─► AudioManager (miniaudio - music + SFX)
 ├─► Camera (3D camera for game world)
 ├─► RenderSystem (3D scene rendering)
 ├─► HTMLRendererMT (UI rendering - MULTI-THREADED)
@@ -106,6 +107,7 @@ App (controllers/App.cpp)
 | **Lua + Sol2**        | Lua scripting     | Git submodule  | In `external/`                  |
 | **Python + pybind11** | Python bindings   | Git submodule  | In `external/`                  |
 | **python-build-standalone** | Portable Python | Script-downloaded | Via `scripts/package-macos.sh` |
+| **miniaudio**         | Audio playback    | Single header  | In `external/headers/`          |
 | **yaml-cpp**          | Config parsing    | Git submodule  | In `external/`                  |
 | **Dear ImGui**        | Debug UI (legacy) | Git submodule  | In `external/`                  |
 

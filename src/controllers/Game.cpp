@@ -24,6 +24,7 @@
  */
 
 #include "controllers/Game.h"
+#include "controllers/AudioManager.h"
 #include "controllers/EngineCore.h"
 #include "systems/HierarchySystem.h"
 #include "systems/RenderSystem.h"
@@ -53,6 +54,16 @@ bool Game::Initialize()
     htmlRenderer = m_core.GetHTMLRenderer();
     registry = m_core.GetRegistry();
     scriptManager = m_core.GetScriptManager();
+
+    // Apply audio config volumes
+    AudioManager &audio = AudioManager::GetInstance();
+    if (audio.IsInitialized())
+    {
+        audio.SetMasterVolume(conf.MasterVolume);
+        audio.SetMusicVolume(conf.MusicVolume);
+        audio.SetSFXVolume(conf.SFXVolume);
+        audio.SetMuted(conf.AudioMuted);
+    }
 
     // Initialize FPS tracking
     m_fpsUpdateTime = std::chrono::high_resolution_clock::now();
@@ -317,6 +328,7 @@ void Game::Shutdown()
 {
     LOG_INFO("[Game] Shutting down");
 
+    AudioManager::GetInstance().Shutdown();
     htmlRenderer->Shutdown();
     windowManager->Shutdown();
     scriptManager->Shutdown();

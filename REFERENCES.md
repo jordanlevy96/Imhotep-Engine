@@ -87,6 +87,13 @@ This document credits the resources, libraries, and tools that made Imhotep poss
   - Self-contained Python runtime for app bundles
   - Used by `scripts/package-macos.sh` for distribution builds
 
+### Audio
+
+- **[miniaudio](https://github.com/mackron/miniaudio)** - Single-header audio library
+  - Cross-platform audio playback (CoreAudio, WASAPI, ALSA, etc.)
+  - Music streaming and SFX playback
+  - Manages its own audio thread internally
+
 ### Utilities
 
 - **[yaml-cpp](https://github.com/jbeder/yaml-cpp)** - YAML parsing
@@ -184,6 +191,7 @@ This project uses external libraries under their respective licenses:
 - **pybind11**: BSD 3-Clause License
 - **yaml-cpp**: MIT License
 - **Quill**: MIT License
+- **miniaudio**: MIT-0 License (public domain equivalent)
 
 - **python-build-standalone**: Zero-Clause BSD License
 

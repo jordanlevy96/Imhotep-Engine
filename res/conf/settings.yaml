@@ -32,3 +32,9 @@ window:
   targetFPS: 60
   windowWidth: 1400
   windowHeight: 840
+
+audio:
+  masterVolume: 1.0
+  musicVolume: 0.7
+  sfxVolume: 1.0
+  muted: false

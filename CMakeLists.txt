@@ -24,6 +24,7 @@ configure_file(
 
 add_library(core SHARED
     "src/Camera.cpp"
+    "src/controllers/AudioManager.cpp"
     "src/controllers/EngineCore.cpp"
     "src/controllers/Game.cpp"
     "src/controllers/Registry.cpp"
@@ -159,6 +160,15 @@ target_link_libraries(core PUBLIC ${core_LINKS})
 # Suppress duplicate library warnings on macOS (imgui and core both link glfw)
 if(APPLE)
     target_link_options(core PRIVATE "LINKER:-no_warn_duplicate_libraries")
+endif()
+
+# Audio frameworks (required by miniaudio)
+if(APPLE)
+    find_library(COREAUDIO_FRAMEWORK CoreAudio)
+    find_library(AUDIOTOOLBOX_FRAMEWORK AudioToolbox)
+    target_link_libraries(core PUBLIC ${COREAUDIO_FRAMEWORK} ${AUDIOTOOLBOX_FRAMEWORK})
+elseif(UNIX)
+    target_link_libraries(core PUBLIC pthread dl m)
 endif()
 
 # ============================================================================
