@@ -1,10 +1,6 @@
 /**
  * @file scene_session_bindings.cpp
  * @brief Python bindings for revision-checked authored SceneSession operations.
- * @lines ~66
- *
- * Key functions:
- * - PYBIND11_MODULE() - Expose handles, snapshots, edits, and undo to Python
  */
 #include "editor/SceneSession.h"
 

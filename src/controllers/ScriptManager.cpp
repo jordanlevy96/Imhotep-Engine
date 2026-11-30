@@ -1,16 +1,9 @@
 /**
  * @file ScriptManager.cpp
  * @brief Lua and Python VM singleton for game scripting
- * @lines ~480
  *
  * Purpose: Provides scripting interface for game logic and UI state.
  * Manages both Lua and Python virtual machines with C++ bindings.
- *
- * Key functions:
- * - Initialize() - Setup Lua + Python VMs, register C++ bindings (line ~480)
- * - Run() - Execute Lua script file (line ~157, ~5 lines)
- * - ProcessInput() - Queue input events for Lua scripts (line ~214, ~60 lines)
- * - Shutdown() - Clean up VMs (line ~603, ~35 lines)
  *
  * Lua bindings:
  * - Entity creation/destruction (Registry)

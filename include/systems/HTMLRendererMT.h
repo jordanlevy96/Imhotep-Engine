@@ -1,15 +1,6 @@
 /**
  * @file HTMLRendererMT.h
  * @brief Multi-threaded HTML/CSS renderer using litehtml and FreeType
- * @lines ~225
- *
- * Quick-stats (Public API):
- * - Initialize() - Setup GL, start render thread (line ~75)
- * - LoadHTML() / UpdateHTML() - Queue HTML for render (line ~85, 90)
- * - Render() - Upload texture to GPU (line ~95)
- * - Resize() - Handle window resize (line ~100)
- * - HandleClickEvent() - Process UI clicks (line ~110)
- * - Shutdown() - Stop render thread gracefully (line ~115)
  *
  * CRITICAL: Multi-threaded architecture
  * - Main thread: OpenGL, texture uploads, input
@@ -17,7 +8,7 @@
  * - Thread safety via m_mutex and m_bufferMutex
  *
  * Architecture: docs/architecture/UI_SYSTEM.md
- * Implementation: See src/systems/HTMLRendererMT.cpp (1380 lines)
+ * Implementation: See src/systems/HTMLRendererMT.cpp
  */
 
 #pragma once

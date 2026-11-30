@@ -1,13 +1,6 @@
 /**
  * @file SplashScreen.h
  * @brief Static splash screen displayed during engine initialization
- * @lines ~45
- *
- * Quick-stats (Public API):
- * - Initialize() - Load PNG and create GL resources (line ~30)
- * - Render() - Draw fullscreen textured quad (line ~35)
- * - Shutdown() - Release GL resources (line ~40)
- * - IsReady() - Check if splash loaded successfully (line ~42)
  *
  * Not a singleton. Created during init, destroyed after transition.
  * Uses Composite.shader and stb_image, same patterns as HTMLRendererMT.

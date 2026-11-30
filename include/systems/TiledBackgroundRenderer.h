@@ -1,14 +1,6 @@
 /**
  * @file TiledBackgroundRenderer.h
  * @brief World-centric tiled background renderer (procedural tiles + GPU cache)
- * @lines ~220
- *
- * Quick-stats (Public API):
- * - Initialize() - Create GL resources (line ~70)
- * - Shutdown() - Destroy GL resources (line ~85)
- * - Configure() - Update renderer config (line ~95)
- * - SetEnabled() - Toggle rendering (line ~105)
- * - Render() - Select tiles, upload budget, draw instanced tile grids (line ~120)
  *
  * Purpose:
  * - Renders tiled backgrounds with a GPU cache,

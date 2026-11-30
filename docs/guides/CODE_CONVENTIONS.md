@@ -65,7 +65,7 @@ Use Doxygen for public contracts when useful. Keep file headers to a short `@fil
 
 ## Logging
 
-**Library**: Quill (v7.4.0) — high-performance async logging (~12–16μs latency)
+**Library**: Quill (v11.0.2) — high-performance async logging (~12–16μs latency)
 
 ```cpp
 #include "util/Logger.h"

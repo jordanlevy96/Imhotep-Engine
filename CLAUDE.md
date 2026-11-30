@@ -112,7 +112,7 @@ See `README.md` for current build and packaging commands.
 | Task / Area | Go here |
 |-------------|---------|
 | Add UI screen, shader, component, dependency | `docs/guides/WORKFLOWS.md` |
-| Naming, Doxygen, quick-stats, logging | `docs/guides/CODE_CONVENTIONS.md` |
+| Naming, Doxygen, file headers, logging | `docs/guides/CODE_CONVENTIONS.md` |
 | UI threading, directives, events | `docs/architecture/UI_SYSTEM.md` |
 | Runtime and scene contracts | `docs/architecture/API_CONTRACTS.md` |
 | Test strategy and extending tests | `docs/architecture/TESTING.md` |

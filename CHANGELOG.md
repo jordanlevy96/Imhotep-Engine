@@ -9,6 +9,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Editor scene authoring** (#18): open, edit, create, and save authored YAML scenes
+  - Guarded open/save, transform edits, scene creation, and assignment of existing resources
+  - Scene module/capability settings and owned Play/Stop sessions that never write runtime entities back to YAML
+  - Validation of reference-scene fields and runtime module contracts
+- **MCP server** (#19): `tools/mcp/` stdio server built on the official MCP Python SDK
+  - Read-only profile for saved scene inspection and resource listing
+  - Session profile with revision-checked in-memory scene edits
+  - Opt-in same-user Unix socket (`--mcp-snapshot-socket`) for live Editor scene snapshots
+- **Deterministic scenario capture** (#20): seeded engine-owned input scenario for VaporQube
+  - Captures selected frames or a bounded 60 Hz JPEG sequence with synchronized HUD state
+  - Suppresses physical input while a scenario runs; rejects capture while background tiles are pending
+- **macOS CI** (#16): GitHub Actions builds and runs headless CTest targets on pull requests and `develop`
+
+### Fixed
+- Lua scene and script load failures now propagate and abort scene loading (#12)
+- Engine subsystems shut down in dependency order, with GL resources released while the context is current (#14)
+- Registry tracks entity liveness so destroyed entities are excluded from lookups and counts (#15)
+- Re-adding a component to an entity updates it in place instead of duplicating it (#13)
+
+### Documentation
+- Documentation overhaul (#17): shorter index and guides, four architecture diagrams, obsolete docs removed
+- Slimmed CLAUDE.md and added `docs/guides/WORKFLOWS.md` and `docs/guides/CODE_CONVENTIONS.md`
+- Corrected Registry headers that described it as EnTT-based (it uses custom SparseSet storage)
+
+### Removed
+- `@lines` line counts and line-numbered function indexes from source file headers (they drifted by design)
+- Tracked IDE state (`.vs/`, per-machine `.vscode` files), stray root debug images, and the stale `external/imgui` submodule entry
+
+---
+
+## [0.2.2] - 2026-03-16
+
+### Fixed
+- Splash-screen hang when `EventQueue` is nil during `glfwPollEvents`
+
+### Changed
+- Reformatted VaporQube `game.html` and set the title to VAPORQUBE
+
+---
+
+## [0.2.1] - 2026-03-16
+
+### Fixed
+- VaporQube border entities are destroyed on reset, fixing a visual bug when switching from mini to standard mode
+
+---
+
+## [0.2.0] - 2026-03-08
+
 ### Changed
 - **VaporQube Rename**: Renamed game internals from "Tetris" to "VaporQube" with generic script names
   - `res/games/tetris/` → `res/games/vaporqube/` (directory rename)
@@ -26,8 +76,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `IMHOTEP_GAME_NAME` and `IMHOTEP_GAME_CONFIG` CMake cache variables
   - Compile-time config resolution via PathResolver
   - Linux RPATH set to `$ORIGIN` for portable installs
+- Reduced per-frame UI/renderer log spam by downgrading noisy logs
+- Upgraded Quill v7.4.0 → v11.0.2 for MSVC compatibility
 
 ### Added
+- **Splash screen** during engine initialization
+- **VaporQube gameplay**: SRS rotation, T-spin detection, pause state, and a 4-wide mini mode
+- **Vaporwave background**: tiled procedural ground, sky pass, and mountain silhouettes (#11)
+- **Editor hover effects** via `@mouseenter`/`@mouseleave` UI events (#10)
+- **Engine regression tests**: smoke test (`--smoke-test`), C++ unit tests, and click-event integration test (`--click-test`)
 - **Cross-Platform Export Script**: `scripts/export.sh` builds distributable packages
   - macOS → `.dmg`, Linux → `.tar.gz`, Windows → `.zip`
   - Usage: `./scripts/export.sh --game vaporqube [--skip-python]`
@@ -80,8 +137,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Updated CLAUDE.md with quick-stats pattern and usage examples
 - Updated dependency docs after legacy renderer/UI cleanup
 
-### Changed
-- Reduced per-frame UI/renderer log spam by downgrading noisy logs
 
 ### Removed
 - Legacy single-threaded `HTMLRenderer` implementation and header (fully replaced by `HTMLRendererMT`)
@@ -120,6 +175,7 @@ First versioned release. This version encompasses all development from project i
 ## Development History
 
 The following sections document the chronological development history prior to semantic versioning.
+This repository's git history begins December 2, 2023; entries before that date are not reflected in it.
 
 ---
 
@@ -401,4 +457,4 @@ The following sections document the chronological development history prior to s
 
 ---
 
-_Last Updated: March 6, 2026_
+_Last Updated: November 30, 2026_

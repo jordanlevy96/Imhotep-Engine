@@ -1,16 +1,10 @@
 /**
  * @file TiledBackgroundRenderer.cpp
  * @brief World-centric tiled background renderer (procedural tiles + GPU cache)
- * @lines ~520
  *
  * Purpose:
  * - Renders a ground plane behind the scene by drawing a set of stable world tiles.
  * - Tiles are procedurally generated on CPU (RGBA8) and cached on GPU in a texture array.
- *
- * Key functions:
- * - Initialize() - Create shader, VAO/VBO, and texture array cache (line ~40, ~120 lines)
- * - Render() - Select tiles, budget uploads, render instanced quads (line ~165, ~170 lines)
- * - GenerateTileRGBA8() - Procedural neon grid tile generator (line ~360, ~130 lines)
  *
  * Design notes:
  * - Avoids camera-centric clipmaps; tile keys are stable (lod,x,y).

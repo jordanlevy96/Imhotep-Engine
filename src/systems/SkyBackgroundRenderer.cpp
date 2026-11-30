@@ -1,15 +1,10 @@
 /**
  * @file SkyBackgroundRenderer.cpp
  * @brief Fullscreen sky gradient + sun background pass
- * @lines ~240
  *
  * Purpose:
  * - Draws a fullscreen sky gradient behind the scene (Milestone 2).
  * - Keeps sky rendering decoupled from the tiled ground renderer.
- *
- * Key functions:
- * - Initialize() - Load shader and create VAO for fullscreen triangle (line ~45, ~70 lines)
- * - Render() - Configure uniforms and draw with depth writes disabled (line ~135, ~70 lines)
  */
 
 #include "systems/SkyBackgroundRenderer.h"

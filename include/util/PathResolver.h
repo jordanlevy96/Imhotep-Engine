@@ -1,16 +1,9 @@
 /**
  * @file PathResolver.h
  * @brief Runtime path detection for development vs installed bundle modes
- * @lines ~45
  *
  * Purpose: Detect whether running from build directory or installed app bundle
  * and resolve resource paths accordingly.
- *
- * Quick-stats (Public API):
- * - GetExecutableDir() - Returns absolute path to executable's directory
- * - IsInstalledBundle() - True if running from installed bundle (.app on macOS, res/ next to exe on Win/Linux)
- * - GetResourcePath() - Resolves res/ location based on runtime environment (macOS bundle, Win/Linux flat dir, or dev mode)
- * - GetBundledPythonHome() - Returns bundled Python path or empty string
  */
 
 #pragma once
