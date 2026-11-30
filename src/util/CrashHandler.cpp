@@ -247,6 +247,13 @@ namespace imhotep
 #elif defined(__linux__) && defined(__aarch64__)
             pc = reinterpret_cast<void *>(static_cast<const ucontext_t *>(context)->uc_mcontext.pc);
             return true;
+#elif defined(__APPLE__) && defined(__aarch64__)
+            pc = reinterpret_cast<void *>(
+                __darwin_arm_thread_state64_get_pc(static_cast<const ucontext_t *>(context)->uc_mcontext->__ss));
+            return true;
+#elif defined(__APPLE__) && defined(__x86_64__)
+            pc = reinterpret_cast<void *>(static_cast<const ucontext_t *>(context)->uc_mcontext->__ss.__rip);
+            return true;
 #else
             (void)context;
             pc = nullptr;
@@ -264,11 +271,48 @@ namespace imhotep
             return *reinterpret_cast<void *const *>(uc->uc_mcontext.gregs[REG_RSP]);
 #elif defined(__linux__) && defined(__aarch64__)
             return reinterpret_cast<void *>(static_cast<const ucontext_t *>(context)->uc_mcontext.regs[30]); // LR
+#elif defined(__APPLE__) && defined(__aarch64__)
+            return reinterpret_cast<void *>(
+                __darwin_arm_thread_state64_get_lr(static_cast<const ucontext_t *>(context)->uc_mcontext->__ss));
+#elif defined(__APPLE__) && defined(__x86_64__)
+            return *reinterpret_cast<void *const *>(static_cast<const ucontext_t *>(context)->uc_mcontext->__ss.__rsp);
 #else
             (void)context;
             return nullptr;
 #endif
         }
+
+#if defined(__APPLE__) && defined(IMHOTEP_HAS_EXECINFO)
+        /// macOS backtrace() walks frame pointers from the handler, which skips the function
+        /// that faulted (leaf functions keep no frame record). Insert its PC after _sigtramp.
+        void InsertFaultingPc(void **frames, int &frameCount, void *pc)
+        {
+            int insertAt = 0;
+            for (int i = 0; i < frameCount; ++i)
+            {
+                if (frames[i] == pc)
+                {
+                    return; // already present
+                }
+                Dl_info info{};
+                if (insertAt == 0 && dladdr(frames[i], &info) != 0 && info.dli_sname != nullptr &&
+                    std::strcmp(info.dli_sname, "_sigtramp") == 0)
+                {
+                    insertAt = i + 1;
+                }
+            }
+            if (frameCount >= kMaxFrames)
+            {
+                frameCount = kMaxFrames - 1;
+            }
+            for (int i = frameCount; i > insertAt; --i)
+            {
+                frames[i] = frames[i - 1];
+            }
+            frames[insertAt] = pc;
+            ++frameCount;
+        }
+#endif
 
         void FatalSignalHandler(int sig, siginfo_t *info, void *context)
         {
@@ -337,6 +381,12 @@ namespace imhotep
                 else
                 {
                     frameCount = backtrace(frames, kMaxFrames);
+#if defined(__APPLE__)
+                    if (havePc)
+                    {
+                        InsertFaultingPc(frames, frameCount, pc);
+                    }
+#endif
                 }
 #endif
             }
