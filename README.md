@@ -20,7 +20,7 @@ Imhotep is an experimental C++ game engine focused on a data-driven ECS, Lua-aut
 - Python 3 development files when `IMHOTEP_ENABLE_PYTHON=ON`
 - Git submodules initialized recursively
 
-Vendored dependencies provide GLAD plus Git submodules for GLM, litehtml, Lua/sol2, pybind11, ImGui, and yaml-cpp. CMake downloads Quill and GLFW with `FetchContent`; OpenGL and FreeType are system packages.
+Vendored dependencies provide GLAD plus Git submodules for GLM, litehtml, Lua/sol2, pybind11, and yaml-cpp. CMake downloads Quill and GLFW with `FetchContent`; OpenGL and FreeType are system packages.
 
 macOS with Homebrew:
 

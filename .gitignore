@@ -45,7 +45,11 @@ logs/
 *.app
 
 # IDEs and editors
-.vscode/
+# Shared VS Code run/debug config is tracked; per-machine settings are not
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+.vs/
 .cache/
 .idea/
 *.code-workspace
@@ -59,4 +63,6 @@ logs/
 res/terrain/
 
 # Temporary files
+# Debug captures written to the repo root
+/*.png
 Testing/
