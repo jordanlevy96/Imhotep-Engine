@@ -433,6 +433,12 @@ if(IMHOTEP_BUILD_TESTS)
         COMMAND imhotep-registry-liveness-tests
     )
 
+    add_executable(imhotep-script-manager-shutdown-tests
+        "tests/ScriptManagerShutdownTests.cpp"
+    )
+    target_link_libraries(imhotep-script-manager-shutdown-tests PRIVATE core)
+    add_test(NAME engine.script-manager-shutdown COMMAND imhotep-script-manager-shutdown-tests)
+
     add_executable(imhotep-editor-template-tests
         "tests/EditorTemplateTests.cpp"
         "src/editor/UITemplateManager.cpp"

@@ -1077,11 +1077,21 @@ void ScriptManager::Initialize()
 
 void ScriptManager::Shutdown()
 {
-    // Shutdown Lua
+    // Shutdown Lua: close the VM now, not in the static destructor at exit.
+    // Closing runs __gc on every userdata still reachable from Lua (e.g.
+    // RenderComponent -> Mesh), and those finalizers call into OpenGL. They
+    // must run while the GL context is alive, i.e. before WindowManager
+    // shuts down. Move-assigning a fresh state closes the old lua_State.
     lua["GameManager"] = sol::lua_nil;
-    lua.collect_garbage();
+    lua = sol::state();
+    LOG_INFO("SHUTDOWN - Lua");
 
 #ifdef USE_PYTHON_SCRIPTING
+    if (!guard)
+    {
+        return; // Python was never started
+    }
+
     // Shutdown Python
     try
     {
