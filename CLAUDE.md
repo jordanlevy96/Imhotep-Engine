@@ -129,6 +129,7 @@ See `README.md` for current build and packaging commands.
 ```
 include/          Headers (.h): components/, controllers/, systems/, util/
 src/              Implementations (.cpp) — mirrors include/
+  games/<game>/   Game-specific C++ (e.g. VaporQube tests); linked into the game executable, not core
 res/
   ui/             Editor/test templates, styles, and Lua state
   shaders/        GLSL shaders (Basic, Composite, Lighting, Picking, …)

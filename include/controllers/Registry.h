@@ -353,12 +353,22 @@ public:
     static std::shared_ptr<RenderComponent> CreateRenderComponent(const std::string &shaderSrc, const std::string &meshSrc);
 
     /**
+     * @brief Attach a Lighting component that references a named light entity
+     * @param entity Entity to light
+     * @param lightName Name of the live light entity
+     * @return false (and nothing attached) if no live entity has that name
+     */
+    static bool AttachLighting(EntityID entity, const std::string &lightName);
+
+    /**
      * @brief Create cube entity (Lua helper)
      * @param cubeComp RenderComponent for cube
      * @param pos Position vector
      * @param color Color vector
+     * @param lightName Name of the light entity the cube is lit by (unlit if not found)
      */
-    static void CreateCube(std::shared_ptr<RenderComponent> cubeComp, glm::vec3 pos, glm::vec3 color);
+    static void CreateCube(std::shared_ptr<RenderComponent> cubeComp, glm::vec3 pos, glm::vec3 color,
+                           const std::string &lightName);
 
     /**
      * @brief Attach Lua script to entity

@@ -21,7 +21,7 @@ The hosted macOS runner cannot create the GLFW NSGL pixel format required by `en
 
 ## Click test
 
-`Game::RunClickTest()` queries the rendered bounds for `onStartGame`, converts the center to window coordinates, dispatches it through the renderer hit test, and checks that Lua state changed. It does not generate an operating-system mouse event.
+`VaporQube::RunClickTest()` (`src/games/vaporqube/VaporQubeTests.cpp`) queries the rendered bounds for `onStartGame`, converts the center to window coordinates, dispatches it through the renderer hit test, and checks that Lua state changed. It does not generate an operating-system mouse event.
 
 ## Adding tests
 
