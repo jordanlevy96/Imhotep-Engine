@@ -80,12 +80,19 @@ LOG_CRITICAL("OpenGL context creation failed");
 
 **Output**: `logs/imhotep.log` (also echoed to console). Initialized automatically via `Logger::GetInstance()`.
 
-**Build-time verbosity** (default: Info):
+**Verbosity** (default: Info). Highest precedence first:
 
 ```bash
-cmake -DIMHOTEP_LOG_LEVEL=Info ..
-# Values: TraceL3, TraceL2, TraceL1, Debug, Info, Warning, Error, Critical, Off
+./imhotep --log-level debug            # also: ./imhotep-editor --log-level debug
+IMHOTEP_LOG_LEVEL=debug ./imhotep      # environment variable
+cmake -DIMHOTEP_LOG_LEVEL=Info ..      # build default
+# Values (case-insensitive): TraceL3, TraceL2, TraceL1, Debug, Info, Warning, Error, Critical, Off
 ```
+
+**Crashes**: `CrashHandler::Install()` (called first in both `main()`s) prints a stack trace to
+stderr on SIGSEGV/SIGBUS/SIGILL/SIGFPE/SIGABRT or an uncaught exception, writes it to the log,
+and flushes pending log lines before the process dies. Frames show `module+offset`; resolve an
+unnamed frame with `addr2line -C -f -e <module> <offset>` (Linux) or `atos` (macOS).
 
 ---
 

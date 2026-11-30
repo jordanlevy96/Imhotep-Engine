@@ -48,7 +48,7 @@ Tests are built by default. Useful options:
 | `IMHOTEP_GAME_CONFIG` | `games/vaporqube/conf/settings.yaml` | Config path relative to `res/` |
 | `IMHOTEP_ENABLE_PYTHON` | `ON` | Enable embedded Python |
 | `IMHOTEP_BUILD_TESTS` | `ON` | Build CTest targets |
-| `IMHOTEP_LOG_LEVEL` | `Info` | Compile-time log level |
+| `IMHOTEP_LOG_LEVEL` | `Info` | Default log level (override at runtime with `--log-level` or the `IMHOTEP_LOG_LEVEL` env var) |
 
 For a smaller Lua-only build:
 

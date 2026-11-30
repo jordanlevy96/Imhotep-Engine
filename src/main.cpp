@@ -1,4 +1,6 @@
 #include <controllers/Game.h>
+#include "util/CrashHandler.h"
+#include "util/Logger.h"
 #include "util/PathResolver.h"
 #include <algorithm>
 #include <cstring>
@@ -10,6 +12,14 @@
 
 int main(int argc, char* argv[])
 {
+    imhotep::CrashHandler::Install();
+
+    // Flush and stop the logger on every return path, before static destructors run.
+    struct LoggerShutdown
+    {
+        ~LoggerShutdown() { imhotep::Logger::GetInstance().Shutdown(); }
+    } loggerShutdown;
+
     // Check for flags
     bool smokeTest = false;
     bool clickTest = false;
@@ -100,6 +110,15 @@ int main(int argc, char* argv[])
                 std::cerr << "Video capture frame count must be between 1 and 300.\n";
                 return 2;
             }
+        }
+        else if (std::strcmp(argv[i], "--log-level") == 0)
+        {
+            if (i + 1 >= argc || !imhotep::Logger::GetInstance().SetLogLevel(argv[i + 1]))
+            {
+                std::cerr << "Usage: imhotep --log-level <trace_l3|trace_l2|trace_l1|debug|info|warning|error|critical|off>\n";
+                return 2;
+            }
+            ++i;
         }
         else if (std::strcmp(argv[i], "--config") == 0 && i + 1 < argc)
         {

@@ -7,6 +7,7 @@
 
 #include "quill/LogMacros.h"
 #include "quill/Logger.h"
+#include <optional>
 #include <string>
 
 namespace imhotep
@@ -34,6 +35,7 @@ namespace imhotep
          * @param log_file Path to log file (default: logs/imhotep.log)
          * @note Safe to call multiple times, only initializes once
          * @note Must be called before any LOG_* macros
+         * @note Log level precedence: SetLogLevel() > IMHOTEP_LOG_LEVEL env var > build default
          * @return True if successful
          */
         bool Initialize(const std::string &log_file = "logs/imhotep.log");
@@ -49,6 +51,31 @@ namespace imhotep
          */
         void Shutdown();
 
+        /**
+         * @brief Set the active log level by name (e.g. "debug", "info", "warning")
+         *
+         * May be called before Initialize(): the level is then applied when the logger
+         * starts and takes precedence over the IMHOTEP_LOG_LEVEL environment variable.
+         *
+         * @param level Case-insensitive level name: trace_l3, trace_l2, trace_l1, debug,
+         *              info, warning, error, critical, off
+         * @return False if the name is not a known level (current level is unchanged)
+         */
+        bool SetLogLevel(const std::string &level);
+
+        /**
+         * @brief Check whether a string names a known log level
+         * @param level Level name, as accepted by SetLogLevel()
+         * @return True if the name is valid
+         */
+        static bool IsValidLogLevel(const std::string &level);
+
+        /**
+         * @brief Block until all pending log lines are written to the sinks
+         * @note No-op if the logger is not running
+         */
+        void Flush();
+
     private:
         Logger() = default;
         ~Logger() = default;
@@ -56,8 +83,9 @@ namespace imhotep
         Logger(const Logger &) = delete;
         Logger &operator=(const Logger &) = delete;
 
-        quill::Logger *m_logger = nullptr; ///< Underlying Quill logger instance
-        bool m_initialized = false;        ///< Initialization flag
+        quill::Logger *m_logger = nullptr;        ///< Underlying Quill logger instance
+        bool m_initialized = false;               ///< Initialization flag
+        std::optional<quill::LogLevel> m_level;   ///< Level set via SetLogLevel() before Initialize()
     };
 
 } // namespace imhotep
