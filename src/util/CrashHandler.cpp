@@ -131,7 +131,7 @@ namespace imhotep
             LOG_CRITICAL("CRASH: {}", reason);
             if (traceNote != nullptr)
             {
-                LOG_CRITICAL("Full stack trace unavailable: {}. Showing faulting PC and return address.", traceNote);
+                LOG_CRITICAL("Full stack trace unavailable: {}. Showing the faulting PC and its caller where known.", traceNote);
             }
             LOG_CRITICAL("Stack trace ({} frames):", frameCount);
             for (int i = 0; i < frameCount; ++i)
@@ -236,26 +236,35 @@ namespace imhotep
         volatile sig_atomic_t g_unwinding = 0;
         sigjmp_buf g_unwindRecovery;
 
-        /// Faulting PC and the most likely return address, read from the signal context.
-        /// Returns false on platforms where the register layout is not handled here.
-        bool ReadFaultContext(void *context, void *&pc, void *&caller)
+        /// Faulting PC from the signal context. Returns false on unhandled platforms.
+        bool ReadFaultPc(void *context, void *&pc)
         {
 #if defined(__linux__) && defined(__x86_64__)
-            const ucontext_t *uc = static_cast<const ucontext_t *>(context);
-            pc = reinterpret_cast<void *>(uc->uc_mcontext.gregs[REG_RIP]);
-            // After a call to a bad address, the return address is on top of the stack.
-            caller = *reinterpret_cast<void *const *>(uc->uc_mcontext.gregs[REG_RSP]);
+            pc = reinterpret_cast<void *>(static_cast<const ucontext_t *>(context)->uc_mcontext.gregs[REG_RIP]);
             return true;
 #elif defined(__linux__) && defined(__aarch64__)
-            const ucontext_t *uc = static_cast<const ucontext_t *>(context);
-            pc = reinterpret_cast<void *>(uc->uc_mcontext.pc);
-            caller = reinterpret_cast<void *>(uc->uc_mcontext.regs[30]); // link register
+            pc = reinterpret_cast<void *>(static_cast<const ucontext_t *>(context)->uc_mcontext.pc);
             return true;
 #else
             (void)context;
             pc = nullptr;
-            caller = nullptr;
             return false;
+#endif
+        }
+
+        /// Most likely return address of the faulting frame. On x86-64 this reads the stack,
+        /// which can itself fault (e.g. stack overflow), so call it under the unwind guard.
+        void *ReadFaultCaller(void *context)
+        {
+#if defined(__linux__) && defined(__x86_64__)
+            // After a call to a bad address, the return address is on top of the stack.
+            const ucontext_t *uc = static_cast<const ucontext_t *>(context);
+            return *reinterpret_cast<void *const *>(uc->uc_mcontext.gregs[REG_RSP]);
+#elif defined(__linux__) && defined(__aarch64__)
+            return reinterpret_cast<void *>(static_cast<const ucontext_t *>(context)->uc_mcontext.regs[30]); // LR
+#else
+            (void)context;
+            return nullptr;
 #endif
         }
 
@@ -310,30 +319,40 @@ namespace imhotep
             void *pc = nullptr;
             void *caller = nullptr;
             Dl_info pcInfo{};
-            const bool havePc = ReadFaultContext(context, pc, caller);
+            const bool havePc = ReadFaultPc(context, pc);
             const bool pcUnmapped = havePc && dladdr(pc, &pcInfo) == 0;
 
-#ifdef IMHOTEP_HAS_EXECINFO
-            if (!pcUnmapped)
+            // Anything below may fault again (bad stack pointer, unwinder reading unmapped
+            // code); the reentrant handler then jumps back here and we report what we have.
+            g_unwinding = 1;
+            if (sigsetjmp(g_unwindRecovery, 1) == 0)
             {
-                g_unwinding = 1;
-                if (sigsetjmp(g_unwindRecovery, 1) == 0)
+                if (pcUnmapped)
+                {
+                    caller = ReadFaultCaller(context);
+                }
+#ifdef IMHOTEP_HAS_EXECINFO
+                else
                 {
                     frameCount = backtrace(frames, kMaxFrames);
                 }
-                else
-                {
-                    frameCount = 0;
-                    traceNote = "stack unwinding faulted";
-                }
-                g_unwinding = 0;
-            }
 #endif
+            }
+            else
+            {
+                frameCount = 0;
+                caller = nullptr;
+                traceNote = "stack unwinding faulted";
+            }
+            g_unwinding = 0;
+
             if (frameCount == 0 && havePc)
             {
-                frames[0] = pc;
-                frames[1] = caller;
-                frameCount = 2;
+                frames[frameCount++] = pc;
+                if (caller != nullptr)
+                {
+                    frames[frameCount++] = caller;
+                }
                 if (traceNote == nullptr)
                 {
                     traceNote = "crashed outside any loaded module (call into unloaded code?)";
@@ -344,7 +363,7 @@ namespace imhotep
             {
                 WriteStderr("Full stack trace unavailable: ");
                 WriteStderr(traceNote);
-                WriteStderr(". Showing faulting PC and return address.\n");
+                WriteStderr(". Showing the faulting PC and its caller where known.\n");
             }
             WriteStderr("Stack trace:\n");
 #ifdef IMHOTEP_HAS_EXECINFO

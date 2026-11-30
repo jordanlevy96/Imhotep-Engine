@@ -83,6 +83,14 @@ __attribute__((noinline)) void CrashViaUnmappedCall()
     g_afterCall = 1; // prevents a tail call, so the return address stays in this function
 }
 
+// Unbounded recursion on the main thread overflows the stack into its guard page.
+__attribute__((noinline)) int OverflowStack(int depth)
+{
+    volatile char padding[4096];
+    padding[0] = static_cast<char>(depth);
+    return OverflowStack(depth + 1) + padding[0];
+}
+
 int main()
 {
     // Segfault: stack trace and the last log lines must reach the log file.
@@ -119,6 +127,21 @@ int main()
         Expect(log.find("CrashViaUnmappedCall") != std::string::npos, "unmapped-call trace should name the caller");
     }
 #endif
+
+    // Stack overflow: the handler runs on the alternate stack and must still flush the log.
+    {
+        const std::string logPath = "logs/crash-handler-overflow.log";
+        const int status = RunInChild([&]()
+                                      {
+                                          StartLogger(logPath);
+                                          LOG_INFO("marker-before-overflow");
+                                          OverflowStack(0);
+                                      });
+        const std::string log = ReadFile(logPath);
+        Expect(WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV, "overflow child should die from SIGSEGV");
+        Expect(log.find("marker-before-overflow") != std::string::npos, "log line before overflow was lost");
+        Expect(log.find("CRASH: SIGSEGV") != std::string::npos, "overflow crash reason missing from log");
+    }
 
     // Uncaught exception: message and stack trace logged, process aborts.
     {
