@@ -23,8 +23,10 @@
 #include <dlfcn.h>
 #include <pthread.h>
 #include <setjmp.h>
-#include <ucontext.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <ucontext.h> // macOS rejects this header without _XOPEN_SOURCE; only Linux reads it
+#endif
 #if __has_include(<execinfo.h>)
 #include <execinfo.h>
 #define IMHOTEP_HAS_EXECINFO 1
