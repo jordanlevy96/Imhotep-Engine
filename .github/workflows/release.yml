@@ -9,34 +9,9 @@ env:
   GAME: vaporqube
 
 jobs:
-  build-macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Install dependencies
-        run: brew install freetype
-
-      - name: Read app name
-        id: app
-        run: |
-          APP_NAME=$(grep 'appName:' "res/games/${{ env.GAME }}/conf/settings.yaml" | head -1 | sed 's/.*appName:[[:space:]]*//')
-          echo "name=$APP_NAME" >> "$GITHUB_OUTPUT"
-
-      - name: Build
-        run: |
-          ./scripts/export.sh --game ${{ env.GAME }} --skip-python
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.app.outputs.name }}-macos
-          path: dist/*.dmg
-
   build-linux:
-    runs-on: ubuntu-latest
+    # Pinned: the yaml-cpp submodule does not compile with GCC 15 (ubuntu-26.04).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,7 +70,7 @@ jobs:
           path: dist/*.zip
 
   release:
-    needs: [build-macos, build-linux, build-windows]
+    needs: [build-linux, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -119,6 +94,5 @@ jobs:
           name: ${{ steps.app.outputs.name }} ${{ github.ref_name }}
           generate_release_notes: true
           files: |
-            artifacts/${{ steps.app.outputs.name }}-macos/*.dmg
             artifacts/${{ steps.app.outputs.name }}-linux/*.tar.gz
             artifacts/${{ steps.app.outputs.name }}-windows/*.zip
