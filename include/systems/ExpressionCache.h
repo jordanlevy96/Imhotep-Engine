@@ -59,6 +59,7 @@ public:
         std::string source;                 ///< Original expression text
         sol::protected_function compiled;   ///< Precompiled Lua function
         std::set<std::string> dependencies; ///< State paths this expression reads (for Phase 2)
+        std::string lastError;              ///< Last evaluation error, logged once until it changes
     };
 
     ExpressionCache() = default;
@@ -85,6 +86,7 @@ public:
      * @param env Environment table (state table) for expression evaluation
      * @return Evaluation result as sol::object
      * @note Returns sol::nil on error
+     * @note env is used directly as the expression's _ENV (no per-call table allocation)
      */
     sol::object Evaluate(uint32_t exprId, sol::table& env);
 
@@ -105,6 +107,13 @@ public:
      * @note Returns false on error
      */
     bool EvaluateAsBool(uint32_t exprId, sol::table& env);
+
+    /**
+     * @brief Convert a Lua value to the text shown by {{ }} interpolation
+     * @return "" for nil, integers without decimals, other numbers with two decimals,
+     *         "true"/"false" for booleans and "<object>" for tables/functions
+     */
+    static std::string ToDisplayString(const sol::object& obj);
 
     /**
      * @brief Get dependencies for an expression (for Phase 2 dependency tracking)
@@ -164,7 +173,7 @@ private:
 
     sol::state* m_lua = nullptr;                                    ///< Lua state reference
     std::vector<CompiledExpression> m_expressions;                  ///< Compiled expressions by ID
-    std::unordered_map<std::string, uint32_t> m_sourceToId;         ///< Expression source → ID lookup
+    std::unordered_map<std::string, uint32_t> m_sourceToId;         ///< Expression source → ID lookup (UINT32_MAX = failed to compile)
     static const std::set<std::string> s_emptyDeps;                 ///< Empty set for invalid lookups
 
     // Statistics

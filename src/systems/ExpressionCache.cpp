@@ -24,6 +24,8 @@
 
 #include "systems/ExpressionCache.h"
 #include "util/Logger.h"
+#include <cmath>
+#include <cstdio>
 #include <regex>
 
 // Static empty set for invalid lookups
@@ -43,7 +45,7 @@ uint32_t ExpressionCache::GetOrCompile(const std::string& expression)
         return UINT32_MAX;
     }
 
-    // Check if already compiled
+    // Check if already compiled (or already known to be invalid)
     auto it = m_sourceToId.find(expression);
     if (it != m_sourceToId.end())
     {
@@ -58,7 +60,10 @@ uint32_t ExpressionCache::GetOrCompile(const std::string& expression)
     sol::protected_function compiled = CompileExpression(expression);
     if (!compiled.valid())
     {
+        // Remember the failure so a broken template expression is reported once
+        // instead of being recompiled (and logged) on every render.
         LOG_ERROR("[ExpressionCache] Failed to compile expression: {}", expression);
+        m_sourceToId[expression] = UINT32_MAX;
         return UINT32_MAX;
     }
 
@@ -173,10 +178,15 @@ sol::object ExpressionCache::Evaluate(uint32_t exprId, sol::table& env)
         return sol::nil;
     }
 
-    const CompiledExpression& expr = m_expressions[exprId];
+    CompiledExpression& expr = m_expressions[exprId];
 
-    // Set the environment for the function
-    sol::environment funcEnv(*m_lua, sol::create, env);
+    // Use the caller's table directly as _ENV. Expressions are compiled as
+    // "return <expr>", so they cannot assign globals and need no wrapper table;
+    // this avoids allocating a fresh environment table on every evaluation.
+    lua_State *L = env.lua_state();
+    env.push();
+    sol::environment funcEnv(L, -1);
+    lua_pop(L, 1);
     sol::set_environment(funcEnv, expr.compiled);
 
     // Call the function
@@ -185,45 +195,60 @@ sol::object ExpressionCache::Evaluate(uint32_t exprId, sol::table& env)
     if (!result.valid())
     {
         sol::error err = result;
-        LOG_ERROR("[ExpressionCache] Evaluation error for '{}': {}", expr.source, err.what());
+        std::string message = err.what();
+        // Log each distinct failure once; templates re-evaluate every render.
+        if (message != expr.lastError)
+        {
+            LOG_ERROR("[ExpressionCache] Evaluation error for '{}': {}", expr.source, message);
+            expr.lastError = std::move(message);
+        }
         return sol::nil;
     }
 
+    if (!expr.lastError.empty())
+    {
+        expr.lastError.clear();
+    }
     return result.get<sol::object>();
 }
 
-std::string ExpressionCache::EvaluateAsString(uint32_t exprId, sol::table& env)
+std::string ExpressionCache::ToDisplayString(const sol::object& obj)
 {
-    sol::object obj = Evaluate(exprId, env);
-
     if (!obj.valid() || obj.get_type() == sol::type::lua_nil)
     {
         return "";
     }
 
-    if (obj.is<std::string>())
+    switch (obj.get_type())
     {
+    case sol::type::string:
         return obj.as<std::string>();
-    }
-    else if (obj.is<double>())
+    case sol::type::number:
     {
-        // Check double before int — Lua numbers are all doubles,
-        // and sol2's is<int>() returns true for any number (truncating).
-        double val = obj.as<double>();
-        if (val == static_cast<int>(val))
+        // Lua numbers may be integers or floats; print whole numbers without decimals.
+        // Range-check before converting so huge values don't overflow (UB).
+        const double val = obj.as<double>();
+        char buf[64];
+        if (std::isfinite(val) && val == std::trunc(val) && std::fabs(val) < 9.0e15)
         {
-            return std::to_string(static_cast<int>(val));
+            std::snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(val));
         }
-        char buf[32];
-        snprintf(buf, sizeof(buf), "%.2f", val);
+        else
+        {
+            std::snprintf(buf, sizeof(buf), "%.2f", val);
+        }
         return buf;
     }
-    else if (obj.is<bool>())
-    {
+    case sol::type::boolean:
         return obj.as<bool>() ? "true" : "false";
+    default:
+        return "<object>";
     }
+}
 
-    return "<object>";
+std::string ExpressionCache::EvaluateAsString(uint32_t exprId, sol::table& env)
+{
+    return ToDisplayString(Evaluate(exprId, env));
 }
 
 bool ExpressionCache::EvaluateAsBool(uint32_t exprId, sol::table& env)
@@ -235,19 +260,18 @@ bool ExpressionCache::EvaluateAsBool(uint32_t exprId, sol::table& env)
         return false;
     }
 
-    if (obj.is<bool>())
+    switch (obj.get_type())
     {
+    case sol::type::boolean:
         return obj.as<bool>();
-    }
-    else if (obj.is<int>() || obj.is<double>())
-    {
-        // Lua truthiness: non-zero is true
+    case sol::type::number:
+        // Template truthiness: non-zero is true
         return obj.as<double>() != 0.0;
-    }
-    else if (obj.is<std::string>())
-    {
+    case sol::type::string:
         // Non-empty string is true
         return !obj.as<std::string>().empty();
+    default:
+        break;
     }
 
     // Any other non-nil value is truthy

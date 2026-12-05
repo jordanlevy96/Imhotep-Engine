@@ -23,6 +23,7 @@
 #include <string>
 #include <type_traits>
 #include <memory>
+#include <vector>
 
 #include "util/Logger.h"
 #include "systems/ExpressionCache.h"
@@ -168,6 +169,27 @@ public:
     std::string EvaluateAsString(const std::string &expression);
 
     /**
+     * @brief Evaluate Lua expression and return the raw result
+     * @param expression Lua expression (e.g., "data.players")
+     * @return Result object, or nil on error
+     * @note Used by TemplateParser for v-for collections and attribute bindings
+     */
+    sol::object EvaluateObject(const std::string &expression);
+
+    /**
+     * @brief Open a nested evaluation scope (used for v-for loop variables)
+     * @return The new scope table; assign loop variables on it
+     * @note Lookups that miss the scope fall through to the enclosing scope and
+     *       finally the state table. Every PushScope() needs a matching PopScope().
+     */
+    sol::table PushScope();
+
+    /**
+     * @brief Close the innermost scope opened by PushScope()
+     */
+    void PopScope();
+
+    /**
      * @brief Get entire state table
      * @return sol::table containing all state data
      * @note Used by TemplateParser for v-for iteration
@@ -209,12 +231,19 @@ private:
      */
     sol::object NavigatePath(const std::string &path);
 
+    /// Compile (or fetch) an expression; UINT32_MAX if unavailable or invalid.
+    uint32_t CompileExpression(const std::string &expression);
+
+    /// Innermost scope, or the state table when no scope is open.
+    sol::table &CurrentEnvironment();
+
     sol::state *m_lua;       ///< Reference to ScriptManager's Lua VM (not owned)
     sol::table m_stateTable; ///< Root state table loaded from file
     bool m_isDirty;          ///< Change detection flag
     bool m_isReady;          ///< LoadStateFile() success flag
 
     std::unique_ptr<ExpressionCache> m_exprCache; ///< Compiled expression cache (Phase 1)
+    std::vector<sol::table> m_scopes;             ///< Nested evaluation scopes (v-for)
 };
 
 // Template implementation for SetValue

@@ -19,9 +19,10 @@
 
 #include "systems/LuaUIState.h"
 #include <string>
+#include <string_view>
 #include <vector>
-#include <memory>
 #include <map>
+#include <set>
 #include <cstdint>
 #include <climits>
 
@@ -38,15 +39,22 @@ typedef struct GumboInternalOutput GumboOutput;
  * Uses Gumbo HTML5 parser for robust DOM processing.
  *
  * **Supported directives:**
+ * - `{{ expression }}` - Text/attribute interpolation (Lua expression, HTML-escaped)
  * - `v-if="condition"` - Conditional rendering (boolean expressions)
- * - `v-for="item in collection"` - List iteration (array/table loops)
- * - `{{ expression }}` - Text interpolation (Lua expressions)
+ * - `v-for="item in collection"` / `v-for="(item, key) in collection"` - List iteration.
+ *   Arrays iterate in order and `key` is the Lua index (1-based); other tables use pairs().
+ *   Every directive works inside a loop, including nested v-for.
+ * - `v-table="expr"` - Generates thead/tbody from {columns=..., rows=...}
+ * - `v-html="expr"` - Inserts the result as raw (unescaped) HTML
+ * - `v-model="expr"` - Sets value on <input>, content on <textarea>
+ * - `:class` / `v-bind:class` - Object syntax `{active: cond, 'is-on': cond}` or a Lua expression
+ * - `:attr` / `v-bind:attr` - Binds any attribute; omitted when the value is nil or false
+ * - `@event` / `v-on:event` - Event handlers (loop variables are substituted as Lua literals)
  *
  * **Implementation:**
- * - Parse() builds DOM tree using Gumbo parser
- * - Evaluate() walks DOM, processes directives depth-first
- * - Supports nested directives (v-for inside v-if, etc.)
- * - Handles scoped variables in v-for iterations
+ * - Parse() builds and caches the DOM tree using the Gumbo parser
+ * - Evaluate() walks the DOM depth-first into a single output buffer
+ * - v-for loop variables live in a Lua scope (LuaUIState::PushScope) chained to the state table
  *
  * **Usage example:**
  * @code
@@ -66,46 +74,24 @@ typedef struct GumboInternalOutput GumboOutput;
  * std::string rendered = parser.Evaluate(state);
  * @endcode
  *
- * @note Thread-safe for parsing different templates, not thread-safe for concurrent Evaluate()
+ * @note Not thread-safe; use from the main thread (it evaluates Lua)
  * @see docs/architecture/UI_SYSTEM.md for directive syntax reference
  */
 class TemplateParser {
 public:
-    /**
-     * @brief Directive types supported by parser
-     */
-    enum class DirectiveType {
-        TEXT_INTERPOLATION,  ///< {{ expression }} - Lua expression in text
-        V_IF,                ///< v-if="condition" - Conditional rendering
-        V_FOR,               ///< v-for="item in collection" - List iteration
-        NONE                 ///< Regular HTML content (no directive)
-    };
-
-    /**
-     * @brief Parsed directive node (legacy, kept for compatibility)
-     * @note Currently unused - Gumbo parser processes directives directly
-     */
-    struct DirectiveNode {
-        DirectiveType type;      ///< Directive type
-        std::string expression;  ///< Directive expression (e.g., "data.showDebug")
-        std::string content;     ///< Inner HTML content
-        std::string tag;         ///< HTML tag name (e.g., "div")
-        std::string attributes;  ///< Other attributes (non-directive)
-        int startPos;            ///< Position in original template
-        int endPos;              ///< End position in original template
-
-        DirectiveNode()
-            : type(DirectiveType::NONE), startPos(0), endPos(0) {}
-    };
+    using EventHandlerMap = std::map<std::string, std::map<std::string, std::string>>;
 
     TemplateParser();
     ~TemplateParser();
 
+    // Owns the cached Gumbo tree; copying would double-free it.
+    TemplateParser(const TemplateParser&) = delete;
+    TemplateParser& operator=(const TemplateParser&) = delete;
+
     /**
      * @brief Parse HTML template and build DOM tree
      * @param html Raw HTML string with directives
-     * @note Stores template internally for Evaluate() calls
-     * @note Safe to call multiple times to change template
+     * @note Re-parses only when the template text changes
      */
     void Parse(const std::string& html);
 
@@ -113,217 +99,73 @@ public:
      * @brief Evaluate all directives using Lua state
      * @param state LuaUIState containing data for expressions
      * @return Rendered HTML string with directives evaluated
-     * @note Must call Parse() first
-     * @note Walks DOM tree depth-first, processing directives
+     * @note If evaluation throws, the error is logged and the last good output is returned
      */
     std::string Evaluate(LuaUIState& state);
-
-    /**
-     * @brief Get parsed directives (legacy compatibility)
-     * @return Vector of DirectiveNode structs
-     * @note Currently returns empty vector - Gumbo processes directives directly
-     */
-    const std::vector<DirectiveNode>& GetParsedDirectives() const { return m_directives; }
 
     /**
      * @brief Get event handlers extracted from @event directives
      * @return Map of element ID → {eventType → handlerExpression}
      * @note Populated during Evaluate() when @click, @mouseover, etc. are found
      */
-    const std::map<std::string, std::map<std::string, std::string>>& GetEventHandlers() const {
+    const EventHandlerMap& GetEventHandlers() const {
         return m_eventHandlers;
     }
 
     /**
      * @brief Reset event handlers and ID counter
-     * @note Call when re-parsing template to clear old handlers
      */
     void ResetEventHandlers() {
         m_eventHandlers.clear();
         m_nextEventId = 0;
     }
 
+    /**
+     * @brief Escape text for HTML output
+     * @param out Destination buffer (appended to)
+     * @param text Raw text
+     * @param attribute true to also escape double quotes (attribute values)
+     */
+    static void AppendEscaped(std::string& out, std::string_view text, bool attribute);
+
 private:
-    // === Gumbo-based DOM processing ===
+    /// A v-for loop variable visible to event handler substitution.
+    struct LoopVariable {
+        std::string name;
+        sol::object value;
+    };
 
-    /**
-     * @brief Process Gumbo DOM node recursively
-     * @param node Gumbo node to process
-     * @param state Lua state for directive evaluation
-     * @return Rendered HTML for this node and children
-     * @note Handles element, text, and comment nodes
-     */
-    std::string ProcessNode(GumboNode* node, LuaUIState& state);
+    void RenderNode(GumboNode* node, LuaUIState& state, std::string& out, bool rawText);
+    void RenderElement(GumboNode* node, LuaUIState& state, std::string& out);
+    void RenderElementBody(GumboNode* node, LuaUIState& state, std::string& out);
+    void RenderOpenTag(GumboNode* node, LuaUIState& state, std::string& out,
+                       std::string* vModelExpr, std::string* vHtmlExpr);
+    void RenderCloseTag(GumboNode* node, std::string& out);
+    void RenderVFor(GumboNode* node, const std::string& expression, LuaUIState& state, std::string& out);
+    void RenderVTable(GumboNode* node, const std::string& expression, LuaUIState& state, std::string& out);
 
-    /**
-     * @brief Serialize HTML element with directive processing
-     * @param node Gumbo element node
-     * @param state Lua state for evaluation
-     * @return Rendered HTML element
-     * @note Checks for v-if, v-for directives before serialization
-     */
-    std::string SerializeElement(GumboNode* node, LuaUIState& state);
+    /// Append text with {{ }} expressions evaluated; escapes static and dynamic parts when escape is true.
+    void AppendInterpolated(std::string_view text, LuaUIState& state, std::string& out, bool escape);
 
-    /**
-     * @brief Process v-for directive on element
-     * @param node Gumbo element with v-for attribute
-     * @param expression v-for expression (e.g., "item in items")
-     * @param state Lua state containing collection
-     * @return Concatenated HTML for all iterations
-     * @note Creates scoped variables for each iteration
-     */
-    std::string ProcessVForElement(GumboNode* node, const std::string& expression, LuaUIState& state);
-
-    /**
-     * @brief Process v-table directive - generates table HTML from data
-     * @param node Gumbo element node (should be <table> or container)
-     * @param expression Lua expression evaluating to table data
-     * @param state Lua state for evaluation
-     * @return Rendered table HTML
-     * @note Expected data format: {columns={"A","B"}, rows={{1,2},{3,4}}}
-     * @note Alternative format: {headers={"A","B"}, data={{1,2},{3,4}}}
-     */
-    std::string ProcessVTableElement(GumboNode* node, const std::string& expression, LuaUIState& state);
-
-    /**
-     * @brief Serialize element with scoped iteration variables
-     * @param node Gumbo element node
-     * @param state Lua state
-     * @param itemVar Variable name (e.g., "player")
-     * @param item Current iteration value
-     * @return Rendered HTML for this iteration
-     * @note Replaces {{itemVar.field}} with actual values
-     */
-    std::string SerializeElementForIteration(GumboNode* node, LuaUIState& state,
-                                             const std::string& itemVar, sol::object& item);
-
-    /**
-     * @brief Process text interpolations scoped to iteration
-     * @param text Text content with {{}} markers
-     * @param itemVar Iteration variable name
-     * @param item Current iteration object
-     * @return Text with interpolations replaced
-     * @note Only replaces {{itemVar.*}} patterns, leaves global {{}} alone
-     */
-    std::string ProcessIterationInterpolations(const std::string& text,
-                                                const std::string& itemVar,
-                                                sol::object& item);
-
-    /**
-     * @brief Process :class / v-bind:class directive
-     * @param expr Class binding expression (object syntax or Lua expression)
-     * @param state Lua state for evaluation
-     * @return Space-separated class names to apply
-     * @note Supports object syntax: {active: condition, disabled: !enabled}
-     * @note Supports Lua expressions: 'base' .. (cond and ' active' or '')
-     */
+    /// Evaluate :class (object syntax or Lua expression) to a space-separated class list.
     std::string ProcessBindClass(const std::string& expr, LuaUIState& state);
 
-    // === Deprecated regex-based methods (kept for fallback) ===
+    /// Replace loop-variable references (e.g. entity.id) in a handler with Lua literals.
+    std::string SubstituteLoopVariables(const std::string& expr) const;
 
-    /**
-     * @brief Process v-for directives using regex (deprecated)
-     * @param html HTML string
-     * @param state Lua state
-     * @return HTML with v-for expanded
-     * @note Legacy implementation, Gumbo method preferred
-     */
-    std::string ProcessVFor(const std::string& html, LuaUIState& state);
+    /// Log a template problem once per distinct message (renders repeat every frame).
+    void ReportOnce(const std::string& message);
 
-    /**
-     * @brief Process v-if directives using regex (deprecated)
-     * @param html HTML string
-     * @param state Lua state
-     * @return HTML with v-if evaluated
-     * @note Legacy implementation, Gumbo method preferred
-     */
-    std::string ProcessVIf(const std::string& html, LuaUIState& state);
-
-    // === Text interpolation helpers ===
-
-    /**
-     * @brief Process {{ expression }} interpolations in text
-     * @param text Text content with interpolation markers
-     * @param state Lua state for evaluation
-     * @return Text with {{}} replaced by Lua expression results
-     * @note Evaluates expressions using LuaUIState::EvaluateAsString()
-     */
-    std::string ProcessInterpolations(const std::string& text, LuaUIState& state);
-
-    // === HTML parsing utilities ===
-
-    /**
-     * @brief Find matching closing tag for opening tag
-     * @param html HTML string
-     * @param tagName Tag name to match (e.g., "div")
-     * @param startPos Position after opening tag
-     * @return Position of closing tag start, or std::string::npos if not found
-     * @note Handles nested tags of same name (counts depth)
-     */
-    size_t FindClosingTag(const std::string& html, const std::string& tagName, size_t startPos);
-
-    /**
-     * @brief Extract tag name from opening tag
-     * @param tag Opening tag string (e.g., "<div class='foo'>")
-     * @return Tag name (e.g., "div")
-     */
-    std::string ExtractTagName(const std::string& tag);
-
-    /**
-     * @brief Get attribute value from HTML tag
-     * @param tag HTML tag string
-     * @param attrName Attribute name (e.g., "v-if")
-     * @return Attribute value, or empty string if not found
-     * @note Example: GetAttribute("<div v-if='show'>", "v-if") → "show"
-     */
-    std::string GetAttribute(const std::string& tag, const std::string& attrName);
-
-    /**
-     * @brief Remove attribute from HTML tag
-     * @param tag HTML tag string
-     * @param attrName Attribute name to remove
-     * @return Tag with attribute removed
-     * @note Example: RemoveAttribute("<div v-if='x' class='y'>", "v-if") → "<div class='y'>"
-     */
-    std::string RemoveAttribute(const std::string& tag, const std::string& attrName);
-
-    std::string m_template;                  ///< Original HTML template
-    std::vector<DirectiveNode> m_directives; ///< Parsed directives (legacy, unused)
-
-    // === Template parse caching (Phase 1) ===
-
-    GumboOutput* m_cachedGumboOutput = nullptr;  ///< Cached parsed DOM tree
-    std::string m_cachedTemplateHash;            ///< Hash of template for change detection
-    std::string m_cachedHTML;                    ///< Last rendered HTML output
-    bool m_gumboOwned = false;                   ///< Whether we own m_cachedGumboOutput
-
-    /**
-     * @brief Simple hash function for template change detection
-     * @param str Template string
-     * @return Hash string
-     */
-    static std::string HashTemplate(const std::string& str);
-
-    /**
-     * @brief Free cached Gumbo output if owned
-     */
     void FreeCachedGumbo();
 
-    // === Event handling support ===
+    std::string m_template;                   ///< Template text that m_cachedGumboOutput was parsed from
+    GumboOutput* m_cachedGumboOutput = nullptr; ///< Cached parsed DOM tree
+    std::string m_lastGoodHTML;               ///< Last successful Evaluate() output
 
-    /**
-     * @brief Event handlers extracted from @event directives
-     * @note Map structure: elementId → {eventType → handlerExpression}
-     * @note Example: {"event_0": {"click": "onStart", "mouseover": "onHover"}}
-     */
-    std::map<std::string, std::map<std::string, std::string>> m_eventHandlers;
-
-    /**
-     * @brief Counter for generating unique element IDs
-     * @note Increments for each element with @event directives
-     * @note Reset to 0 on ResetEventHandlers()
-     */
-    uint32_t m_nextEventId = 0;
+    EventHandlerMap m_eventHandlers;          ///< elementId → {eventType → handlerExpression}
+    uint32_t m_nextEventId = 0;               ///< Counter for generated data-event-id values
+    std::vector<LoopVariable> m_loopVariables; ///< Active v-for variables, innermost last
+    std::set<std::string> m_reported;         ///< Messages already logged by ReportOnce()
 
     // === Performance metrics ===
 

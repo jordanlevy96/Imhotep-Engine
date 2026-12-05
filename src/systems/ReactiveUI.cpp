@@ -189,33 +189,40 @@ void ReactiveUI::DispatchEvent(const std::string &eventType,
     std::vector<std::string> args;
 
     size_t parenPos = handlerExpr.find('(');
+    auto trim = [](const std::string &s) -> std::string
+    {
+        size_t start = s.find_first_not_of(" \t\r\n");
+        if (start == std::string::npos)
+            return "";
+        size_t end = s.find_last_not_of(" \t\r\n");
+        return s.substr(start, end - start + 1);
+    };
     if (parenPos == std::string::npos)
     {
         // Simple handler: "methodName"
-        handlerName = handlerExpr;
+        handlerName = trim(handlerExpr);
     }
     else
     {
-        // Handler with args: "methodName(arg1, arg2)"
-        handlerName = handlerExpr.substr(0, parenPos);
+        // Handler with args: "methodName(arg)". Use the LAST ')' so arguments
+        // may contain calls or string literals with parentheses.
+        handlerName = trim(handlerExpr.substr(0, parenPos));
 
-        size_t closePos = handlerExpr.find(')');
-        if (closePos != std::string::npos)
+        size_t closePos = handlerExpr.rfind(')');
+        if (closePos != std::string::npos && closePos > parenPos)
         {
-            std::string argsStr = handlerExpr.substr(parenPos + 1, closePos - parenPos - 1);
-
-            // Simple arg parsing (handles single arg for now)
+            std::string argsStr = trim(handlerExpr.substr(parenPos + 1, closePos - parenPos - 1));
             if (!argsStr.empty())
             {
-                // Trim whitespace
-                size_t start = argsStr.find_first_not_of(" \t");
-                size_t end = argsStr.find_last_not_of(" \t");
-                if (start != std::string::npos)
-                {
-                    args.push_back(argsStr.substr(start, end - start + 1));
-                }
+                args.push_back(argsStr);
             }
         }
+    }
+
+    if (handlerName.empty())
+    {
+        LOG_ERROR("[ReactiveUI] {} event dispatch failed: empty handler expression '{}'", eventType, handlerExpr);
+        return;
     }
 
     // Get methods table from Lua state
