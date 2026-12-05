@@ -34,14 +34,53 @@
 #include "controllers/Game.h"
 #include "util/Logger.h"
 
+#include <array>
 #include <cstring>
 #include <algorithm>
 #include <chrono>
+#include <fstream>
+#include <unordered_set>
 
 // stb_image for decoding PNGs from data URIs (implementation in Mesh.cpp)
 #include "stb_image.h"
 
 #include <yaml-cpp/binary.h> // For base64 decoding
+
+namespace
+{
+    /// Blend one 8-bit channel: src over dst with coverage a (0-255), integer math.
+    inline uint8_t BlendChannel(uint8_t src, uint8_t dst, uint32_t a)
+    {
+        return static_cast<uint8_t>((src * a + dst * (255u - a) + 127u) / 255u);
+    }
+
+    inline void BlendPixel(uint8_t *pixel, uint8_t r, uint8_t g, uint8_t b, uint8_t a)
+    {
+        if (a == 255)
+        {
+            pixel[0] = r;
+            pixel[1] = g;
+            pixel[2] = b;
+            pixel[3] = 255;
+            return;
+        }
+        pixel[0] = BlendChannel(r, pixel[0], a);
+        pixel[1] = BlendChannel(g, pixel[1], a);
+        pixel[2] = BlendChannel(b, pixel[2], a);
+        pixel[3] = std::max(pixel[3], a);
+    }
+
+    /// Monospace font files to try, in order (first one that exists wins).
+    const char *const kFontCandidates[] = {
+        "/System/Library/Fonts/Menlo.ttc",                            // macOS
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",        // Debian/Ubuntu
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",                    // Arch
+        "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf", // Fedora
+        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+        "C:/Windows/Fonts/consola.ttf",                               // Windows
+        "C:/Windows/Fonts/cour.ttf",
+    };
+}
 
 // Software rendering document container for litehtml
 class HTMLRendererMT::SoftwareRenderer : public litehtml::document_container
@@ -49,36 +88,56 @@ class HTMLRendererMT::SoftwareRenderer : public litehtml::document_container
 public:
     struct Glyph
     {
-        int width, height;
-        int bearingX, bearingY;
-        int advance;
+        bool present = false;
+        int width = 0, height = 0;
+        int bearingX = 0, bearingY = 0;
+        int advance = 0;             // Advance in whole pixels
         std::vector<uint8_t> bitmap; // Grayscale bitmap
     };
+
+    static constexpr int kFirstGlyph = 32;
+    static constexpr int kGlyphCount = 127 - kFirstGlyph; // printable ASCII
 
     struct FontInfo
     {
         std::string name;
-        int size;
-        int weight;
-        int ascent;
-        std::map<char, Glyph> glyphs;
+        int size = 0;
+        int weight = 0;
+        int ascent = 0;
+        int descent = 0;
+        bool hasGlyphs = false;
+        std::array<Glyph, kGlyphCount> glyphs; // indexed by (char - kFirstGlyph)
+
+        const Glyph *Find(char c) const
+        {
+            const int index = static_cast<unsigned char>(c) - kFirstGlyph;
+            if (index < 0 || index >= kGlyphCount || !glyphs[index].present)
+                return nullptr;
+            return &glyphs[index];
+        }
     };
+
+    using FontPtr = std::shared_ptr<const FontInfo>;
 
     struct ImageData
     {
         int width = 0;
         int height = 0;
-        int channels = 0;
         std::vector<uint8_t> pixels; // RGBA pixels
     };
 
     SoftwareRenderer(FrameBuffer *buffer)
         : m_buffer(buffer)
     {
-        // Initialize FreeType
+        // Only this (render) thread decodes data-URI images; set the flip flag
+        // thread-locally instead of toggling stb_image's process-wide flag,
+        // which races with texture loads on the main thread.
+        stbi_set_flip_vertically_on_load_thread(0);
+
         if (FT_Init_FreeType(&m_ft_library))
         {
             LOG_ERROR("[SoftwareRenderer] Failed to initialize FreeType");
+            m_ft_library = nullptr;
         }
         else
         {
@@ -88,10 +147,11 @@ public:
 
     ~SoftwareRenderer()
     {
-        // Clean up FreeType faces
-        for (auto &facePair : m_ft_faces)
+        // Destroy the document first: its destructor calls delete_font().
+        m_document.reset();
+        if (m_face)
         {
-            FT_Done_Face(facePair.second);
+            FT_Done_Face(m_face);
         }
         if (m_ft_library)
         {
@@ -101,37 +161,47 @@ public:
 
     void RenderHTML(const std::string &html)
     {
+        m_usedImages.clear();
         try
         {
             LOG_TRACE_L2("[SoftwareRenderer] Creating document from HTML ({} bytes)", html.size());
 
-            // Create document
             m_document = litehtml::document::createFromString(html.c_str(), this);
             if (m_document)
             {
-                LOG_TRACE_L2("[SoftwareRenderer] Rendering document");
-                m_document->render(m_buffer->width);
-                LOG_TRACE_L2("[SoftwareRenderer] Drawing to buffer");
+                m_document->render(static_cast<litehtml::pixel_t>(m_buffer->width));
                 RenderToBuffer();
-                LOG_TRACE_L2("[SoftwareRenderer] Render complete");
             }
             else
             {
                 LOG_ERROR("[SoftwareRenderer] Failed to create document");
+                ClearBuffer();
             }
         }
         catch (const std::exception &e)
         {
             LOG_ERROR("[SoftwareRenderer] Exception: {}", e.what());
         }
+
+        EvictUnusedImages();
+    }
+
+    void ClearBuffer()
+    {
+        if (!m_buffer->pixels.empty())
+        {
+            std::memset(m_buffer->pixels.data(), 0, m_buffer->pixels.size());
+        }
     }
 
     void RenderToBuffer()
     {
-        // Clear buffer
-        std::memset(m_buffer->pixels.data(), 0, m_buffer->pixels.size());
+        ClearBuffer();
+        if (m_buffer->width == 0 || m_buffer->height == 0)
+        {
+            return;
+        }
 
-        // Draw document
         litehtml::position clip(0, 0, m_buffer->width, m_buffer->height);
         m_document->draw((litehtml::uint_ptr)0, 0, 0, &clip);
     }
@@ -141,126 +211,20 @@ public:
                                    const litehtml::document *doc,
                                    litehtml::font_metrics *fm) override
     {
-        // Check if we already have this font cached (by name + size)
-        std::string fontKey = descr.family + "_" + std::to_string(descr.size);
-        auto cachedFont = m_fontCache.find(fontKey);
-        if (cachedFont != m_fontCache.end())
-        {
-            litehtml::uint_ptr font_id = m_next_font_id++;
-            m_fonts[font_id] = cachedFont->second;
-
-            // Set font metrics
-            if (fm)
-            {
-                fm->height = descr.size;
-                fm->ascent = cachedFont->second.ascent;
-                fm->descent = -(descr.size - cachedFont->second.ascent);
-                fm->x_height = descr.size / 2;
-                fm->draw_spaces = true;
-            }
-
-            return font_id;
-        }
+        const int size = std::max(1, static_cast<int>(descr.size));
+        FontPtr font = GetOrLoadFont(descr.family, size, descr.weight);
 
         litehtml::uint_ptr font_id = m_next_font_id++;
-        FontInfo fontInfo;
-        fontInfo.name = descr.family;
-        fontInfo.size = descr.size;
-        fontInfo.weight = descr.weight;
+        m_fonts[font_id] = font;
 
-        // Load font with FreeType - use Menlo for monospace
-        std::string fontPath = "/System/Library/Fonts/Menlo.ttc"; // macOS monospace default
-
-        FT_Face face = nullptr;
-        auto it = m_ft_faces.find(fontPath);
-        if (it != m_ft_faces.end())
+        if (fm)
         {
-            face = it->second;
+            fm->height = size;
+            fm->ascent = font->ascent;
+            fm->descent = font->descent;
+            fm->x_height = size / 2;
+            fm->draw_spaces = true;
         }
-        else if (!FT_New_Face(m_ft_library, fontPath.c_str(), 0, &face))
-        {
-            m_ft_faces[fontPath] = face;
-            LOG_INFO("[SoftwareRenderer] Loaded font face: {}", fontPath);
-        }
-
-        if (face)
-        {
-            auto glyphLoadStart = std::chrono::high_resolution_clock::now();
-
-            FT_Set_Pixel_Sizes(face, 0, descr.size);
-            fontInfo.ascent = (face->size->metrics.ascender >> 6);
-
-            // Load ASCII characters
-            for (unsigned char c = 32; c < 127; c++)
-            {
-                // Load with NO_HINTING to avoid glyph corruption from aggressive hinting
-                if (FT_Load_Char(face, c, FT_LOAD_RENDER | FT_LOAD_NO_HINTING))
-                {
-                    continue;
-                }
-
-                // Verify we got a grayscale bitmap
-                if (face->glyph->bitmap.pixel_mode != FT_PIXEL_MODE_GRAY)
-                {
-                    LOG_WARNING("[SoftwareRenderer] Unexpected pixel mode {} for char '{}', skipping",
-                                face->glyph->bitmap.pixel_mode, (char)c);
-                    continue;
-                }
-
-                Glyph glyph;
-                glyph.width = face->glyph->bitmap.width;
-                glyph.height = face->glyph->bitmap.rows;
-                glyph.bearingX = face->glyph->bitmap_left;
-                glyph.bearingY = face->glyph->bitmap_top;
-                glyph.advance = face->glyph->advance.x;
-
-                // Copy bitmap data (row-by-row to handle pitch/padding)
-                size_t bitmapSize = glyph.width * glyph.height;
-                glyph.bitmap.resize(bitmapSize);
-                if (bitmapSize > 0)
-                {
-                    // FreeType bitmaps may have padding (pitch != width)
-                    // pitch can be negative for bottom-up bitmaps, but we always render top-down
-                    // Copy row-by-row to avoid corrupted glyph data
-                    int pitch = face->glyph->bitmap.pitch;
-                    bool flipVertically = (pitch < 0);
-                    pitch = abs(pitch);
-
-                    for (unsigned int row = 0; row < glyph.height; row++)
-                    {
-                        unsigned int srcRow = flipVertically ? (glyph.height - 1 - row) : row;
-                        std::memcpy(
-                            glyph.bitmap.data() + row * glyph.width,
-                            face->glyph->bitmap.buffer + srcRow * pitch,
-                            glyph.width);
-                    }
-                }
-
-                fontInfo.glyphs[c] = glyph;
-            }
-
-            auto glyphLoadEnd = std::chrono::high_resolution_clock::now();
-            auto glyphLoadDuration = std::chrono::duration_cast<std::chrono::milliseconds>(glyphLoadEnd - glyphLoadStart).count();
-            LOG_TRACE_L3("[SoftwareRenderer] Loaded {} glyphs at size {} in {}ms", fontInfo.glyphs.size(), descr.size, glyphLoadDuration);
-
-            // Set font metrics
-            if (fm)
-            {
-                fm->height = descr.size;
-                fm->ascent = fontInfo.ascent;
-                fm->descent = -(face->size->metrics.descender >> 6);
-                fm->x_height = descr.size / 2;
-                fm->draw_spaces = true;
-            }
-        }
-        else
-        {
-            LOG_ERROR("[SoftwareRenderer] Failed to load font");
-            fontInfo.ascent = descr.size * 0.8f;
-        }
-
-        m_fonts[font_id] = fontInfo;
-        m_fontCache[fontKey] = fontInfo; // Cache for reuse
         return font_id;
     }
 
@@ -271,25 +235,19 @@ public:
 
     litehtml::pixel_t text_width(const char *text, litehtml::uint_ptr hFont) override
     {
-        auto it = m_fonts.find(hFont);
-        if (it == m_fonts.end() || !text)
+        const FontInfo *font = FindFont(hFont);
+        if (!font || !text)
             return 0;
 
-        const FontInfo &font = it->second;
-        if (font.glyphs.empty())
-            return 0;
-
-        // Calculate actual text width using glyph advance values
-        float width = 0;
+        int width = 0;
         for (const char *c = text; *c; c++)
         {
-            auto glyph_it = font.glyphs.find(*c);
-            if (glyph_it != font.glyphs.end())
+            if (const Glyph *glyph = font->Find(*c))
             {
-                width += (glyph_it->second.advance >> 6);
+                width += glyph->advance;
             }
         }
-        return width;
+        return static_cast<litehtml::pixel_t>(width);
     }
 
     void draw_text(litehtml::uint_ptr hdc, const char *text, litehtml::uint_ptr hFont,
@@ -298,36 +256,22 @@ public:
         if (!text || !*text)
             return;
 
-        auto it = m_fonts.find(hFont);
-        if (it == m_fonts.end())
+        const FontInfo *font = FindFont(hFont);
+        if (!font)
             return;
 
-        const FontInfo &font = it->second;
-        if (font.glyphs.empty())
-            return;
-
-        // Calculate baseline: pos.y is top of text box (top-left origin)
-        // Baseline = top of box + ascent distance (text sits below the top)
-        float baseline_y = pos.y + font.ascent;
-        float x = pos.x;
+        // pos.y is the top of the text box; baseline = top + ascent.
+        const int baseline = static_cast<int>(pos.y) + font->ascent;
+        int x = static_cast<int>(pos.x);
 
         for (const char *c = text; *c; c++)
         {
-            auto glyph_it = font.glyphs.find(*c);
-            if (glyph_it == font.glyphs.end())
+            const Glyph *glyph = font->Find(*c);
+            if (!glyph)
                 continue;
 
-            const Glyph &glyph = glyph_it->second;
-
-            // Calculate position
-            int xpos = x + glyph.bearingX;
-            int ypos = baseline_y - glyph.bearingY;
-
-            // Draw glyph bitmap
-            DrawGlyph(glyph, xpos, ypos, color);
-
-            // Advance to next character
-            x += (glyph.advance >> 6);
+            DrawGlyph(*glyph, x + glyph->bearingX, baseline - glyph->bearingY, color);
+            x += glyph->advance;
         }
     }
 
@@ -336,35 +280,30 @@ public:
         if (glyph.bitmap.empty())
             return;
 
-        // Render glyph bitmap to pixel buffer
-        for (int py = 0; py < glyph.height; py++)
+        // Clip the glyph rectangle once instead of bounds-checking every pixel.
+        const int bufW = static_cast<int>(m_buffer->width);
+        const int bufH = static_cast<int>(m_buffer->height);
+        const int x0 = std::max(0, -x);
+        const int y0 = std::max(0, -y);
+        const int x1 = std::min(glyph.width, bufW - x);
+        const int y1 = std::min(glyph.height, bufH - y);
+        if (x0 >= x1 || y0 >= y1)
+            return;
+
+        for (int py = y0; py < y1; py++)
         {
-            for (int px = 0; px < glyph.width; px++)
+            const uint8_t *src = &glyph.bitmap[static_cast<size_t>(py) * glyph.width];
+            uint8_t *row = &m_buffer->pixels[(static_cast<size_t>(y + py) * bufW + x) * 4];
+            for (int px = x0; px < x1; px++)
             {
-                int screenX = x + px;
-                int screenY = y + py;
-
-                // Bounds check
-                if (screenX < 0 || screenX >= (int)m_buffer->width ||
-                    screenY < 0 || screenY >= (int)m_buffer->height)
-                {
+                const uint8_t coverage = src[px];
+                if (coverage == 0)
                     continue;
-                }
-
-                // Read bitmap directly - no flipping needed
-                uint8_t alpha = glyph.bitmap[py * glyph.width + px];
+                // Combine glyph coverage with the text color's own alpha.
+                const uint8_t alpha = static_cast<uint8_t>((coverage * static_cast<uint32_t>(color.alpha) + 127u) / 255u);
                 if (alpha == 0)
                     continue;
-
-                // Get pixel in buffer
-                uint8_t *pixel = &m_buffer->pixels[(screenY * m_buffer->width + screenX) * 4];
-
-                // Alpha blend with text color
-                float a = alpha / 255.0f;
-                pixel[0] = (uint8_t)(color.red * a + pixel[0] * (1.0f - a));
-                pixel[1] = (uint8_t)(color.green * a + pixel[1] * (1.0f - a));
-                pixel[2] = (uint8_t)(color.blue * a + pixel[2] * (1.0f - a));
-                pixel[3] = std::max(pixel[3], alpha);
+                BlendPixel(row + px * 4, color.red, color.green, color.blue, alpha);
             }
         }
     }
@@ -392,148 +331,103 @@ public:
             return;
 
         std::string url(src);
+        m_usedImages.insert(url);
 
-        // Check if already loaded
         if (m_imageCache.find(url) != m_imageCache.end())
         {
             return;
         }
 
-        // Check if it's a data URI
-        if (url.find("data:image/png;base64,") == 0)
+        static const std::string kPngPrefix = "data:image/png;base64,";
+        if (url.compare(0, kPngPrefix.size(), kPngPrefix) != 0)
         {
-            // Extract base64 data
-            std::string base64Data = url.substr(22); // Skip "data:image/png;base64,"
-
-            // Decode base64
-            std::vector<unsigned char> pngData = YAML::DecodeBase64(base64Data);
-
-            if (pngData.empty())
-            {
-                LOG_ERROR("[SoftwareRenderer] Failed to decode base64 data URI");
-                return;
-            }
-
-            // Decode PNG using stb_image
-            // Temporarily disable vertical flip - PNG images are already top-down,
-            // and the viewport PNG was pre-flipped in GetTextureAsDataURI()
-            stbi_set_flip_vertically_on_load(false);
-
-            int width, height, channels;
-            unsigned char *pixels = stbi_load_from_memory(
-                pngData.data(),
-                pngData.size(),
-                &width,
-                &height,
-                &channels,
-                4 // Force RGBA
-            );
-
-            // Restore flip setting for other texture loads (e.g., 3D textures)
-            stbi_set_flip_vertically_on_load(true);
-
-            if (!pixels)
-            {
-                LOG_ERROR("[SoftwareRenderer] Failed to decode PNG from data URI");
-                return;
-            }
-
-            // Store in cache
-            ImageData &imgData = m_imageCache[url];
-            imgData.width = width;
-            imgData.height = height;
-            imgData.channels = 4;
-            imgData.pixels.assign(pixels, pixels + (width * height * 4));
-
-            stbi_image_free(pixels);
-
-            static bool logged = false;
-            if (!logged)
-            {
-                LOG_INFO("[SoftwareRenderer] Loaded image from data URI: {}x{}", width, height);
-                logged = true;
-            }
+            return;
         }
+
+        std::vector<unsigned char> pngData = YAML::DecodeBase64(url.substr(kPngPrefix.size()));
+        if (pngData.empty())
+        {
+            LOG_ERROR("[SoftwareRenderer] Failed to decode base64 data URI");
+            m_imageCache[url] = ImageData{}; // remember the failure; don't retry every frame
+            return;
+        }
+
+        // PNGs are top-down already; the flip flag is cleared for this thread in the constructor.
+        int width = 0, height = 0, channels = 0;
+        unsigned char *pixels = stbi_load_from_memory(pngData.data(), static_cast<int>(pngData.size()),
+                                                      &width, &height, &channels, 4 /* RGBA */);
+        if (!pixels)
+        {
+            LOG_ERROR("[SoftwareRenderer] Failed to decode PNG from data URI");
+            m_imageCache[url] = ImageData{};
+            return;
+        }
+
+        ImageData &imgData = m_imageCache[url];
+        imgData.width = width;
+        imgData.height = height;
+        imgData.pixels.assign(pixels, pixels + static_cast<size_t>(width) * height * 4);
+        stbi_image_free(pixels);
+
+        LOG_TRACE_L2("[SoftwareRenderer] Loaded image from data URI: {}x{}", width, height);
     }
 
     void get_image_size(const char *src, const char *baseurl, litehtml::size &sz) override
     {
+        sz.width = 0;
+        sz.height = 0;
         if (!src)
-        {
-            sz.width = 0;
-            sz.height = 0;
             return;
-        }
 
         std::string url(src);
+        m_usedImages.insert(url);
         auto it = m_imageCache.find(url);
         if (it != m_imageCache.end())
         {
             sz.width = it->second.width;
             sz.height = it->second.height;
         }
-        else
-        {
-            sz.width = 0;
-            sz.height = 0;
-        }
     }
 
     void draw_image(litehtml::uint_ptr hdc, const litehtml::background_layer &layer,
                     const std::string &url, const std::string &base_url) override
     {
+        m_usedImages.insert(url);
         auto it = m_imageCache.find(url);
         if (it == m_imageCache.end())
-        {
-            return; // Image not loaded
-        }
+            return;
 
         const ImageData &img = it->second;
-        if (img.pixels.empty())
-        {
+        const int dst_x = static_cast<int>(layer.border_box.x);
+        const int dst_y = static_cast<int>(layer.border_box.y);
+        const int dst_w = static_cast<int>(layer.border_box.width);
+        const int dst_h = static_cast<int>(layer.border_box.height);
+        if (img.pixels.empty() || img.width <= 0 || img.height <= 0 || dst_w <= 0 || dst_h <= 0)
             return;
-        }
 
-        // Get destination rectangle
-        int dst_x = layer.border_box.x;
-        int dst_y = layer.border_box.y;
-        int dst_w = layer.border_box.width;
-        int dst_h = layer.border_box.height;
-
-        static bool logged = false;
-        if (!logged)
-        {
-            LOG_INFO("[SoftwareRenderer] draw_image: src={}x{}, dst=({},{}) {}x{}",
-                     img.width, img.height, dst_x, dst_y, dst_w, dst_h);
-            logged = true;
-        }
+        // Visible destination range only.
+        const int bufW = static_cast<int>(m_buffer->width);
+        const int bufH = static_cast<int>(m_buffer->height);
+        const int x0 = std::max(0, -dst_x);
+        const int y0 = std::max(0, -dst_y);
+        const int x1 = std::min(dst_w, bufW - dst_x);
+        const int y1 = std::min(dst_h, bufH - dst_y);
+        if (x0 >= x1 || y0 >= y1)
+            return;
 
         // Nearest-neighbor scaling
-        float x_ratio = (float)img.width / (float)dst_w;
-        float y_ratio = (float)img.height / (float)dst_h;
-
-        for (int y = 0; y < dst_h; y++)
+        for (int y = y0; y < y1; y++)
         {
-            for (int x = 0; x < dst_w; x++)
+            const int src_y = std::min(static_cast<int>(static_cast<int64_t>(y) * img.height / dst_h), img.height - 1);
+            const uint8_t *srcRow = &img.pixels[static_cast<size_t>(src_y) * img.width * 4];
+            uint8_t *dstRow = &m_buffer->pixels[(static_cast<size_t>(dst_y + y) * bufW + dst_x) * 4];
+            for (int x = x0; x < x1; x++)
             {
-                // Map destination pixel to source pixel
-                int src_x = (int)(x * x_ratio);
-                int src_y = (int)(y * y_ratio);
-
-                // Clamp to source bounds
-                src_x = std::min(src_x, img.width - 1);
-                src_y = std::min(src_y, img.height - 1);
-
-                int src_idx = (src_y * img.width + src_x) * 4;
-                uint8_t r = img.pixels[src_idx + 0];
-                uint8_t g = img.pixels[src_idx + 1];
-                uint8_t b = img.pixels[src_idx + 2];
-                uint8_t a = img.pixels[src_idx + 3];
-
-                // Draw pixel with alpha blending
-                if (a > 0)
+                const int src_x = std::min(static_cast<int>(static_cast<int64_t>(x) * img.width / dst_w), img.width - 1);
+                const uint8_t *s = srcRow + src_x * 4;
+                if (s[3] > 0)
                 {
-                    SetPixel(dst_x + x, dst_y + y, r, g, b, a);
+                    BlendPixel(dstRow + x * 4, s[0], s[1], s[2], s[3]);
                 }
             }
         }
@@ -582,7 +476,6 @@ public:
     void draw_borders(litehtml::uint_ptr hdc, const litehtml::borders &borders,
                       const litehtml::position &draw_pos, bool root) override
     {
-        // Draw all four borders
         if (borders.top.width > 0)
             DrawBorder(draw_pos, borders.top, 0);
         if (borders.right.width > 0)
@@ -639,243 +532,277 @@ public:
     }
 
     /**
-     * @brief Extract interactive elements from rendered document
-     * @param eventHandlers Map from TemplateParser (elementId → {eventType → handler})
-     * @note Call after document->render() to capture element positions
+     * @brief Extract interactive elements from the rendered document
+     * @param eventHandlers Handlers captured with this document's HTML (may be null)
+     * @return Elements sorted by z-index (stable, so DOM order breaks ties)
      */
-    void ExtractInteractiveElements(const std::map<std::string, std::map<std::string, std::string>> &eventHandlers)
+    InteractiveElementList ExtractInteractiveElements(const EventHandlerMap *eventHandlers)
     {
-        m_interactiveElements.clear();
-
-        if (!m_document)
+        InteractiveElementList elements;
+        if (!m_document || !eventHandlers || eventHandlers->empty())
         {
-            LOG_TRACE_L2("[SoftwareRenderer] No document to extract elements from");
-            return;
+            return elements;
         }
 
         auto root = m_document->root();
         if (!root)
         {
-            LOG_TRACE_L2("[SoftwareRenderer] No document root");
-            return;
+            return elements;
         }
 
-        // Traverse DOM tree to find elements with data-event-id
-        TraverseElementForEvents(root, eventHandlers, 0);
+        TraverseElementForEvents(root, *eventHandlers, elements);
 
-        // Sort by z-index (ascending) so we can iterate reverse for hit-testing
-        std::sort(m_interactiveElements.begin(), m_interactiveElements.end(),
-                  [](const HTMLRendererMT::InteractiveElement &a, const HTMLRendererMT::InteractiveElement &b)
-                  {
-                      return a.zIndex < b.zIndex;
-                  });
+        // Hit-testing walks this list backwards, so later entries win. A stable
+        // sort keeps DOM order among equal z-index values (children after parents).
+        std::stable_sort(elements.begin(), elements.end(),
+                         [](const InteractiveElement &a, const InteractiveElement &b)
+                         {
+                             return a.zIndex < b.zIndex;
+                         });
 
-        LOG_TRACE_L2("[SoftwareRenderer] Extracted {} interactive elements", m_interactiveElements.size());
-    }
-
-    /**
-     * @brief Get extracted interactive elements
-     * @return Vector of interactive elements with bounds and handlers
-     */
-    const std::vector<HTMLRendererMT::InteractiveElement> &GetInteractiveElements() const
-    {
-        return m_interactiveElements;
+        LOG_TRACE_L2("[SoftwareRenderer] Extracted {} interactive elements", elements.size());
+        return elements;
     }
 
 private:
-    /**
-     * @brief Recursively traverse litehtml element tree
-     * @param elem Current element
-     * @param eventHandlers Event handler map from parser
-     * @param parentZIndex Parent's z-index (inherited if element has no z-index)
-     */
-    void TraverseElementForEvents(litehtml::element::ptr elem,
-                                  const std::map<std::string, std::map<std::string, std::string>> &eventHandlers,
-                                  int parentZIndex)
+    const FontInfo *FindFont(litehtml::uint_ptr hFont) const
+    {
+        auto it = m_fonts.find(hFont);
+        return it == m_fonts.end() ? nullptr : it->second.get();
+    }
+
+    /// Open the first available monospace font file (once per renderer).
+    FT_Face GetFace()
+    {
+        if (m_face || m_faceLookupDone || !m_ft_library)
+        {
+            return m_face;
+        }
+        m_faceLookupDone = true;
+
+        for (const char *path : kFontCandidates)
+        {
+            std::ifstream probe(path, std::ios::binary);
+            if (!probe.good())
+            {
+                continue;
+            }
+            if (FT_New_Face(m_ft_library, path, 0, &m_face) == 0)
+            {
+                LOG_INFO("[SoftwareRenderer] Loaded font face: {}", path);
+                return m_face;
+            }
+            m_face = nullptr;
+        }
+
+        LOG_ERROR("[SoftwareRenderer] No usable font found; UI text will not be drawn");
+        return nullptr;
+    }
+
+    /// Fonts are cached across documents and shared (no glyph copies per document).
+    FontPtr GetOrLoadFont(const std::string &family, int size, int weight)
+    {
+        // A single face is used for every family/weight, so the pixel size is the key.
+        auto cached = m_fontCache.find(size);
+        if (cached != m_fontCache.end())
+        {
+            return cached->second;
+        }
+
+        auto font = std::make_shared<FontInfo>();
+        font->name = family;
+        font->size = size;
+        font->weight = weight;
+
+        FT_Face face = GetFace();
+        if (face && FT_Set_Pixel_Sizes(face, 0, size) == 0)
+        {
+            auto glyphLoadStart = std::chrono::high_resolution_clock::now();
+
+            font->ascent = static_cast<int>(face->size->metrics.ascender >> 6);
+            font->descent = static_cast<int>(-(face->size->metrics.descender >> 6));
+
+            for (int c = kFirstGlyph; c < kFirstGlyph + kGlyphCount; c++)
+            {
+                // NO_HINTING avoids glyph corruption from aggressive hinting
+                if (FT_Load_Char(face, c, FT_LOAD_RENDER | FT_LOAD_NO_HINTING))
+                {
+                    continue;
+                }
+                const FT_Bitmap &bitmap = face->glyph->bitmap;
+                if (bitmap.pixel_mode != FT_PIXEL_MODE_GRAY)
+                {
+                    LOG_WARNING("[SoftwareRenderer] Unexpected pixel mode {} for char '{}', skipping",
+                                bitmap.pixel_mode, static_cast<char>(c));
+                    continue;
+                }
+
+                Glyph &glyph = font->glyphs[c - kFirstGlyph];
+                glyph.present = true;
+                glyph.width = static_cast<int>(bitmap.width);
+                glyph.height = static_cast<int>(bitmap.rows);
+                glyph.bearingX = face->glyph->bitmap_left;
+                glyph.bearingY = face->glyph->bitmap_top;
+                glyph.advance = static_cast<int>(face->glyph->advance.x >> 6);
+
+                // Copy row-by-row: pitch may include padding or be negative (bottom-up).
+                glyph.bitmap.resize(static_cast<size_t>(glyph.width) * glyph.height);
+                if (!glyph.bitmap.empty())
+                {
+                    const int pitch = bitmap.pitch;
+                    const bool flip = pitch < 0;
+                    const int absPitch = std::abs(pitch);
+                    for (int row = 0; row < glyph.height; row++)
+                    {
+                        const int srcRow = flip ? (glyph.height - 1 - row) : row;
+                        std::memcpy(glyph.bitmap.data() + static_cast<size_t>(row) * glyph.width,
+                                    bitmap.buffer + static_cast<size_t>(srcRow) * absPitch,
+                                    glyph.width);
+                    }
+                }
+                font->hasGlyphs = true;
+            }
+
+            auto glyphLoadDuration = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                         std::chrono::high_resolution_clock::now() - glyphLoadStart)
+                                         .count();
+            LOG_TRACE_L3("[SoftwareRenderer] Loaded glyphs at size {} in {}ms", size, glyphLoadDuration);
+        }
+        else
+        {
+            // No font: keep layout sane with estimated metrics; text is not drawn.
+            font->ascent = static_cast<int>(size * 0.8f);
+            font->descent = size - font->ascent;
+        }
+
+        m_fontCache[size] = font;
+        return font;
+    }
+
+    /// Drop decoded images the latest document no longer references.
+    void EvictUnusedImages()
+    {
+        for (auto it = m_imageCache.begin(); it != m_imageCache.end();)
+        {
+            if (m_usedImages.count(it->first) == 0)
+                it = m_imageCache.erase(it);
+            else
+                ++it;
+        }
+    }
+
+    void TraverseElementForEvents(const litehtml::element::ptr &elem,
+                                  const EventHandlerMap &eventHandlers,
+                                  InteractiveElementList &out)
     {
         if (!elem)
             return;
 
-        // Check for data-event-id attribute
+        // Hidden subtrees cannot be clicked.
+        if (elem->css().get_display() == litehtml::display_none)
+            return;
+
         const char *eventId = elem->get_attr("data-event-id");
         if (eventId && eventId[0] != '\0')
         {
-            std::string elemIdStr(eventId);
-            auto it = eventHandlers.find(elemIdStr);
-            if (it != eventHandlers.end())
+            auto it = eventHandlers.find(eventId);
+            if (it != eventHandlers.end() && elem->css().get_visibility() == litehtml::visibility_visible)
             {
-                // Get element bounds (content box only)
+                // Placement is the content box; include padding so the padding area is clickable.
                 auto pos = elem->get_placement();
-
-                // Get padding to calculate full clickable area
                 auto padding = elem->css().get_padding();
+                const int paddingLeft = static_cast<int>(padding.left.val());
+                const int paddingRight = static_cast<int>(padding.right.val());
+                const int paddingTop = static_cast<int>(padding.top.val());
+                const int paddingBottom = static_cast<int>(padding.bottom.val());
 
-                // Calculate full box including padding (makes buttons clickable in padding area)
-                int paddingLeft = (int)padding.left.val();
-                int paddingRight = (int)padding.right.val();
-                int paddingTop = (int)padding.top.val();
-                int paddingBottom = (int)padding.bottom.val();
+                InteractiveElement ie;
+                ie.id = it->first;
+                ie.x = static_cast<int>(pos.x) - paddingLeft;
+                ie.y = static_cast<int>(pos.y) - paddingTop;
+                ie.width = static_cast<int>(pos.width) + paddingLeft + paddingRight;
+                ie.height = static_cast<int>(pos.height) + paddingTop + paddingBottom;
+                ie.handlers = it->second;
+                // get_z_index() returns 0 for "auto", which means DOM order
+                ie.zIndex = elem->css().get_z_index();
 
-                // Extract z-index from litehtml CSS
-                // Note: get_z_index() returns 0 for "auto" (default), which means DOM order
-                int elemZIndex = elem->css().get_z_index();
-
-                // Create interactive element with full box (content + padding)
-                HTMLRendererMT::InteractiveElement ie;
-                ie.id = elemIdStr;
-                ie.x = pos.x - paddingLeft;
-                ie.y = pos.y - paddingTop;
-                ie.width = pos.width + paddingLeft + paddingRight;
-                ie.height = pos.height + paddingTop + paddingBottom;
-                ie.handlers = it->second; // Copy event handler map
-                ie.zIndex = elemZIndex;
-
-                m_interactiveElements.push_back(ie);
-
-                LOG_TRACE_L3("[SoftwareRenderer] Interactive element: id={}, bounds=({},{},{}x{}), z={}, handlers={}",
-                             ie.id, ie.x, ie.y, ie.width, ie.height, ie.zIndex, ie.handlers.size());
+                if (ie.width > 0 && ie.height > 0)
+                {
+                    LOG_TRACE_L3("[SoftwareRenderer] Interactive element: id={}, bounds=({},{},{}x{}), z={}, handlers={}",
+                                 ie.id, ie.x, ie.y, ie.width, ie.height, ie.zIndex, ie.handlers.size());
+                    out.push_back(std::move(ie));
+                }
             }
         }
 
-        // Recurse into children (use DOM order for now)
-        for (auto &child : elem->children())
+        for (const auto &child : elem->children())
         {
-            TraverseElementForEvents(child, eventHandlers, 0);
-        }
-    }
-
-private:
-    void SetPixel(int x, int y, uint8_t r, uint8_t g, uint8_t b, uint8_t a)
-    {
-        // Bounds check
-        if (x < 0 || y < 0 || x >= (int)m_buffer->width || y >= (int)m_buffer->height)
-            return;
-
-        uint8_t *pixel = &m_buffer->pixels[(y * m_buffer->width + x) * 4];
-
-        if (a == 255)
-        {
-            pixel[0] = r;
-            pixel[1] = g;
-            pixel[2] = b;
-            pixel[3] = a;
-        }
-        else
-        {
-            // Alpha blend
-            float alpha = a / 255.0f;
-            pixel[0] = (uint8_t)(r * alpha + pixel[0] * (1.0f - alpha));
-            pixel[1] = (uint8_t)(g * alpha + pixel[1] * (1.0f - alpha));
-            pixel[2] = (uint8_t)(b * alpha + pixel[2] * (1.0f - alpha));
-            pixel[3] = std::max(pixel[3], a);
+            TraverseElementForEvents(child, eventHandlers, out);
         }
     }
 
     void DrawRect(int x, int y, int width, int height, litehtml::web_color color)
     {
-        // Clamp to buffer bounds
-        if (x < 0)
-        {
-            width += x;
-            x = 0;
-        }
-        if (y < 0)
-        {
-            height += y;
-            y = 0;
-        }
-        if (x >= (int)m_buffer->width || y >= (int)m_buffer->height)
-            return;
-        if (x + width > (int)m_buffer->width)
-            width = m_buffer->width - x;
-        if (y + height > (int)m_buffer->height)
-            height = m_buffer->height - y;
-        if (width <= 0 || height <= 0)
+        if (color.alpha == 0)
             return;
 
-        uint8_t r = color.red;
-        uint8_t g = color.green;
-        uint8_t b = color.blue;
-        uint8_t a = color.alpha;
+        // Clamp to buffer bounds (64-bit math so huge boxes can't overflow)
+        const int64_t bufW = m_buffer->width;
+        const int64_t bufH = m_buffer->height;
+        const int64_t left = std::max<int64_t>(x, 0);
+        const int64_t top = std::max<int64_t>(y, 0);
+        const int64_t right = std::min<int64_t>(static_cast<int64_t>(x) + width, bufW);
+        const int64_t bottom = std::min<int64_t>(static_cast<int64_t>(y) + height, bufH);
+        if (left >= right || top >= bottom)
+            return;
 
-        // Simple alpha blending
-        for (int py = y; py < y + height; py++)
+        const uint8_t r = color.red;
+        const uint8_t g = color.green;
+        const uint8_t b = color.blue;
+        const uint8_t a = color.alpha;
+
+        for (int64_t py = top; py < bottom; py++)
         {
-            for (int px = x; px < x + width; px++)
+            uint8_t *pixel = &m_buffer->pixels[static_cast<size_t>(py * bufW + left) * 4];
+            for (int64_t px = left; px < right; px++, pixel += 4)
             {
-                uint8_t *pixel = &m_buffer->pixels[(py * m_buffer->width + px) * 4];
-
-                if (a == 255)
-                {
-                    pixel[0] = r;
-                    pixel[1] = g;
-                    pixel[2] = b;
-                    pixel[3] = a;
-                }
-                else
-                {
-                    // Alpha blend
-                    float alpha = a / 255.0f;
-                    pixel[0] = (uint8_t)(r * alpha + pixel[0] * (1.0f - alpha));
-                    pixel[1] = (uint8_t)(g * alpha + pixel[1] * (1.0f - alpha));
-                    pixel[2] = (uint8_t)(b * alpha + pixel[2] * (1.0f - alpha));
-                    pixel[3] = std::max(pixel[3], a);
-                }
+                BlendPixel(pixel, r, g, b, a);
             }
         }
     }
 
     void DrawBorder(const litehtml::position &pos, const litehtml::border &border, int side)
     {
-        if (border.width <= 0)
+        const int bw = static_cast<int>(border.width);
+        if (bw <= 0)
             return;
 
-        int x, y, w, h;
+        const int px = static_cast<int>(pos.x);
+        const int py = static_cast<int>(pos.y);
+        const int pw = static_cast<int>(pos.width);
+        const int ph = static_cast<int>(pos.height);
+
         switch (side)
         {
-        case 0: // top
-            x = pos.x;
-            y = pos.y;
-            w = pos.width;
-            h = border.width;
-            break;
-        case 1: // right
-            x = pos.x + pos.width - border.width;
-            y = pos.y;
-            w = border.width;
-            h = pos.height;
-            break;
-        case 2: // bottom
-            x = pos.x;
-            y = pos.y + pos.height - border.width;
-            w = pos.width;
-            h = border.width;
-            break;
-        case 3: // left
-            x = pos.x;
-            y = pos.y;
-            w = border.width;
-            h = pos.height;
-            break;
-        default:
-            return;
+        case 0: DrawRect(px, py, pw, bw, border.color); break;           // top
+        case 1: DrawRect(px + pw - bw, py, bw, ph, border.color); break; // right
+        case 2: DrawRect(px, py + ph - bw, pw, bw, border.color); break; // bottom
+        case 3: DrawRect(px, py, bw, ph, border.color); break;           // left
+        default: break;
         }
-
-        DrawRect(x, y, w, h, border.color);
     }
 
     FrameBuffer *m_buffer;
     FT_Library m_ft_library = nullptr;
-    std::map<std::string, FT_Face> m_ft_faces;
-    std::map<litehtml::uint_ptr, FontInfo> m_fonts;
-    std::map<std::string, FontInfo> m_fontCache; // Cache fonts by "family_size"
+    FT_Face m_face = nullptr;
+    bool m_faceLookupDone = false;
+    std::map<litehtml::uint_ptr, FontPtr> m_fonts;  // Live font handles for the current document
+    std::map<int, FontPtr> m_fontCache;             // Loaded fonts by pixel size
     litehtml::uint_ptr m_next_font_id = 1;
 
-    // Image cache for data URIs and loaded images
+    // Decoded images (data URIs), evicted when no longer referenced
     std::map<std::string, ImageData> m_imageCache;
-
-    // Interactive elements extracted from DOM
-    std::vector<HTMLRendererMT::InteractiveElement> m_interactiveElements;
+    std::unordered_set<std::string> m_usedImages;
 
     // IMPORTANT: m_document must be declared AFTER m_fonts/m_fontCache
     // because its destructor calls delete_font() which needs those maps
@@ -888,29 +815,48 @@ private:
 
 void HTMLRendererMT::Initialize(GLFWwindow *window, int width, int height)
 {
+    if (m_renderThread)
+    {
+        LOG_WARNING("[HTMLRendererMT] Initialize called while already running; ignoring");
+        return;
+    }
+
     m_window = window;
-    m_width = width;
-    m_height = height;
+    m_width = std::max(1, width);
+    m_height = std::max(1, height);
+    m_isShutdown = false;
 
     LOG_INFO("[HTMLRendererMT] Initializing multi-threaded HTML renderer");
 
     try
     {
-        // Initialize buffers
-        m_frontBuffer.width = width;
-        m_frontBuffer.height = height;
-        m_frontBuffer.frameNumber = 0;
-        m_frontBuffer.pixels.resize(width * height * 4, 0);
+        const size_t bufferSize = static_cast<size_t>(m_width) * m_height * 4;
+        {
+            std::lock_guard<std::mutex> lock(m_bufferMutex);
+            m_frontBuffer.width = m_width;
+            m_frontBuffer.height = m_height;
+            m_frontBuffer.frameNumber = 0;
+            m_frontBuffer.pixels.assign(bufferSize, 0);
+            m_frontHTMLRevision = 0;
+        }
 
-        m_backBuffer.width = width;
-        m_backBuffer.height = height;
+        m_backBuffer.width = m_width;
+        m_backBuffer.height = m_height;
         m_backBuffer.frameNumber = 0;
-        m_backBuffer.pixels.resize(width * height * 4, 0);
+        m_backBuffer.pixels.assign(bufferSize, 0);
+        m_lastFrameNumber = 0;
 
-        // Set up OpenGL resources
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_pendingHTML.clear();
+            m_pendingHandlers.reset();
+            m_lastSubmittedHTML.clear();
+            m_lastSubmittedHandlers.reset();
+            m_hasNewHTML = false;
+            m_needsResize = false;
+        }
+
         SetupGL();
-
-        m_projection = glm::ortho(0.0f, (float)m_width, (float)m_height, 0.0f, -1.0f, 1.0f);
 
         // Start render thread
         m_running = true;
@@ -928,42 +874,70 @@ void HTMLRendererMT::Initialize(GLFWwindow *window, int width, int height)
 
 void HTMLRendererMT::SetupGL()
 {
-    // Create composite shader
     m_compositeShader = new Shader(Game::GetInstance().conf.ResourcePath + "shaders/Composite.shader");
 
-    // Create texture for uploading pixels
     glGenTextures(1, &m_texture);
-    glBindTexture(GL_TEXTURE_2D, m_texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_width, m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glBindTexture(GL_TEXTURE_2D, 0);
-
-    // Create quad for rendering texture (screen space coordinates)
-    float quadVertices[] = {
-        // positions (screen space)        // texCoords
-        0.0f, 0.0f, 0.0f, 0.0f,                      // top-left
-        0.0f, (float)m_height, 0.0f, 1.0f,           // bottom-left
-        (float)m_width, (float)m_height, 1.0f, 1.0f, // bottom-right
-
-        0.0f, 0.0f, 0.0f, 0.0f,                      // top-left
-        (float)m_width, (float)m_height, 1.0f, 1.0f, // bottom-right
-        (float)m_width, 0.0f, 1.0f, 0.0f             // top-right
-    };
+    m_textureWidth = 0;
+    m_textureHeight = 0;
+    EnsureTextureSize(static_cast<uint32_t>(m_width), static_cast<uint32_t>(m_height));
 
     glGenVertexArrays(1, &m_quadVAO);
     glGenBuffers(1, &m_quadVBO);
     glBindVertexArray(m_quadVAO);
     glBindBuffer(GL_ARRAY_BUFFER, m_quadVBO);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(quadVertices), &quadVertices, GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, 24 * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)0);
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)(2 * sizeof(float)));
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
+
+    UpdateQuadGeometry();
+}
+
+void HTMLRendererMT::EnsureTextureSize(uint32_t width, uint32_t height)
+{
+    if (!m_texture || width == 0 || height == 0 || (width == m_textureWidth && height == m_textureHeight))
+    {
+        return;
+    }
+
+    glBindTexture(GL_TEXTURE_2D, m_texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    m_textureWidth = width;
+    m_textureHeight = height;
+}
+
+void HTMLRendererMT::UpdateQuadGeometry()
+{
+    const float w = static_cast<float>(m_width);
+    const float h = static_cast<float>(m_height);
+    m_projection = glm::ortho(0.0f, w, h, 0.0f, -1.0f, 1.0f);
+
+    // Screen-space quad; texture (0,0) is the top-left of the UI.
+    const float quadVertices[] = {
+        0.0f, 0.0f, 0.0f, 0.0f, // top-left
+        0.0f, h, 0.0f, 1.0f,    // bottom-left
+        w, h, 1.0f, 1.0f,       // bottom-right
+
+        0.0f, 0.0f, 0.0f, 0.0f, // top-left
+        w, h, 1.0f, 1.0f,       // bottom-right
+        w, 0.0f, 1.0f, 0.0f     // top-right
+    };
+
+    if (m_quadVBO)
+    {
+        glBindBuffer(GL_ARRAY_BUFFER, m_quadVBO);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quadVertices), quadVertices);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
 }
 
 void HTMLRendererMT::LoadHTML(const std::string &html)
@@ -973,22 +947,37 @@ void HTMLRendererMT::LoadHTML(const std::string &html)
 
 std::uint64_t HTMLRendererMT::LoadHTMLAndGetRevision(const std::string &html)
 {
-    auto start = std::chrono::high_resolution_clock::now();
-    LOG_TRACE_L2("[HTMLRendererMT] LoadHTML called ({} bytes)", html.size());
+    // Capture the handlers that belong to this HTML so the render thread never
+    // pairs a document with handlers from a different evaluation.
+    std::shared_ptr<const EventHandlerMap> handlers;
+    {
+        std::lock_guard<std::mutex> lock(m_eventHandlersMutex);
+        handlers = m_eventHandlers;
+    }
 
     std::uint64_t revision = 0;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
+
+        // Callers push HTML every tick even when nothing changed; re-laying out
+        // an identical document is wasted work on the render thread.
+        if (m_nextHTMLRevision > 0 && handlers == m_lastSubmittedHandlers && html == m_lastSubmittedHTML)
+        {
+            LOG_TRACE_L3("[HTMLRendererMT] LoadHTML skipped: identical to revision {}", m_nextHTMLRevision);
+            return m_nextHTMLRevision;
+        }
+
         m_pendingHTML = html;
+        m_pendingHandlers = handlers;
+        m_lastSubmittedHTML = html;
+        m_lastSubmittedHandlers = handlers;
         m_hasNewHTML = true;
         revision = ++m_nextHTMLRevision;
         m_pendingHTMLRevision = revision;
     }
     m_cv.notify_one();
 
-    auto end = std::chrono::high_resolution_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
-    LOG_TRACE_L2("[HTMLRendererMT] LoadHTML revision {} signaled render thread ({}ms)", revision, duration);
+    LOG_TRACE_L2("[HTMLRendererMT] LoadHTML revision {} queued ({} bytes)", revision, html.size());
     return revision;
 }
 
@@ -1008,7 +997,6 @@ bool HTMLRendererMT::WaitForHTMLRevision(std::uint64_t revision, std::chrono::mi
 
 void HTMLRendererMT::UpdateHTML(const std::string &html)
 {
-    // Same as LoadHTML
     LoadHTML(html);
 }
 
@@ -1017,7 +1005,7 @@ void HTMLRendererMT::Render()
     if (!m_compositeShader)
         return;
 
-    // Check if new frame is ready
+    // Upload a new frame if one was published
     {
         std::lock_guard<std::mutex> lock(m_bufferMutex);
         if (m_frontBuffer.frameNumber != m_lastFrameNumber)
@@ -1028,29 +1016,23 @@ void HTMLRendererMT::Render()
         }
     }
 
-    // Set up OpenGL state
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    // Use composite shader
     m_compositeShader->Use();
     m_compositeShader->SetMat4("projection", m_projection);
     m_compositeShader->SetInt("screenTexture", 0);
 
-    // Bind texture
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, m_texture);
 
-    // Draw quad with texture
     glBindVertexArray(m_quadVAO);
     glDrawArrays(GL_TRIANGLES, 0, 6);
 
-    // Cleanup
     glBindVertexArray(0);
     glBindTexture(GL_TEXTURE_2D, 0);
 
-    // Restore OpenGL state
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
 }
@@ -1058,28 +1040,44 @@ void HTMLRendererMT::Render()
 void HTMLRendererMT::UpdateTextureFromPixelBuffer()
 {
     // Coordinate system (top-left origin throughout):
-    // 1. litehtml renders with pos.y=0 at top
-    // 2. Pixel buffer stores row 0 = screen top
-    // 3. Texture upload: direct copy (no flipping)
-    // 4. Quad maps screen (0,0) → texture UV (0,0)
-    // 5. Projection transforms to NDC with Y-down
+    // litehtml row 0 = buffer row 0 = texture v=0 = top of the screen quad.
+    const uint32_t width = m_frontBuffer.width;
+    const uint32_t height = m_frontBuffer.height;
+    if (width == 0 || height == 0 || m_frontBuffer.pixels.size() < static_cast<size_t>(width) * height * 4)
+    {
+        return;
+    }
+
+    // The published frame may still be at the pre-resize size; size the texture
+    // to the frame (the quad stretches it until the resized frame arrives).
+    EnsureTextureSize(width, height);
+
     glBindTexture(GL_TEXTURE_2D, m_texture);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_frontBuffer.width, m_frontBuffer.height,
-                    GL_RGBA, GL_UNSIGNED_BYTE, m_frontBuffer.pixels.data());
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, m_frontBuffer.pixels.data());
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 void HTMLRendererMT::Resize(int width, int height)
 {
+    // Minimized windows report 0x0; keep the last good size instead of
+    // creating empty buffers and a degenerate projection.
+    if (width <= 0 || height <= 0)
+    {
+        LOG_DEBUG("[HTMLRendererMT] Ignoring resize to {}x{}", width, height);
+        return;
+    }
+    if (width == m_width && height == m_height)
+    {
+        return;
+    }
+
     LOG_INFO("[HTMLRendererMT] Resize to {}x{}", width, height);
 
     m_width = width;
     m_height = height;
+    UpdateQuadGeometry();
 
-    // Update projection matrix
-    m_projection = glm::ortho(0.0f, (float)m_width, (float)m_height, 0.0f, -1.0f, 1.0f);
-
-    // Notify render thread
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_newWidth = width;
@@ -1087,35 +1085,6 @@ void HTMLRendererMT::Resize(int width, int height)
         m_needsResize = true;
     }
     m_cv.notify_one();
-
-    // Recreate texture
-    if (m_texture)
-    {
-        glDeleteTextures(1, &m_texture);
-    }
-
-    glGenTextures(1, &m_texture);
-    glBindTexture(GL_TEXTURE_2D, m_texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, m_width, m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glBindTexture(GL_TEXTURE_2D, 0);
-
-    // Update quad vertices for new size
-    float quadVertices[] = {
-        0.0f, 0.0f, 0.0f, 0.0f,
-        0.0f, (float)m_height, 0.0f, 1.0f,
-        (float)m_width, (float)m_height, 1.0f, 1.0f,
-
-        0.0f, 0.0f, 0.0f, 0.0f,
-        (float)m_width, (float)m_height, 1.0f, 1.0f,
-        (float)m_width, 0.0f, 1.0f, 0.0f};
-
-    glBindBuffer(GL_ARRAY_BUFFER, m_quadVBO);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(quadVertices), quadVertices);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
 void HTMLRendererMT::Shutdown()
@@ -1126,18 +1095,36 @@ void HTMLRendererMT::Shutdown()
 
     LOG_INFO("[HTMLRendererMT] Shutting down");
 
-    // Stop render thread
     if (m_renderThread)
     {
-        m_running = false;
-        m_cv.notify_one();
+        // Flip the flag under the mutex the render thread waits on; otherwise the
+        // notify can land between its predicate check and its wait (lost wakeup)
+        // and join() would hang forever.
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_running = false;
+        }
+        m_cv.notify_all();
+        {
+            std::lock_guard<std::mutex> lock(m_bufferMutex);
+        }
         m_frameCv.notify_all();
+
         if (m_renderThread->joinable())
         {
             m_renderThread->join();
         }
         m_renderThread.reset();
     }
+    m_running = false;
+
+    {
+        std::lock_guard<std::mutex> lock(m_interactiveElementsMutex);
+        m_frontInteractiveElements.reset();
+    }
+    m_lastHoveredElement.clear();
+    m_mouseCaptureElement.clear();
+    m_mouseCaptureButton = -1;
 
     // Clean up OpenGL resources
     if (m_texture)
@@ -1145,6 +1132,8 @@ void HTMLRendererMT::Shutdown()
         glDeleteTextures(1, &m_texture);
         m_texture = 0;
     }
+    m_textureWidth = 0;
+    m_textureHeight = 0;
     if (m_quadVAO)
     {
         glDeleteVertexArrays(1, &m_quadVAO);
@@ -1168,16 +1157,15 @@ void HTMLRendererMT::RenderThreadLoop()
 {
     LOG_INFO("[RenderThread] Starting");
 
-    // Create renderer
     SoftwareRenderer renderer(&m_backBuffer);
 
     std::string currentHTML;
+    std::shared_ptr<const EventHandlerMap> currentHandlers;
     std::uint64_t currentHTMLRevision = 0;
     bool needsRender = false;
 
-    while (m_running)
+    while (true)
     {
-        // Wait for work
         {
             std::unique_lock<std::mutex> lock(m_mutex);
             m_cv.wait(lock, [this]
@@ -1186,64 +1174,78 @@ void HTMLRendererMT::RenderThreadLoop()
             if (!m_running)
                 break;
 
-            // Handle resize
             if (m_needsResize)
             {
-                m_backBuffer.width = m_newWidth;
-                m_backBuffer.height = m_newHeight;
-                m_backBuffer.pixels.resize(m_newWidth * m_newHeight * 4, 0);
+                m_backBuffer.width = static_cast<uint32_t>(m_newWidth);
+                m_backBuffer.height = static_cast<uint32_t>(m_newHeight);
                 m_needsResize = false;
                 needsRender = !currentHTML.empty();
             }
 
-            // Handle new HTML
             if (m_hasNewHTML)
             {
-                currentHTML = m_pendingHTML;
+                currentHTML.swap(m_pendingHTML);
+                m_pendingHTML.clear();
+                currentHandlers = std::move(m_pendingHandlers);
                 currentHTMLRevision = m_pendingHTMLRevision;
                 m_hasNewHTML = false;
                 needsRender = true;
             }
         }
 
-        // Render if needed
-        if (needsRender && !currentHTML.empty())
+        if (!needsRender || currentHTML.empty())
+        {
+            continue;
+        }
+        needsRender = false;
+
+        try
         {
             auto renderStart = std::chrono::high_resolution_clock::now();
-            LOG_TRACE_L2("[RenderThread] Rendering HTML");
+
+            // Buffers swap every frame, so the back buffer may be the stale size.
+            const size_t bufferSize = static_cast<size_t>(m_backBuffer.width) * m_backBuffer.height * 4;
+            if (m_backBuffer.pixels.size() != bufferSize)
+            {
+                m_backBuffer.pixels.assign(bufferSize, 0);
+            }
 
             renderer.RenderHTML(currentHTML);
+            auto elements = std::make_shared<const InteractiveElementList>(
+                renderer.ExtractInteractiveElements(currentHandlers.get()));
 
-            // Extract interactive elements after rendering (thread-safe copy of handlers)
-            auto handlers = GetEventHandlers();
-            renderer.ExtractInteractiveElements(handlers);
-            m_backInteractiveElements = renderer.GetInteractiveElements();
-            // LOG_INFO("[RenderThread] Extracted {} interactive elements", m_backInteractiveElements.size());
-
-            auto renderEnd = std::chrono::high_resolution_clock::now();
-            auto renderDuration = std::chrono::duration_cast<std::chrono::milliseconds>(renderEnd - renderStart).count();
-
-            // Swap buffers (pixel buffer + interactive elements)
             uint64_t newFrameNumber;
             {
                 std::lock_guard<std::mutex> lock(m_bufferMutex);
                 std::swap(m_frontBuffer, m_backBuffer);
-                // Use monotonic counter to ensure frame numbers always increase
                 m_nextFrameNumber++;
                 m_frontBuffer.frameNumber = m_nextFrameNumber;
                 m_frontHTMLRevision = currentHTMLRevision;
                 newFrameNumber = m_frontBuffer.frameNumber;
+
+                // Keep the back buffer's target size: the swap handed us the old front buffer.
+                m_backBuffer.width = m_frontBuffer.width;
+                m_backBuffer.height = m_frontBuffer.height;
             }
-            m_frameCv.notify_all();
             {
                 std::lock_guard<std::mutex> lock(m_interactiveElementsMutex);
-                std::swap(m_frontInteractiveElements, m_backInteractiveElements);
+                m_frontInteractiveElements = std::move(elements);
             }
+            m_frameCv.notify_all();
 
-            needsRender = false;
-            auto totalEnd = std::chrono::high_resolution_clock::now();
-            auto totalDuration = std::chrono::duration_cast<std::chrono::milliseconds>(totalEnd - renderStart).count();
-            LOG_TRACE_L2("[RenderThread] Render complete, frame {} (render: {}ms, total: {}ms)", newFrameNumber, renderDuration, totalDuration);
+            auto renderDuration = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                      std::chrono::high_resolution_clock::now() - renderStart)
+                                      .count();
+            LOG_TRACE_L2("[RenderThread] Render complete, frame {} ({}ms)", newFrameNumber, renderDuration);
+        }
+        catch (const std::exception &e)
+        {
+            // An exception escaping a std::thread terminates the process.
+            LOG_ERROR("[RenderThread] Render failed: {}", e.what());
+        }
+        catch (...)
+        {
+            LOG_ERROR("[RenderThread] Render failed with unknown exception");
         }
     }
 
@@ -1252,160 +1254,117 @@ void HTMLRendererMT::RenderThreadLoop()
 
 glm::vec2 HTMLRendererMT::WindowToFramebuffer(float windowX, float windowY) const
 {
-    int windowWidth, windowHeight;
-    glfwGetWindowSize(m_window, &windowWidth, &windowHeight);
+    int windowWidth = 0, windowHeight = 0;
+    if (m_window)
+    {
+        glfwGetWindowSize(m_window, &windowWidth, &windowHeight);
+    }
+    if (windowWidth <= 0 || windowHeight <= 0)
+    {
+        return glm::vec2(windowX, windowY);
+    }
 
-    float scaleX = (float)m_width / (float)windowWidth;
-    float scaleY = (float)m_height / (float)windowHeight;
-
+    const float scaleX = (float)m_width / (float)windowWidth;
+    const float scaleY = (float)m_height / (float)windowHeight;
     return glm::vec2(windowX * scaleX, windowY * scaleY);
+}
+
+HTMLRendererMT::InteractiveSnapshot HTMLRendererMT::GetInteractiveSnapshot() const
+{
+    std::lock_guard<std::mutex> lock(m_interactiveElementsMutex);
+    return m_frontInteractiveElements;
+}
+
+bool HTMLRendererMT::DispatchToElement(const InteractiveElement &elem, const char *eventType,
+                                       float x, float y, int button) const
+{
+    auto handlerIt = elem.handlers.find(eventType);
+    if (handlerIt == elem.handlers.end())
+    {
+        return false;
+    }
+
+    ReactiveUI::EventData eventData;
+    eventData.x = x;
+    eventData.y = y;
+    eventData.button = button;
+    eventData.elemId = elem.id;
+    eventData.eventType = eventType;
+
+    // Framebuffer coordinates match the hit-test (litehtml) coordinates.
+    ReactiveUI::GetInstance().DispatchEvent(eventType, handlerIt->second, eventData);
+    return true;
 }
 
 bool HTMLRendererMT::HandleClickEvent(float x, float y, int button)
 {
-    // Convert window coordinates to framebuffer coordinates
     glm::vec2 fb = WindowToFramebuffer(x, y);
-    x = fb.x;
-    y = fb.y;
-
-    LOG_DEBUG("[HTMLRendererMT] HandleClickEvent: fb coords ({}, {})", x, y);
-
-    // Copy interactive elements (thread-safe)
-    std::vector<InteractiveElement> elements;
+    InteractiveSnapshot elements = GetInteractiveSnapshot();
+    if (!elements)
     {
-        std::lock_guard<std::mutex> lock(m_interactiveElementsMutex);
-        elements = m_frontInteractiveElements;
+        return false;
     }
 
-    LOG_DEBUG("[HTMLRendererMT] HandleClickEvent: {} interactive elements", elements.size());
+    LOG_DEBUG("[HTMLRendererMT] HandleClickEvent: fb ({}, {}), {} interactive elements", fb.x, fb.y, elements->size());
 
-    // Screen coordinates now match litehtml coordinates (no flip needed)
-
-    // Hit-test in reverse order (highest z-index first)
-    for (auto it = elements.rbegin(); it != elements.rend(); ++it)
+    // Highest z-index (last) first; fall through elements without a click handler.
+    for (auto it = elements->rbegin(); it != elements->rend(); ++it)
     {
-        const auto &elem = *it;
-
-        // Point-in-rectangle test
-        if (x >= elem.x && x < elem.x + elem.width &&
-            y >= elem.y && y < elem.y + elem.height)
+        if (it->Contains(fb.x, fb.y) && DispatchToElement(*it, "click", fb.x, fb.y, button))
         {
-            LOG_DEBUG("[HTMLRendererMT] Hit element '{}' at ({},{}) size {}x{}",
-                      elem.id, elem.x, elem.y, elem.width, elem.height);
-
-            // Check if element has a click handler
-            auto clickIt = elem.handlers.find("click");
-            if (clickIt != elem.handlers.end())
-            {
-                LOG_DEBUG("[HTMLRendererMT] Dispatching click to handler: {}", clickIt->second);
-
-                // Dispatch to ReactiveUI
-                // Note: Pass framebuffer coordinates directly - they match the hit-test coordinates
-                ReactiveUI &ui = ReactiveUI::GetInstance();
-                ReactiveUI::EventData eventData;
-                eventData.x = x;
-                eventData.y = y;
-                eventData.button = button;
-                eventData.elemId = elem.id;
-                eventData.eventType = "click";
-
-                ui.DispatchEvent("click", clickIt->second, eventData);
-                return true; // Event handled
-            }
-            else
-            {
-                LOG_DEBUG("[HTMLRendererMT] Element '{}' has no click handler, continuing search", elem.id);
-            }
+            LOG_DEBUG("[HTMLRendererMT] Click dispatched to '{}'", it->id);
+            return true;
         }
     }
-
-    LOG_DEBUG("[HTMLRendererMT] HandleClickEvent: no element found, returning false");
-    return false; // Event not handled
+    return false;
 }
 
 bool HTMLRendererMT::HandleMouseButtonEvent(float x, float y, int button, int action)
 {
-    // Convert window coordinates to framebuffer coordinates
-    glm::vec2 fb = WindowToFramebuffer(x, y);
-    x = fb.x;
-    y = fb.y;
-
-    // Copy interactive elements (thread-safe)
-    std::vector<InteractiveElement> elements;
-    {
-        std::lock_guard<std::mutex> lock(m_interactiveElementsMutex);
-        elements = m_frontInteractiveElements;
-    }
-
-    // Determine event type based on action
-    std::string eventType;
+    const char *eventType = nullptr;
     if (action == GLFW_PRESS)
-    {
         eventType = "mousedown";
-    }
     else if (action == GLFW_RELEASE)
-    {
         eventType = "mouseup";
-    }
     else
-    {
-        return false; // Unknown action
-    }
+        return false;
 
-    auto dispatchToElement = [&](const InteractiveElement &elem) -> bool
-    {
-        auto handlerIt = elem.handlers.find(eventType);
-        if (handlerIt == elem.handlers.end())
-        {
-            return false;
-        }
-
-        ReactiveUI &ui = ReactiveUI::GetInstance();
-        ReactiveUI::EventData eventData;
-        eventData.x = x;
-        eventData.y = y;
-        eventData.button = button;
-        eventData.elemId = elem.id;
-        eventData.eventType = eventType;
-
-        ui.DispatchEvent(eventType, handlerIt->second, eventData);
-        return true;
-    };
-
+    glm::vec2 fb = WindowToFramebuffer(x, y);
+    InteractiveSnapshot elements = GetInteractiveSnapshot();
     bool handled = false;
 
-    // Primary dispatch target: element under cursor at time of event.
-    for (auto it = elements.rbegin(); it != elements.rend(); ++it)
+    if (elements)
     {
-        const auto &elem = *it;
-        if (x >= elem.x && x < elem.x + elem.width &&
-            y >= elem.y && y < elem.y + elem.height)
+        // Primary target: topmost element under the cursor.
+        for (auto it = elements->rbegin(); it != elements->rend(); ++it)
         {
-            handled = dispatchToElement(elem);
-            if (handled && action == GLFW_PRESS)
+            if (it->Contains(fb.x, fb.y))
             {
-                // Capture this element for a matching mouseup even if the cursor leaves the element.
-                m_mouseCaptureElement = elem.id;
-                m_mouseCaptureButton = button;
-            }
-            break;
-        }
-    }
-
-    // Fallback for mouseup: if release happens outside the element, dispatch to the captured element.
-    if (!handled && action == GLFW_RELEASE && !m_mouseCaptureElement.empty() && m_mouseCaptureButton == button)
-    {
-        for (const auto &elem : elements)
-        {
-            if (elem.id == m_mouseCaptureElement)
-            {
-                handled = dispatchToElement(elem);
+                handled = DispatchToElement(*it, eventType, fb.x, fb.y, button);
+                if (handled && action == GLFW_PRESS)
+                {
+                    // Capture for a matching mouseup even if the cursor leaves the element.
+                    m_mouseCaptureElement = it->id;
+                    m_mouseCaptureButton = button;
+                }
                 break;
             }
         }
+
+        // Released outside the element: deliver mouseup to the captured element.
+        if (!handled && action == GLFW_RELEASE && !m_mouseCaptureElement.empty() && m_mouseCaptureButton == button)
+        {
+            for (const auto &elem : *elements)
+            {
+                if (elem.id == m_mouseCaptureElement)
+                {
+                    handled = DispatchToElement(elem, eventType, fb.x, fb.y, button);
+                    break;
+                }
+            }
+        }
     }
 
-    // Always clear capture on release.
     if (action == GLFW_RELEASE)
     {
         m_mouseCaptureElement.clear();
@@ -1417,8 +1376,11 @@ bool HTMLRendererMT::HandleMouseButtonEvent(float x, float y, int button, int ac
 
 bool HTMLRendererMT::TryGetInteractiveElementBounds(const std::string &elemId, int &x, int &y, int &width, int &height) const
 {
-    std::lock_guard<std::mutex> lock(m_interactiveElementsMutex);
-    for (const auto &elem : m_frontInteractiveElements)
+    InteractiveSnapshot elements = GetInteractiveSnapshot();
+    if (!elements)
+        return false;
+
+    for (const auto &elem : *elements)
     {
         if (elem.id == elemId)
         {
@@ -1429,7 +1391,6 @@ bool HTMLRendererMT::TryGetInteractiveElementBounds(const std::string &elemId, i
             return true;
         }
     }
-
     return false;
 }
 
@@ -1440,8 +1401,11 @@ bool HTMLRendererMT::TryFindInteractiveElementBoundsByHandler(const std::string 
                                                               int &width,
                                                               int &height) const
 {
-    std::lock_guard<std::mutex> lock(m_interactiveElementsMutex);
-    for (const auto &elem : m_frontInteractiveElements)
+    InteractiveSnapshot elements = GetInteractiveSnapshot();
+    if (!elements)
+        return false;
+
+    for (const auto &elem : *elements)
     {
         auto it = elem.handlers.find(eventType);
         if (it != elem.handlers.end() && it->second == handlerExpr)
@@ -1453,7 +1417,6 @@ bool HTMLRendererMT::TryFindInteractiveElementBoundsByHandler(const std::string 
             return true;
         }
     }
-
     return false;
 }
 
@@ -1465,136 +1428,53 @@ bool HTMLRendererMT::HasCompletedFirstRender() const
 
 void HTMLRendererMT::UpdateHoverState(float x, float y)
 {
-    // Convert window coordinates to framebuffer coordinates
     glm::vec2 fb = WindowToFramebuffer(x, y);
-    x = fb.x;
-    y = fb.y;
+    InteractiveSnapshot elements = GetInteractiveSnapshot();
 
-    // Copy interactive elements (thread-safe)
-    std::vector<InteractiveElement> elements;
+    // Topmost element under the cursor
+    const InteractiveElement *hovered = nullptr;
+    if (elements)
     {
-        std::lock_guard<std::mutex> lock(m_interactiveElementsMutex);
-        elements = m_frontInteractiveElements;
-    }
-
-    // Screen coordinates now match litehtml coordinates (no flip needed)
-
-    // Hit-test in reverse order (highest z-index first)
-    std::string newHoveredElement;
-    for (auto it = elements.rbegin(); it != elements.rend(); ++it)
-    {
-        const auto &elem = *it;
-
-        // Point-in-rectangle test
-        if (x >= elem.x && x < elem.x + elem.width &&
-            y >= elem.y && y < elem.y + elem.height)
+        for (auto it = elements->rbegin(); it != elements->rend(); ++it)
         {
-            newHoveredElement = elem.id;
-            break; // Found topmost element
-        }
-    }
-
-    // Check if hover state changed
-    if (newHoveredElement != m_lastHoveredElement)
-    {
-        ReactiveUI &ui = ReactiveUI::GetInstance();
-
-        // Dispatch mouseout/mouseleave to old element
-        if (!m_lastHoveredElement.empty())
-        {
-            // Find old element
-            for (const auto &elem : elements)
+            if (it->Contains(fb.x, fb.y))
             {
-                if (elem.id == m_lastHoveredElement)
-                {
-                    ReactiveUI::EventData eventData;
-                    eventData.x = x;
-                    eventData.y = y;
-                    eventData.button = -1; // No button for hover events
-                    eventData.elemId = elem.id;
-
-                    // Dispatch mouseout event
-                    auto mouseoutIt = elem.handlers.find("mouseout");
-                    if (mouseoutIt != elem.handlers.end())
-                    {
-                        eventData.eventType = "mouseout";
-                        ui.DispatchEvent("mouseout", mouseoutIt->second, eventData);
-                    }
-
-                    // Dispatch mouseleave event (alias for mouseout, for web compat)
-                    auto mouseleaveIt = elem.handlers.find("mouseleave");
-                    if (mouseleaveIt != elem.handlers.end())
-                    {
-                        eventData.eventType = "mouseleave";
-                        ui.DispatchEvent("mouseleave", mouseleaveIt->second, eventData);
-                    }
-                    break;
-                }
-            }
-        }
-
-        // Dispatch mouseover/mouseenter to new element
-        if (!newHoveredElement.empty())
-        {
-            // Find new element
-            for (const auto &elem : elements)
-            {
-                if (elem.id == newHoveredElement)
-                {
-                    ReactiveUI::EventData eventData;
-                    eventData.x = x;
-                    eventData.y = y;
-                    eventData.button = -1; // No button for hover events
-                    eventData.elemId = elem.id;
-
-                    // Dispatch mouseover event
-                    auto mouseoverIt = elem.handlers.find("mouseover");
-                    if (mouseoverIt != elem.handlers.end())
-                    {
-                        eventData.eventType = "mouseover";
-                        ui.DispatchEvent("mouseover", mouseoverIt->second, eventData);
-                    }
-
-                    // Dispatch mouseenter event (alias for mouseover, for web compat)
-                    auto mouseenterIt = elem.handlers.find("mouseenter");
-                    if (mouseenterIt != elem.handlers.end())
-                    {
-                        eventData.eventType = "mouseenter";
-                        ui.DispatchEvent("mouseenter", mouseenterIt->second, eventData);
-                    }
-                    break;
-                }
-            }
-        }
-
-        // TODO: CSS :hover pseudo-class support requires litehtml API integration
-        // Need to call something like elem->set_pseudo_class(":hover", true) on hovered element
-        // For now, hover events are dispatched to Lua handlers via mouseover/mouseout/mouseenter/mouseleave
-
-        m_lastHoveredElement = newHoveredElement;
-    }
-
-    // Dispatch mousemove to currently hovered element (if handler exists).
-    if (!newHoveredElement.empty())
-    {
-        for (const auto &elem : elements)
-        {
-            if (elem.id == newHoveredElement)
-            {
-                auto mousemoveIt = elem.handlers.find("mousemove");
-                if (mousemoveIt != elem.handlers.end())
-                {
-                    ReactiveUI &ui = ReactiveUI::GetInstance();
-                    ReactiveUI::EventData eventData;
-                    eventData.x = x;
-                    eventData.y = y;
-                    eventData.button = -1;
-                    eventData.elemId = elem.id;
-                    eventData.eventType = "mousemove";
-                    ui.DispatchEvent("mousemove", mousemoveIt->second, eventData);
-                }
+                hovered = &*it;
                 break;
             }
         }
+    }
+    const std::string newHoveredElement = hovered ? hovered->id : std::string();
+
+    if (newHoveredElement != m_lastHoveredElement)
+    {
+        // mouseout/mouseleave on the old element (if it still exists in this frame)
+        if (!m_lastHoveredElement.empty() && elements)
+        {
+            for (const auto &elem : *elements)
+            {
+                if (elem.id == m_lastHoveredElement)
+                {
+                    DispatchToElement(elem, "mouseout", fb.x, fb.y, -1);
+                    DispatchToElement(elem, "mouseleave", fb.x, fb.y, -1);
+                    break;
+                }
+            }
+        }
+
+        // mouseover/mouseenter on the new element
+        if (hovered)
+        {
+            DispatchToElement(*hovered, "mouseover", fb.x, fb.y, -1);
+            DispatchToElement(*hovered, "mouseenter", fb.x, fb.y, -1);
+        }
+
+        // TODO: CSS :hover pseudo-class support requires litehtml API integration.
+        m_lastHoveredElement = newHoveredElement;
+    }
+
+    if (hovered)
+    {
+        DispatchToElement(*hovered, "mousemove", fb.x, fb.y, -1);
     }
 }
