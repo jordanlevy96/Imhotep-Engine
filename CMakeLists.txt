@@ -530,6 +530,10 @@ if(IMHOTEP_BUILD_TESTS)
     target_compile_definitions(imhotep-editor-ui-state-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME editor.ui-state COMMAND imhotep-editor-ui-state-tests)
 
+    add_executable(imhotep-ui-template-tests "tests/UITemplateTests.cpp")
+    target_link_libraries(imhotep-ui-template-tests PRIVATE core)
+    add_test(NAME engine.ui-templates COMMAND imhotep-ui-template-tests)
+
     add_executable(imhotep-editor-runtime-contract-tests
         "tests/EditorRuntimeContractTests.cpp"
         "src/editor/PlaySession.cpp"

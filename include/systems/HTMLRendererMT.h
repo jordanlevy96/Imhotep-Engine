@@ -179,24 +179,30 @@ public:
      */
     bool HasCompletedFirstRender() const;
 
+    /// Element ID → {eventType → handler expression}
+    using EventHandlerMap = std::map<std::string, std::map<std::string, std::string>>;
+
     /**
      * @brief Get event handlers map (thread-safe copy)
      * @return Map of element ID → {eventType → handlerExpression}
      * @note Set by ReactiveUI after template evaluation
      */
-    std::map<std::string, std::map<std::string, std::string>> GetEventHandlers() const {
+    EventHandlerMap GetEventHandlers() const {
         std::lock_guard<std::mutex> lock(m_eventHandlersMutex);
-        return m_eventHandlers;
+        return m_eventHandlers ? *m_eventHandlers : EventHandlerMap{};
     }
 
     /**
      * @brief Set event handlers from template parser (thread-safe)
      * @param handlers Map of element ID → {eventType → handlerExpression}
-     * @note Called by ReactiveUI after template evaluation
+     * @note Called by ReactiveUI after template evaluation. The handlers are
+     *       captured together with the next LoadHTML() call, so a frame is always
+     *       hit-tested with the handlers that belong to its HTML.
      */
-    void SetEventHandlers(const std::map<std::string, std::map<std::string, std::string>>& handlers) {
+    void SetEventHandlers(const EventHandlerMap& handlers) {
+        auto snapshot = std::make_shared<const EventHandlerMap>(handlers);
         std::lock_guard<std::mutex> lock(m_eventHandlersMutex);
-        m_eventHandlers = handlers;
+        m_eventHandlers = std::move(snapshot);
     }
 
 private:
@@ -232,9 +238,9 @@ private:
      * @brief Frame buffer for double buffering
      */
     struct FrameBuffer {
-        uint32_t width;                 ///< Buffer width in pixels
-        uint32_t height;                ///< Buffer height in pixels
-        uint32_t frameNumber;           ///< Incremented on each render
+        uint32_t width = 0;             ///< Buffer width in pixels
+        uint32_t height = 0;            ///< Buffer height in pixels
+        uint64_t frameNumber = 0;       ///< Incremented on each render
         std::vector<uint8_t> pixels;    ///< RGBA pixel data
     };
 
@@ -246,7 +252,27 @@ private:
         int x, y, width, height;                    ///< Bounding box (screen coordinates)
         std::map<std::string, std::string> handlers; ///< Event type → handler expression
         int zIndex;                                 ///< CSS z-index for overlap resolution
+
+        bool Contains(float px, float py) const {
+            return px >= x && px < x + width && py >= y && py < y + height;
+        }
     };
+
+    using InteractiveElementList = std::vector<InteractiveElement>;
+    using InteractiveSnapshot = std::shared_ptr<const InteractiveElementList>;
+
+    /// Current hit-test elements (cheap shared snapshot, safe to use without locks).
+    InteractiveSnapshot GetInteractiveSnapshot() const;
+
+    /// Dispatch one event to an element's handler, if it has one for eventType.
+    bool DispatchToElement(const InteractiveElement& elem, const char* eventType,
+                           float x, float y, int button) const;
+
+    /// (Re)allocate the GL texture to match the published frame size.
+    void EnsureTextureSize(uint32_t width, uint32_t height);
+
+    /// Rebuild the projection and full-screen quad for m_width x m_height.
+    void UpdateQuadGeometry();
 
     /**
      * @brief Software renderer (runs on render thread)
@@ -266,6 +292,9 @@ private:
 
     /// Shared state (protected by m_mutex)
     std::string m_pendingHTML;          ///< HTML queued for rendering
+    std::shared_ptr<const EventHandlerMap> m_pendingHandlers; ///< Handlers captured with m_pendingHTML
+    std::string m_lastSubmittedHTML;    ///< Most recent HTML accepted by LoadHTML (deduplication)
+    std::shared_ptr<const EventHandlerMap> m_lastSubmittedHandlers; ///< Handlers submitted with it
     bool m_hasNewHTML = false;          ///< New HTML available flag
     bool m_needsResize = false;         ///< Resize pending flag
     int m_newWidth = 0;                 ///< New width for resize
@@ -282,12 +311,11 @@ private:
     uint64_t m_nextHTMLRevision = 0;    ///< Revision for new HTML submissions; protected by m_mutex
     uint64_t m_pendingHTMLRevision = 0; ///< Revision of pending HTML; protected by m_mutex
 
-    /// Interactive elements (double buffered for thread safety)
-    std::vector<InteractiveElement> m_frontInteractiveElements;  ///< Read by main thread
-    std::vector<InteractiveElement> m_backInteractiveElements;   ///< Written by render thread
-    mutable std::mutex m_interactiveElementsMutex;               ///< Protects element swap (readable from const APIs)
+    /// Interactive elements, published by the render thread as immutable snapshots
+    InteractiveSnapshot m_frontInteractiveElements;              ///< Protected by m_interactiveElementsMutex
+    mutable std::mutex m_interactiveElementsMutex;               ///< Protects the snapshot pointer
     mutable std::mutex m_eventHandlersMutex;                     ///< Protects event handlers
-    std::map<std::string, std::map<std::string, std::string>> m_eventHandlers; ///< From TemplateParser
+    std::shared_ptr<const EventHandlerMap> m_eventHandlers;      ///< From TemplateParser
     std::string m_lastHoveredElement;                            ///< Track hover state for mouseout events
     std::string m_mouseCaptureElement;                           ///< Element that received last mousedown (for mouseup capture)
     int m_mouseCaptureButton = -1;                               ///< Mouse button captured for mouseup
@@ -295,6 +323,8 @@ private:
     /// OpenGL resources (main thread only)
     Shader* m_compositeShader = nullptr;
     unsigned int m_texture = 0;
+    uint32_t m_textureWidth = 0;        ///< Allocated texture size (tracks the uploaded frame)
+    uint32_t m_textureHeight = 0;
     unsigned int m_quadVAO = 0;
     unsigned int m_quadVBO = 0;
     glm::mat4 m_projection;

@@ -17,7 +17,6 @@
 #include "systems/LuaUIState.h"
 #include "util/Logger.h"
 #include "controllers/ScriptManager.h"
-#include <sstream>
 #include <vector>
 
 LuaUIState::LuaUIState()
@@ -72,6 +71,7 @@ bool LuaUIState::LoadStateFile(const std::string &path)
         }
 
         m_stateTable = result[0];
+        m_scopes.clear();
 
         // Back-compat: allow templates/expressions to reference `data` fields without the `data.` prefix.
         // This is done by setting a metatable on the root state table that forwards missing lookups and
@@ -241,151 +241,74 @@ sol::object LuaUIState::GetValue(const std::string &key)
     return NavigatePath(key);
 }
 
+sol::table &LuaUIState::CurrentEnvironment()
+{
+    return m_scopes.empty() ? m_stateTable : m_scopes.back();
+}
+
+sol::table LuaUIState::PushScope()
+{
+    // A scope is an empty table whose lookups fall through to the enclosing scope
+    // (and finally to the state table), so loop variables shadow state fields.
+    sol::table scope = m_lua->create_table();
+    sol::table meta = m_lua->create_table();
+    meta["__index"] = CurrentEnvironment();
+    scope[sol::metatable_key] = meta;
+    m_scopes.push_back(scope);
+    return scope;
+}
+
+void LuaUIState::PopScope()
+{
+    if (!m_scopes.empty())
+    {
+        m_scopes.pop_back();
+    }
+}
+
+uint32_t LuaUIState::CompileExpression(const std::string &expression)
+{
+    if (!m_isReady || !m_exprCache || !m_exprCache->IsInitialized())
+    {
+        return UINT32_MAX;
+    }
+    return m_exprCache->GetOrCompile(expression);
+}
+
+sol::object LuaUIState::EvaluateObject(const std::string &expression)
+{
+    uint32_t exprId = CompileExpression(expression);
+    if (exprId == UINT32_MAX)
+    {
+        return sol::nil;
+    }
+    return m_exprCache->Evaluate(exprId, CurrentEnvironment());
+}
+
 bool LuaUIState::EvaluateCondition(const std::string &expression)
 {
-    if (!m_isReady || !m_lua)
+    uint32_t exprId = CompileExpression(expression);
+    if (exprId == UINT32_MAX)
     {
         return false;
     }
-
-    // Use expression cache for fast evaluation
-    if (m_exprCache && m_exprCache->IsInitialized())
-    {
-        uint32_t exprId = m_exprCache->GetOrCompile(expression);
-        if (exprId != UINT32_MAX)
-        {
-            return m_exprCache->EvaluateAsBool(exprId, m_stateTable);
-        }
-    }
-
-    // Fallback to uncached evaluation (should rarely happen)
-    try
-    {
-        std::string luaCode = "return function() return " + expression + " end";
-
-        sol::load_result loadResult = m_lua->load(luaCode);
-        if (!loadResult.valid())
-        {
-            sol::error err = loadResult;
-            LOG_ERROR("[LuaUIState] Failed to load expression: {}", err.what());
-            return false;
-        }
-
-        sol::protected_function func = loadResult();
-        sol::environment env(*m_lua, sol::create, m_stateTable);
-        sol::set_environment(env, func);
-
-        sol::protected_function_result result = func();
-
-        if (!result.valid())
-        {
-            sol::error err = result;
-            LOG_ERROR("[LuaUIState] Failed to evaluate expression: {}", err.what());
-            return false;
-        }
-
-        sol::object obj = result[0];
-
-        if (obj.is<bool>())
-        {
-            return obj.as<bool>();
-        }
-        else if (obj.is<int>() || obj.is<double>())
-        {
-            return obj.as<double>() != 0.0;
-        }
-        else if (obj.is<std::string>())
-        {
-            return !obj.as<std::string>().empty();
-        }
-        else if (!obj.valid() || obj.get_type() == sol::type::lua_nil)
-        {
-            return false;
-        }
-
-        return true;
-    }
-    catch (const std::exception &e)
-    {
-        LOG_ERROR("[LuaUIState] Exception evaluating condition: {}", e.what());
-        return false;
-    }
+    return m_exprCache->EvaluateAsBool(exprId, CurrentEnvironment());
 }
 
 std::string LuaUIState::EvaluateAsString(const std::string &expression)
 {
-    if (!m_isReady || !m_lua)
+    if (!m_isReady)
     {
         LOG_WARNING("[LuaUIState] Cannot evaluate '{}': state not ready", expression);
         return "";
     }
 
-    // Use expression cache for fast evaluation
-    if (m_exprCache && m_exprCache->IsInitialized())
+    uint32_t exprId = CompileExpression(expression);
+    if (exprId == UINT32_MAX)
     {
-        uint32_t exprId = m_exprCache->GetOrCompile(expression);
-        if (exprId != UINT32_MAX)
-        {
-            return m_exprCache->EvaluateAsString(exprId, m_stateTable);
-        }
-    }
-
-    // Fallback to uncached evaluation (should rarely happen)
-    try
-    {
-        std::string luaCode = "return function() return " + expression + " end";
-
-        sol::load_result loadResult = m_lua->load(luaCode);
-        if (!loadResult.valid())
-        {
-            sol::error err = loadResult;
-            LOG_ERROR("[LuaUIState] Failed to load expression '{}': {}", expression, err.what());
-            return "";
-        }
-
-        sol::protected_function func = loadResult();
-        sol::environment env(*m_lua, sol::create, m_stateTable);
-        sol::set_environment(env, func);
-
-        sol::protected_function_result result = func();
-
-        if (!result.valid())
-        {
-            sol::error err = result;
-            LOG_ERROR("[LuaUIState] Failed to evaluate expression '{}': {}", expression, err.what());
-            return "";
-        }
-
-        sol::object obj = result[0];
-
-        if (obj.is<std::string>())
-        {
-            return obj.as<std::string>();
-        }
-        else if (obj.is<int>())
-        {
-            return std::to_string(obj.as<int>());
-        }
-        else if (obj.is<double>())
-        {
-            return std::to_string(obj.as<double>());
-        }
-        else if (obj.is<bool>())
-        {
-            return obj.as<bool>() ? "true" : "false";
-        }
-        else if (!obj.valid() || obj.get_type() == sol::type::lua_nil)
-        {
-            return "";
-        }
-
-        return "<object>";
-    }
-    catch (const std::exception &e)
-    {
-        LOG_ERROR("[LuaUIState] Exception evaluating '{}' as string: {}", expression, e.what());
         return "";
     }
+    return m_exprCache->EvaluateAsString(exprId, CurrentEnvironment());
 }
 
 sol::object LuaUIState::NavigatePath(const std::string &path)
@@ -398,24 +321,15 @@ sol::object LuaUIState::NavigatePath(const std::string &path)
     // Split path by dots and navigate through tables.
     // Important: a leaf value being nil is not always an error (e.g., "data.selectedEntityId" when nothing is selected).
     // Only treat missing intermediate keys as errors.
-    std::vector<std::string> parts;
-    parts.reserve(4);
-
-    {
-        std::istringstream iss(path);
-        std::string key;
-        while (std::getline(iss, key, '.'))
-        {
-            parts.push_back(key);
-        }
-    }
-
     sol::object current = m_stateTable;
-    for (size_t i = 0; i < parts.size(); i++)
+    size_t start = 0;
+    while (start <= path.size())
     {
-        const std::string &key = parts[i];
+        size_t dot = path.find('.', start);
+        const bool last = (dot == std::string::npos);
+        const std::string key = path.substr(start, last ? std::string::npos : dot - start);
 
-        if (!current.is<sol::table>())
+        if (current.get_type() != sol::type::table)
         {
             return sol::nil;
         }
@@ -425,12 +339,18 @@ sol::object LuaUIState::NavigatePath(const std::string &path)
 
         if (!current.valid() || current.get_type() == sol::type::lua_nil)
         {
-            if (i + 1 < parts.size())
+            if (!last)
             {
                 LOG_ERROR("[LuaUIState] Key not found: {} in path: {}", key, path);
             }
             return sol::nil;
         }
+
+        if (last)
+        {
+            break;
+        }
+        start = dot + 1;
     }
 
     return current;

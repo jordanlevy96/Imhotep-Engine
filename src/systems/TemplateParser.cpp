@@ -16,11 +16,184 @@
 #include "systems/TemplateParser.h"
 #include "util/Logger.h"
 #include <gumbo.h>
-#include "util/Logger.h"
-#include <regex>
-#include <sstream>
-#include <map>
 #include <chrono>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+namespace
+{
+    bool IsIdentStart(char c)
+    {
+        return std::isalpha(static_cast<unsigned char>(c)) || c == '_';
+    }
+
+    bool IsIdentChar(char c)
+    {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+    }
+
+    std::string_view Trim(std::string_view s)
+    {
+        size_t start = 0;
+        while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start])))
+            start++;
+        size_t end = s.size();
+        while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1])))
+            end--;
+        return s.substr(start, end - start);
+    }
+
+    bool StartsWith(std::string_view s, std::string_view prefix)
+    {
+        return s.size() >= prefix.size() && s.compare(0, prefix.size(), prefix) == 0;
+    }
+
+    /// HTML void elements never get a closing tag.
+    bool IsVoidElement(GumboTag tag)
+    {
+        switch (tag)
+        {
+        case GUMBO_TAG_AREA:
+        case GUMBO_TAG_BASE:
+        case GUMBO_TAG_BR:
+        case GUMBO_TAG_COL:
+        case GUMBO_TAG_EMBED:
+        case GUMBO_TAG_HR:
+        case GUMBO_TAG_IMG:
+        case GUMBO_TAG_INPUT:
+        case GUMBO_TAG_LINK:
+        case GUMBO_TAG_META:
+        case GUMBO_TAG_PARAM:
+        case GUMBO_TAG_SOURCE:
+        case GUMBO_TAG_TRACK:
+        case GUMBO_TAG_WBR:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    /// Elements whose text content is raw (not entity-decoded, must not be escaped).
+    bool IsRawTextElement(GumboTag tag)
+    {
+        return tag == GUMBO_TAG_STYLE || tag == GUMBO_TAG_SCRIPT;
+    }
+
+    std::string TagName(const GumboElement &element)
+    {
+        if (element.tag != GUMBO_TAG_UNKNOWN)
+        {
+            return gumbo_normalized_tagname(element.tag);
+        }
+        // Custom element: recover the name from the original source text.
+        GumboStringPiece piece = element.original_tag;
+        gumbo_tag_from_original_text(&piece);
+        std::string name(piece.data ? piece.data : "", piece.length);
+        for (char &c : name)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return name.empty() ? "div" : name;
+    }
+
+    /// Split on commas that are not nested inside (), {}, [] or quotes.
+    std::vector<std::string_view> SplitTopLevel(std::string_view s, char separator)
+    {
+        std::vector<std::string_view> parts;
+        int depth = 0;
+        char quote = 0;
+        size_t start = 0;
+        for (size_t i = 0; i < s.size(); i++)
+        {
+            char c = s[i];
+            if (quote)
+            {
+                if (c == '\\')
+                    i++;
+                else if (c == quote)
+                    quote = 0;
+                continue;
+            }
+            if (c == '\'' || c == '"')
+                quote = c;
+            else if (c == '(' || c == '{' || c == '[')
+                depth++;
+            else if (c == ')' || c == '}' || c == ']')
+                depth--;
+            else if (c == separator && depth == 0)
+            {
+                parts.push_back(s.substr(start, i - start));
+                start = i + 1;
+            }
+        }
+        parts.push_back(s.substr(start));
+        return parts;
+    }
+
+    /// Render a scalar Lua value as Lua source (for event handler arguments).
+    bool ToLuaLiteral(const sol::object &value, std::string &out)
+    {
+        switch (value.get_type())
+        {
+        case sol::type::lua_nil:
+        case sol::type::none:
+            out += "nil";
+            return true;
+        case sol::type::boolean:
+            out += value.as<bool>() ? "true" : "false";
+            return true;
+        case sol::type::number:
+        {
+            const double v = value.as<double>();
+            char buf[64];
+            if (std::isfinite(v) && v == std::trunc(v) && std::fabs(v) < 9.0e15)
+                std::snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(v));
+            else
+                std::snprintf(buf, sizeof(buf), "%.17g", v);
+            out += buf;
+            return true;
+        }
+        case sol::type::string:
+        {
+            const std::string s = value.as<std::string>();
+            out += '"';
+            for (char c : s)
+            {
+                switch (c)
+                {
+                case '"': out += "\\\""; break;
+                case '\\': out += "\\\\"; break;
+                case '\n': out += "\\n"; break;
+                case '\r': out += "\\r"; break;
+                case '\t': out += "\\t"; break;
+                default:
+                    if (static_cast<unsigned char>(c) < 0x20)
+                    {
+                        char esc[8];
+                        std::snprintf(esc, sizeof(esc), "\\%03d", static_cast<unsigned char>(c));
+                        out += esc;
+                    }
+                    else
+                    {
+                        out += c;
+                    }
+                }
+            }
+            out += '"';
+            return true;
+        }
+        default:
+            return false;
+        }
+    }
+
+    /// Pops a LuaUIState scope when leaving a v-for, even on exceptions.
+    struct ScopeGuard
+    {
+        LuaUIState &state;
+        ~ScopeGuard() { state.PopScope(); }
+    };
+}
 
 TemplateParser::TemplateParser()
 {
@@ -33,48 +206,30 @@ TemplateParser::~TemplateParser()
 
 void TemplateParser::FreeCachedGumbo()
 {
-    if (m_cachedGumboOutput && m_gumboOwned)
+    if (m_cachedGumboOutput)
     {
-        GumboOptions options = kGumboDefaultOptions;
-        gumbo_destroy_output(&options, m_cachedGumboOutput);
+        gumbo_destroy_output(&kGumboDefaultOptions, m_cachedGumboOutput);
         m_cachedGumboOutput = nullptr;
-        m_gumboOwned = false;
     }
-}
-
-std::string TemplateParser::HashTemplate(const std::string& str)
-{
-    // Simple hash using std::hash - sufficient for change detection
-    std::hash<std::string> hasher;
-    return std::to_string(hasher(str));
 }
 
 void TemplateParser::Parse(const std::string &html)
 {
-    m_template = html;
-    m_directives.clear();
-
-    // Compute hash for change detection
-    std::string newHash = HashTemplate(html);
-
-    // Check if template actually changed
-    if (newHash == m_cachedTemplateHash && m_cachedGumboOutput)
+    // Gumbo's tree points into the source buffer, so the text must stay alive
+    // for as long as the cached output does. Skip re-parsing identical templates.
+    if (m_cachedGumboOutput && html == m_template)
     {
         LOG_TRACE_L2("[TemplateParser] Template unchanged, reusing cached parse ({} bytes)", html.size());
         return;
     }
 
-    // Template changed - need to reparse
     LOG_TRACE_L2("[TemplateParser] Parsing template ({} bytes) with Gumbo", html.size());
 
-    // Free old cached output
     FreeCachedGumbo();
-
-    // Parse and cache the new output
-    GumboOptions options = kGumboDefaultOptions;
-    m_cachedGumboOutput = gumbo_parse_with_options(&options, m_template.data(), m_template.length());
-    m_gumboOwned = true;
-    m_cachedTemplateHash = newHash;
+    m_template = html;
+    m_reported.clear();
+    m_lastGoodHTML.clear();
+    m_cachedGumboOutput = gumbo_parse_with_options(&kGumboDefaultOptions, m_template.data(), m_template.length());
 
     if (!m_cachedGumboOutput)
     {
@@ -92,44 +247,41 @@ std::string TemplateParser::Evaluate(LuaUIState &state)
         return "";
     }
 
-    // Reset event handlers for fresh evaluation
-    ResetEventHandlers();
-
-    // Use cached Gumbo output if available (Phase 1 optimization)
-    GumboOutput *output = m_cachedGumboOutput;
-    bool usedCache = (output != nullptr);
-
-    // If not cached, parse now (shouldn't happen if Parse() was called first)
-    bool needsCleanup = false;
-    if (!output)
+    if (!m_cachedGumboOutput)
     {
         LOG_TRACE_L2("[TemplateParser] No cached Gumbo output, parsing now");
-        GumboOptions options = kGumboDefaultOptions;
-        output = gumbo_parse_with_options(&options, m_template.data(), m_template.length());
-        needsCleanup = true;  // We created this, so we need to clean it up
-
-        if (!output)
+        m_cachedGumboOutput = gumbo_parse_with_options(&kGumboDefaultOptions, m_template.data(), m_template.length());
+        if (!m_cachedGumboOutput)
         {
             LOG_ERROR("[TemplateParser] Failed to parse HTML with Gumbo");
             return "";
         }
     }
 
-    // Process the tree
-    std::string result = ProcessNode(output->root, state);
+    // Reset event handlers for fresh evaluation
+    ResetEventHandlers();
+    m_loopVariables.clear();
 
-    // Only cleanup if we created a temporary output (not cached)
-    if (needsCleanup)
+    std::string result;
+    result.reserve(m_lastGoodHTML.empty() ? m_template.size() : m_lastGoodHTML.size() + 256);
+
+    try
     {
-        GumboOptions options = kGumboDefaultOptions;
-        gumbo_destroy_output(&options, output);
+        RenderNode(m_cachedGumboOutput->root, state, result, false);
+        m_lastGoodHTML = result;
+    }
+    catch (const std::exception &e)
+    {
+        // A throwing Lua binding must not blank the UI or unwind into the frame loop.
+        LOG_ERROR("[TemplateParser] Template evaluation failed: {} (keeping previous output)", e.what());
+        m_loopVariables.clear();
+        result = m_lastGoodHTML;
     }
 
     // Performance metrics
     auto endTime = std::chrono::high_resolution_clock::now();
     auto durationUs = std::chrono::duration_cast<std::chrono::microseconds>(endTime - startTime).count();
 
-    // Track statistics
     m_totalEvaluations++;
     m_totalEvaluationTimeUs += durationUs;
     if (durationUs > m_maxEvaluationTimeUs)
@@ -141,855 +293,708 @@ std::string TemplateParser::Evaluate(LuaUIState &state)
         m_minEvaluationTimeUs = durationUs;
     }
 
-    // Log timing (DEBUG level for regular, WARNING for slow renders)
-    constexpr int64_t PERF_BUDGET_US = 10000;  // 10ms budget
+    constexpr int64_t PERF_BUDGET_US = 10000; // 10ms budget
     if (durationUs > PERF_BUDGET_US)
     {
-        LOG_WARNING("[TemplateParser] PERF: Evaluate took {}μs (budget: {}μs, gumbo_cached: {})",
-                    durationUs, PERF_BUDGET_US, usedCache);
+        LOG_WARNING("[TemplateParser] PERF: Evaluate took {}μs (budget: {}μs)", durationUs, PERF_BUDGET_US);
     }
     else
     {
-        LOG_TRACE_L2("[TemplateParser] Evaluate took {}μs (gumbo_cached: {})", durationUs, usedCache);
+        LOG_TRACE_L2("[TemplateParser] Evaluate took {}μs", durationUs);
     }
 
-    // Log summary stats every 100 evaluations
     if (m_totalEvaluations % 100 == 0)
     {
-        int64_t avgUs = m_totalEvaluations > 0 ? m_totalEvaluationTimeUs / m_totalEvaluations : 0;
-        LOG_INFO("[TemplateParser] Stats after {} evals: avg={}μs, min={}μs, max={}μs",
-                 m_totalEvaluations, avgUs, m_minEvaluationTimeUs, m_maxEvaluationTimeUs);
+        int64_t avgUs = m_totalEvaluationTimeUs / static_cast<int64_t>(m_totalEvaluations);
+        LOG_DEBUG("[TemplateParser] Stats after {} evals: avg={}μs, min={}μs, max={}μs",
+                  m_totalEvaluations, avgUs, m_minEvaluationTimeUs, m_maxEvaluationTimeUs);
     }
 
     return result;
 }
 
-std::string TemplateParser::ProcessNode(GumboNode *node, LuaUIState &state)
+void TemplateParser::ReportOnce(const std::string &message)
+{
+    if (m_reported.insert(message).second)
+    {
+        LOG_WARNING("[TemplateParser] {}", message);
+    }
+}
+
+void TemplateParser::AppendEscaped(std::string &out, std::string_view text, bool attribute)
+{
+    size_t runStart = 0;
+    for (size_t i = 0; i < text.size(); i++)
+    {
+        const char *replacement = nullptr;
+        switch (text[i])
+        {
+        case '&': replacement = "&amp;"; break;
+        case '<': replacement = "&lt;"; break;
+        case '>': replacement = "&gt;"; break;
+        case '"':
+            if (attribute)
+                replacement = "&quot;";
+            break;
+        default:
+            break;
+        }
+        if (replacement)
+        {
+            out.append(text.data() + runStart, i - runStart);
+            out += replacement;
+            runStart = i + 1;
+        }
+    }
+    out.append(text.data() + runStart, text.size() - runStart);
+}
+
+void TemplateParser::AppendInterpolated(std::string_view text, LuaUIState &state, std::string &out, bool escape)
+{
+    size_t pos = 0;
+    while (pos < text.size())
+    {
+        size_t open = text.find("{{", pos);
+        size_t close = (open == std::string_view::npos) ? std::string_view::npos : text.find("}}", open + 2);
+        if (close == std::string_view::npos)
+        {
+            break;
+        }
+
+        std::string_view literal = text.substr(pos, open - pos);
+        if (escape)
+            AppendEscaped(out, literal, true);
+        else
+            out.append(literal);
+
+        std::string_view expression = Trim(text.substr(open + 2, close - open - 2));
+        if (!expression.empty())
+        {
+            std::string value = state.EvaluateAsString(std::string(expression));
+            if (escape)
+                AppendEscaped(out, value, true);
+            else
+                out += value;
+        }
+        pos = close + 2;
+    }
+
+    std::string_view rest = text.substr(pos);
+    if (escape)
+        AppendEscaped(out, rest, true);
+    else
+        out.append(rest);
+}
+
+void TemplateParser::RenderNode(GumboNode *node, LuaUIState &state, std::string &out, bool rawText)
 {
     if (!node)
-        return "";
+        return;
 
-    if (node->type == GUMBO_NODE_TEXT || node->type == GUMBO_NODE_WHITESPACE)
+    switch (node->type)
     {
-        // Process text node - handle {{}} interpolations
-        std::string text(node->v.text.text);
-        return ProcessInterpolations(text, state);
-    }
-
-    if (node->type == GUMBO_NODE_ELEMENT)
+    case GUMBO_NODE_TEXT:
+    case GUMBO_NODE_WHITESPACE:
+        AppendInterpolated(node->v.text.text, state, out, !rawText);
+        return;
+    case GUMBO_NODE_CDATA:
+        out += node->v.text.text;
+        return;
+    case GUMBO_NODE_ELEMENT:
+    case GUMBO_NODE_TEMPLATE:
+        RenderElement(node, state, out);
+        return;
+    case GUMBO_NODE_DOCUMENT:
     {
-        GumboElement &element = node->v.element;
-
-        // Check for v-if attribute
-        GumboAttribute *vif = gumbo_get_attribute(&element.attributes, "v-if");
-        if (vif)
-        {
-            bool condition = state.EvaluateCondition(vif->value);
-            if (!condition)
-            {
-                // Skip this element and its children
-                return "";
-            }
-        }
-
-        // Check for v-table attribute (must come before v-for)
-        GumboAttribute *vtable = gumbo_get_attribute(&element.attributes, "v-table");
-        if (vtable)
-        {
-            return ProcessVTableElement(node, vtable->value, state);
-        }
-
-        // Check for v-for attribute
-        GumboAttribute *vfor = gumbo_get_attribute(&element.attributes, "v-for");
-        if (vfor)
-        {
-            return ProcessVForElement(node, vfor->value, state);
-        }
-
-        // Regular element - serialize it
-        return SerializeElement(node, state);
-    }
-
-    if (node->type == GUMBO_NODE_DOCUMENT)
-    {
-        // For document node, just process children
-        // Use string concatenation with reserve for better performance
-        std::string result;
-        result.reserve(m_template.size()); // Estimate output size from template size
-
         GumboVector *children = &node->v.document.children;
         for (unsigned int i = 0; i < children->length; i++)
         {
-            GumboNode *child = static_cast<GumboNode *>(children->data[i]);
-            result += ProcessNode(child, state);
+            RenderNode(static_cast<GumboNode *>(children->data[i]), state, out, false);
         }
-        return result;
+        return;
     }
-
-    return "";
+    default:
+        // Comments are dropped from the output.
+        return;
+    }
 }
 
-std::string TemplateParser::SerializeElement(GumboNode *node, LuaUIState &state)
+void TemplateParser::RenderElement(GumboNode *node, LuaUIState &state, std::string &out)
 {
-    if (!node || node->type != GUMBO_NODE_ELEMENT)
-        return "";
-
     GumboElement &element = node->v.element;
-    std::ostringstream oss;
 
-    // Opening tag
-    oss << "<" << gumbo_normalized_tagname(element.tag);
+    // v-if is evaluated in the enclosing scope, before v-for/v-table.
+    if (GumboAttribute *vif = gumbo_get_attribute(&element.attributes, "v-if"))
+    {
+        if (!state.EvaluateCondition(vif->value))
+        {
+            return;
+        }
+    }
 
-    // First pass: detect @event directives and collect special attributes
+    if (GumboAttribute *vtable = gumbo_get_attribute(&element.attributes, "v-table"))
+    {
+        RenderVTable(node, vtable->value, state, out);
+        return;
+    }
+
+    if (GumboAttribute *vfor = gumbo_get_attribute(&element.attributes, "v-for"))
+    {
+        RenderVFor(node, vfor->value, state, out);
+        return;
+    }
+
+    RenderElementBody(node, state, out);
+}
+
+void TemplateParser::RenderElementBody(GumboNode *node, LuaUIState &state, std::string &out)
+{
+    GumboElement &element = node->v.element;
+
+    std::string vModelExpr;
+    std::string vHtmlExpr;
+    RenderOpenTag(node, state, out, &vModelExpr, &vHtmlExpr);
+
+    if (IsVoidElement(element.tag))
+    {
+        return;
+    }
+
+    if (!vModelExpr.empty() && element.tag == GUMBO_TAG_TEXTAREA)
+    {
+        AppendEscaped(out, state.EvaluateAsString(vModelExpr), false);
+    }
+    else if (!vHtmlExpr.empty())
+    {
+        // v-html is intentionally raw.
+        out += state.EvaluateAsString(vHtmlExpr);
+    }
+    else
+    {
+        const bool rawText = IsRawTextElement(element.tag);
+        GumboVector *children = &element.children;
+        for (unsigned int i = 0; i < children->length; i++)
+        {
+            RenderNode(static_cast<GumboNode *>(children->data[i]), state, out, rawText);
+        }
+    }
+
+    RenderCloseTag(node, out);
+}
+
+void TemplateParser::RenderOpenTag(GumboNode *node, LuaUIState &state, std::string &out,
+                                   std::string *vModelExpr, std::string *vHtmlExpr)
+{
+    GumboElement &element = node->v.element;
+
+    out += '<';
+    out += TagName(element);
+
+    // First pass: event handlers, class bindings and other attribute bindings.
     std::string elemId;
     std::map<std::string, std::string> eventHandlers;
-    std::string vModelExpr;
-    std::string vBindClassExpr;
-    std::string existingClass;
+    std::string bindClassExpr;
+    std::string staticClass;
+    bool hasStaticClass = false;
+    std::vector<std::pair<std::string, std::string>> boundAttributes; // name → expression
+    std::string modelExpr;
 
     for (unsigned int i = 0; i < element.attributes.length; i++)
     {
         GumboAttribute *attr = static_cast<GumboAttribute *>(element.attributes.data[i]);
-        std::string attrName(attr->name);
+        std::string_view name(attr->name);
 
-        // Check for @event directive (e.g., @click, @mouseover)
-        if (attrName.length() > 1 && attrName[0] == '@')
+        std::string_view eventType;
+        if (name.size() > 1 && name[0] == '@')
+            eventType = name.substr(1);
+        else if (StartsWith(name, "v-on:") && name.size() > 5)
+            eventType = name.substr(5);
+
+        if (!eventType.empty())
         {
-            std::string eventType = attrName.substr(1); // Remove '@' prefix
-            std::string handlerExpr(attr->value);
-
-            // Generate element ID if first @event found
             if (elemId.empty())
             {
                 elemId = "event_" + std::to_string(m_nextEventId++);
             }
+            eventHandlers[std::string(eventType)] = SubstituteLoopVariables(attr->value);
+            continue;
+        }
 
-            eventHandlers[eventType] = handlerExpr;
-            LOG_TRACE_L1("[TemplateParser] Found @{} directive: {} -> {}", eventType, elemId, handlerExpr);
-        }
-        // Check for v-model
-        else if (attrName == "v-model")
+        if (name == ":class" || name == "v-bind:class")
         {
-            vModelExpr = attr->value;
+            bindClassExpr = attr->value;
         }
-        // Check for :class or v-bind:class
-        else if (attrName == ":class" || attrName == "v-bind:class")
+        else if (name == "class")
         {
-            vBindClassExpr = attr->value;
+            staticClass = attr->value;
+            hasStaticClass = true;
         }
-        // Collect existing class attribute
-        else if (attrName == "class")
+        else if (name == "v-model")
         {
-            existingClass = attr->value;
+            modelExpr = attr->value;
+        }
+        else if (name.size() > 1 && name[0] == ':')
+        {
+            boundAttributes.emplace_back(std::string(name.substr(1)), attr->value);
+        }
+        else if (StartsWith(name, "v-bind:") && name.size() > 7)
+        {
+            boundAttributes.emplace_back(std::string(name.substr(7)), attr->value);
         }
     }
 
-    // If element has event handlers, add data-event-id and store handlers
     if (!elemId.empty())
     {
-        oss << " data-event-id=\"" << elemId << "\"";
-        m_eventHandlers[elemId] = eventHandlers;
+        out += " data-event-id=\"";
+        out += elemId;
+        out += '"';
+        m_eventHandlers[elemId] = std::move(eventHandlers);
     }
 
-    // Process :class / v-bind:class directive
-    std::string finalClass = existingClass;
-    if (!vBindClassExpr.empty())
+    // class = static class + :class result
+    std::string finalClass;
+    if (hasStaticClass)
     {
-        std::string dynamicClasses = ProcessBindClass(vBindClassExpr, state);
+        AppendInterpolated(staticClass, state, finalClass, false);
+    }
+    if (!bindClassExpr.empty())
+    {
+        std::string dynamicClasses = ProcessBindClass(bindClassExpr, state);
         if (!dynamicClasses.empty())
         {
             if (!finalClass.empty())
-            {
-                finalClass += " ";
-            }
+                finalClass += ' ';
             finalClass += dynamicClasses;
         }
     }
+    auto writeClass = [&]()
+    {
+        out += " class=\"";
+        AppendEscaped(out, finalClass, true);
+        out += '"';
+    };
 
-    // Second pass: serialize regular attributes (skip directives)
-    bool classWritten = false;
+    // Second pass: static attributes in source order (class keeps its position).
     for (unsigned int i = 0; i < element.attributes.length; i++)
     {
         GumboAttribute *attr = static_cast<GumboAttribute *>(element.attributes.data[i]);
-        std::string attrName(attr->name);
+        std::string_view name(attr->name);
 
-        // Skip directive attributes
-        if (attrName == "v-if" || attrName == "v-for" || attrName == "v-model" ||
-            attrName == ":class" || attrName == "v-bind:class" ||
-            attrName == ":value" || attrName == "v-bind:value" ||
-            attrName == "v-html")
+        if (name == "class")
+        {
+            writeClass();
+            continue;
+        }
+        if (name.empty() || name[0] == '@' || name[0] == ':' || StartsWith(name, "v-"))
+        {
+            continue; // directives are handled separately
+        }
+
+        bool overridden = false;
+        for (const auto &bound : boundAttributes)
+        {
+            if (bound.first == name)
+            {
+                overridden = true;
+                break;
+            }
+        }
+        if (overridden)
         {
             continue;
         }
 
-        // Skip @event directives (already processed)
-        if (attrName.length() > 1 && attrName[0] == '@')
+        out += ' ';
+        out += name;
+        if (attr->value && attr->value[0] != '\0')
+        {
+            out += "=\"";
+            AppendInterpolated(attr->value, state, out, true);
+            out += '"';
+        }
+    }
+
+    if (!hasStaticClass && !finalClass.empty())
+    {
+        writeClass();
+    }
+
+    // :attr / v-bind:attr — omitted when nil or false, like Vue.
+    for (const auto &[name, expression] : boundAttributes)
+    {
+        sol::object value = state.EvaluateObject(expression);
+        if (!value.valid() || value.get_type() == sol::type::lua_nil ||
+            (value.get_type() == sol::type::boolean && !value.as<bool>()))
         {
             continue;
         }
+        out += ' ';
+        out += name;
+        out += "=\"";
+        AppendEscaped(out, ExpressionCache::ToDisplayString(value), true);
+        out += '"';
+    }
 
-        // Handle class attribute specially (merge with :class)
-        if (attrName == "class")
+    // v-model on <input> sets value (unless :value is bound explicitly)
+    if (!modelExpr.empty() && element.tag == GUMBO_TAG_INPUT)
+    {
+        bool valueBound = false;
+        for (const auto &bound : boundAttributes)
+            valueBound = valueBound || bound.first == "value";
+        if (!valueBound)
         {
-            oss << " class=\"" << finalClass << "\"";
-            classWritten = true;
-            continue;
+            out += " value=\"";
+            AppendEscaped(out, state.EvaluateAsString(modelExpr), true);
+            out += '"';
         }
+    }
 
-        oss << " " << attr->name;
-        if (attr->value && strlen(attr->value) > 0)
+    out += '>';
+
+    if (vModelExpr)
+        *vModelExpr = modelExpr;
+    if (vHtmlExpr)
+    {
+        GumboAttribute *vhtml = gumbo_get_attribute(&element.attributes, "v-html");
+        *vHtmlExpr = vhtml ? vhtml->value : "";
+    }
+}
+
+void TemplateParser::RenderCloseTag(GumboNode *node, std::string &out)
+{
+    const GumboElement &element = node->v.element;
+    if (IsVoidElement(element.tag))
+        return;
+    out += "</";
+    out += TagName(element);
+    out += '>';
+}
+
+void TemplateParser::RenderVFor(GumboNode *node, const std::string &expression, LuaUIState &state, std::string &out)
+{
+    // Accept "item in expr", "item of expr", "(item, key) in expr".
+    std::string_view expr = Trim(expression);
+    size_t splitPos = std::string_view::npos;
+    size_t splitLen = 0;
+    for (std::string_view keyword : {" in ", " of "})
+    {
+        size_t p = expr.find(keyword);
+        if (p != std::string_view::npos && p < splitPos)
         {
-            // Process interpolations in attribute values
-            std::string attrValue(attr->value);
-            std::string processedValue = ProcessInterpolations(attrValue, state);
-            oss << "=\"" << processedValue << "\"";
+            splitPos = p;
+            splitLen = keyword.size();
         }
     }
-
-    // Write class if it wasn't in original attributes but we have dynamic classes
-    if (!classWritten && !finalClass.empty())
+    if (splitPos == std::string_view::npos)
     {
-        oss << " class=\"" << finalClass << "\"";
+        ReportOnce("Invalid v-for expression: " + expression);
+        return;
     }
 
-    // Handle v-model for input elements - add value attribute
-    if (!vModelExpr.empty() && element.tag == GUMBO_TAG_INPUT)
+    std::string_view lhs = Trim(expr.substr(0, splitPos));
+    std::string collectionExpr(Trim(expr.substr(splitPos + splitLen)));
+    if (!lhs.empty() && lhs.front() == '(' && lhs.back() == ')')
     {
-        std::string value = state.EvaluateAsString(vModelExpr);
-        oss << " value=\"" << value << "\"";
+        lhs = Trim(lhs.substr(1, lhs.size() - 2));
+    }
+    std::string itemVar;
+    std::string keyVar;
+    size_t comma = lhs.find(',');
+    itemVar = std::string(Trim(lhs.substr(0, comma)));
+    if (comma != std::string_view::npos)
+    {
+        keyVar = std::string(Trim(lhs.substr(comma + 1)));
     }
 
-    oss << ">";
-
-    // Handle v-model for textarea - inject content
-    if (!vModelExpr.empty() && element.tag == GUMBO_TAG_TEXTAREA)
+    auto validIdent = [](const std::string &s)
     {
-        std::string content = state.EvaluateAsString(vModelExpr);
-        oss << content;
+        if (s.empty() || !IsIdentStart(s[0]))
+            return false;
+        for (char c : s)
+            if (!IsIdentChar(c))
+                return false;
+        return true;
+    };
+    if (!validIdent(itemVar) || (!keyVar.empty() && !validIdent(keyVar)) || collectionExpr.empty())
+    {
+        ReportOnce("Invalid v-for expression: " + expression);
+        return;
     }
-    // Handle v-html directive
-    else if (GumboAttribute *vhtml = gumbo_get_attribute(&element.attributes, "v-html"))
+
+    sol::object collection = state.EvaluateObject(collectionExpr);
+    if (collection.get_type() != sol::type::table)
     {
-        std::string htmlContent = state.EvaluateAsString(vhtml->value);
-        oss << htmlContent;
+        if (collection.valid() && collection.get_type() != sol::type::lua_nil)
+        {
+            ReportOnce("v-for collection is not a table: " + collectionExpr);
+        }
+        return; // nil collection: render nothing (e.g. list not populated yet)
+    }
+
+    sol::table table = collection.as<sol::table>();
+    sol::table scope = state.PushScope();
+    ScopeGuard guard{state};
+
+    m_loopVariables.push_back({itemVar, sol::nil});
+    if (!keyVar.empty())
+    {
+        m_loopVariables.push_back({keyVar, sol::nil});
+    }
+    const size_t loopDepth = m_loopVariables.size();
+
+    auto renderItem = [&](const sol::object &key, const sol::object &value)
+    {
+        scope[itemVar] = value;
+        m_loopVariables[loopDepth - (keyVar.empty() ? 1 : 2)].value = value;
+        if (!keyVar.empty())
+        {
+            scope[keyVar] = key;
+            m_loopVariables[loopDepth - 1].value = key;
+        }
+        RenderElementBody(node, state, out);
+    };
+
+    const size_t length = table.size();
+    if (length > 0)
+    {
+        // Sequence: iterate in index order (pairs() order is unspecified).
+        for (size_t i = 1; i <= length; i++)
+        {
+            sol::object value = table.raw_get<sol::object>(i);
+            renderItem(sol::make_object(state.GetStateTable().lua_state(), static_cast<int64_t>(i)), value);
+        }
     }
     else
     {
-        // Regular children processing
-        GumboVector *children = &element.children;
-        for (unsigned int i = 0; i < children->length; i++)
+        for (auto &pair : table)
         {
-            GumboNode *child = static_cast<GumboNode *>(children->data[i]);
-            oss << ProcessNode(child, state);
+            renderItem(pair.first, pair.second);
         }
     }
 
-    // Closing tag (only for non-void elements)
-    if (element.tag != GUMBO_TAG_BR && element.tag != GUMBO_TAG_IMG &&
-        element.tag != GUMBO_TAG_INPUT && element.tag != GUMBO_TAG_META &&
-        element.tag != GUMBO_TAG_LINK)
-    {
-        oss << "</" << gumbo_normalized_tagname(element.tag) << ">";
-    }
-
-    return oss.str();
+    m_loopVariables.resize(loopDepth - (keyVar.empty() ? 1 : 2));
 }
 
-std::string TemplateParser::ProcessVForElement(GumboNode *node, const std::string &expression, LuaUIState &state)
+void TemplateParser::RenderVTable(GumboNode *node, const std::string &expression, LuaUIState &state, std::string &out)
 {
-    // Parse v-for expression: "item in collection"
-    std::regex forExprRegex(R"(\s*(\w+)\s+in\s+(.+)\s*)");
-    std::smatch match;
-
-    if (!std::regex_match(expression, match, forExprRegex))
+    sol::object tableDataObj = state.EvaluateObject(expression);
+    if (tableDataObj.get_type() != sol::type::table)
     {
-        LOG_ERROR("[TemplateParser] Invalid v-for expression: {}", expression);
-        return "";
-    }
-
-    std::string itemVar = match[1].str();
-    std::string collectionExpr = match[2].str();
-
-    // Get the collection from Lua state
-    sol::object collection = state.GetValue(collectionExpr);
-
-    if (!collection.is<sol::table>())
-    {
-        LOG_ERROR("[TemplateParser] v-for collection not found or not a table: {}", collectionExpr);
-        return "";
-    }
-
-    sol::table collectionTable = collection.as<sol::table>();
-    std::ostringstream result;
-
-    // Iterate over collection
-    for (auto &pair : collectionTable)
-    {
-        sol::object item = pair.second;
-
-        // Clone the element for this iteration
-        // For now, we'll serialize and re-process with item context
-        std::string elementHTML = SerializeElementForIteration(node, state, itemVar, item);
-        result << elementHTML;
-    }
-
-    return result.str();
-}
-
-std::string TemplateParser::ProcessVTableElement(GumboNode *node, const std::string &expression, LuaUIState &state)
-{
-    // Get the table data from Lua state
-    sol::object tableDataObj = state.GetValue(expression);
-
-    if (!tableDataObj.is<sol::table>())
-    {
-        LOG_ERROR("[TemplateParser] v-table data not found or not a table: {}", expression);
-        return "";
+        ReportOnce("v-table data not found or not a table: " + expression);
+        return;
     }
 
     sol::table tableData = tableDataObj.as<sol::table>();
 
-    // Try to get columns/headers
     sol::object columnsObj = tableData["columns"];
-    if (!columnsObj.valid() || columnsObj.get_type() == sol::type::nil)
-    {
-        // Try alternative naming: "headers"
+    if (columnsObj.get_type() != sol::type::table)
         columnsObj = tableData["headers"];
-    }
 
-    // Try to get rows/data
     sol::object rowsObj = tableData["rows"];
-    if (!rowsObj.valid() || rowsObj.get_type() == sol::type::nil)
-    {
-        // Try alternative naming: "data"
+    if (rowsObj.get_type() != sol::type::table)
         rowsObj = tableData["data"];
-    }
 
-    if (!columnsObj.is<sol::table>() || !rowsObj.is<sol::table>())
+    if (columnsObj.get_type() != sol::type::table || rowsObj.get_type() != sol::type::table)
     {
-        LOG_ERROR("[TemplateParser] v-table requires 'columns' (or 'headers') and 'rows' (or 'data') arrays");
-        return "";
+        ReportOnce("v-table requires 'columns' (or 'headers') and 'rows' (or 'data') arrays: " + expression);
+        return;
     }
 
     sol::table columns = columnsObj.as<sol::table>();
     sol::table rows = rowsObj.as<sol::table>();
 
-    // Get node tag name to preserve container
-    GumboElement &element = node->v.element;
-    const char* tagName = gumbo_normalized_tagname(element.tag);
+    RenderOpenTag(node, state, out, nullptr, nullptr);
 
-    // Build result HTML
-    std::ostringstream oss;
-
-    // Start container tag (preserve original tag, but usually <table>)
-    oss << "<" << tagName;
-
-    // Copy attributes from original element (except v-table)
-    for (unsigned int i = 0; i < element.attributes.length; i++)
+    out += "<thead><tr>";
+    for (size_t c = 1, n = columns.size(); c <= n; c++)
     {
-        GumboAttribute *attr = static_cast<GumboAttribute *>(element.attributes.data[i]);
-        std::string attrName(attr->name);
+        out += "<th>";
+        AppendEscaped(out, ExpressionCache::ToDisplayString(columns.raw_get<sol::object>(c)), false);
+        out += "</th>";
+    }
+    out += "</tr></thead><tbody>";
 
-        // Skip v-table directive itself
-        if (attrName == "v-table")
+    for (size_t r = 1, n = rows.size(); r <= n; r++)
+    {
+        sol::object rowObj = rows.raw_get<sol::object>(r);
+        if (rowObj.get_type() != sol::type::table)
             continue;
 
-        oss << " " << attr->name;
-        if (attr->value && strlen(attr->value) > 0)
+        sol::table row = rowObj.as<sol::table>();
+        out += "<tr>";
+        for (size_t c = 1, m = row.size(); c <= m; c++)
         {
-            oss << "=\"" << attr->value << "\"";
+            out += "<td>";
+            AppendEscaped(out, ExpressionCache::ToDisplayString(row.raw_get<sol::object>(c)), false);
+            out += "</td>";
         }
+        out += "</tr>";
     }
+    out += "</tbody>";
 
-    oss << ">";
-
-    // Generate thead
-    oss << "<thead><tr>";
-    for (auto &colPair : columns)
-    {
-        sol::object colObj = colPair.second;
-        std::string colName;
-        if (colObj.is<std::string>())
-        {
-            colName = colObj.as<std::string>();
-        }
-        else if (colObj.is<int>())
-        {
-            colName = std::to_string(colObj.as<int>());
-        }
-        else if (colObj.is<double>())
-        {
-            colName = std::to_string(colObj.as<double>());
-        }
-        else
-        {
-            colName = "Column";
-        }
-        oss << "<th>" << colName << "</th>";
-    }
-    oss << "</tr></thead>";
-
-    // Generate tbody
-    oss << "<tbody>";
-    for (auto &rowPair : rows)
-    {
-        sol::object rowObj = rowPair.second;
-        if (!rowObj.is<sol::table>())
-            continue;
-
-        sol::table rowTable = rowObj.as<sol::table>();
-        oss << "<tr>";
-
-        for (auto &cellPair : rowTable)
-        {
-            sol::object cellObj = cellPair.second;
-            std::string cellValue;
-
-            if (cellObj.is<std::string>())
-            {
-                cellValue = cellObj.as<std::string>();
-            }
-            else if (cellObj.is<int>())
-            {
-                cellValue = std::to_string(cellObj.as<int>());
-            }
-            else if (cellObj.is<double>())
-            {
-                cellValue = std::to_string(cellObj.as<double>());
-            }
-            else if (cellObj.is<bool>())
-            {
-                cellValue = cellObj.as<bool>() ? "true" : "false";
-            }
-            else
-            {
-                cellValue = "";
-            }
-
-            oss << "<td>" << cellValue << "</td>";
-        }
-
-        oss << "</tr>";
-    }
-    oss << "</tbody>";
-
-    // Close container tag
-    oss << "</" << tagName << ">";
-
-    return oss.str();
-}
-
-std::string TemplateParser::SerializeElementForIteration(GumboNode *node, LuaUIState &state,
-                                                         const std::string &itemVar, sol::object &item)
-{
-    if (!node || node->type != GUMBO_NODE_ELEMENT)
-        return "";
-
-    GumboElement &element = node->v.element;
-    std::ostringstream oss;
-
-    // Opening tag
-    oss << "<" << gumbo_normalized_tagname(element.tag);
-
-    // First pass: detect @event directives and collect special attributes
-    std::string elemId;
-    std::map<std::string, std::string> eventHandlers;
-    std::string vBindClassExpr;
-    std::string existingClass;
-
-    for (unsigned int i = 0; i < element.attributes.length; i++)
-    {
-        GumboAttribute *attr = static_cast<GumboAttribute *>(element.attributes.data[i]);
-        std::string attrName(attr->name);
-
-        // Check for @event directive (e.g., @click, @mouseover)
-        if (attrName.length() > 1 && attrName[0] == '@')
-        {
-            std::string eventType = attrName.substr(1); // Remove '@' prefix
-            std::string handlerExpr(attr->value);
-
-            // Generate element ID if first @event found
-            if (elemId.empty())
-            {
-                elemId = "event_" + std::to_string(m_nextEventId++);
-            }
-
-            // Substitute loop variable values in handler expression
-            // e.g., "selectEntity(entity.id)" becomes "selectEntity(1)" if entity.id == 1
-            std::string processedHandlerExpr = ProcessIterationInterpolations(handlerExpr, itemVar, item);
-
-            eventHandlers[eventType] = processedHandlerExpr;
-            LOG_TRACE_L1("[TemplateParser] Found @{} directive in v-for: {} -> {} (original: {})",
-                         eventType, elemId, processedHandlerExpr, handlerExpr);
-        }
-        // Check for :class or v-bind:class
-        else if (attrName == ":class" || attrName == "v-bind:class")
-        {
-            vBindClassExpr = attr->value;
-        }
-        // Collect existing class attribute
-        else if (attrName == "class")
-        {
-            existingClass = attr->value;
-        }
-    }
-
-    // If element has event handlers, add data-event-id and store handlers
-    if (!elemId.empty())
-    {
-        oss << " data-event-id=\"" << elemId << "\"";
-        m_eventHandlers[elemId] = eventHandlers;
-    }
-
-    // Process :class / v-bind:class directive with iteration context
-    std::string finalClass = existingClass;
-    if (!vBindClassExpr.empty())
-    {
-        // First substitute iteration variables in the expression
-        std::string processedExpr = ProcessIterationInterpolations(vBindClassExpr, itemVar, item);
-        std::string dynamicClasses = ProcessBindClass(processedExpr, state);
-
-        if (!dynamicClasses.empty())
-        {
-            if (!finalClass.empty())
-            {
-                finalClass += " ";
-            }
-            finalClass += dynamicClasses;
-        }
-    }
-
-    // Second pass: serialize regular attributes (skip v-for, @event, and :class)
-    bool classWritten = false;
-    for (unsigned int i = 0; i < element.attributes.length; i++)
-    {
-        GumboAttribute *attr = static_cast<GumboAttribute *>(element.attributes.data[i]);
-        std::string attrName(attr->name);
-
-        // Skip directive attributes
-        if (attrName == "v-for" || attrName == ":class" || attrName == "v-bind:class")
-        {
-            continue;
-        }
-
-        // Skip @event directives (already processed)
-        if (attrName.length() > 1 && attrName[0] == '@')
-        {
-            continue;
-        }
-
-        // Handle class attribute specially (merge with :class)
-        if (attrName == "class")
-        {
-            oss << " class=\"" << finalClass << "\"";
-            classWritten = true;
-            continue;
-        }
-
-        oss << " " << attr->name;
-        if (attr->value && strlen(attr->value) > 0)
-        {
-            // Process iteration interpolations in attribute values
-            std::string attrValue(attr->value);
-            std::string processedValue = ProcessIterationInterpolations(attrValue, itemVar, item);
-            oss << "=\"" << processedValue << "\"";
-        }
-    }
-
-    // Write class if it wasn't in original attributes but we have dynamic classes
-    if (!classWritten && !finalClass.empty())
-    {
-        oss << " class=\"" << finalClass << "\"";
-    }
-
-    oss << ">";
-
-    // Process children with item context
-    GumboVector *children = &element.children;
-    for (unsigned int i = 0; i < children->length; i++)
-    {
-        GumboNode *child = static_cast<GumboNode *>(children->data[i]);
-
-        if (child->type == GUMBO_NODE_TEXT || child->type == GUMBO_NODE_WHITESPACE)
-        {
-            std::string text(child->v.text.text);
-            // Replace {{itemVar.property}} with values from item
-            std::string processed = ProcessIterationInterpolations(text, itemVar, item);
-            oss << processed;
-        }
-        else
-        {
-            // Recursively process child elements
-            oss << SerializeElementForIteration(child, state, itemVar, item);
-        }
-    }
-
-    // Closing tag
-    if (element.tag != GUMBO_TAG_BR && element.tag != GUMBO_TAG_IMG &&
-        element.tag != GUMBO_TAG_INPUT && element.tag != GUMBO_TAG_META &&
-        element.tag != GUMBO_TAG_LINK)
-    {
-        oss << "</" << gumbo_normalized_tagname(element.tag) << ">";
-    }
-
-    return oss.str();
-}
-
-std::string TemplateParser::ProcessIterationInterpolations(const std::string &text,
-                                                           const std::string &itemVar,
-                                                           sol::object &item)
-{
-    std::string result = text;
-
-    // PASS 1: Find {{itemVar.property}} patterns (mustache syntax)
-    std::regex itemRefRegex(R"(\{\{\s*)" + itemVar + R"(\.(\w+)\s*\}\})");
-    std::smatch match;
-    std::string searchStr = result;
-    std::ostringstream output;
-
-    while (std::regex_search(searchStr, match, itemRefRegex))
-    {
-        output << searchStr.substr(0, match.position());
-
-        std::string property = match[1].str();
-
-        // Get value from item
-        std::string valueStr = "";
-        if (item.is<sol::table>())
-        {
-            sol::table itemTable = item.as<sol::table>();
-            sol::object value = itemTable[property];
-
-            if (value.is<std::string>())
-            {
-                valueStr = value.as<std::string>();
-            }
-            else if (value.is<int>())
-            {
-                valueStr = std::to_string(value.as<int>());
-            }
-            else if (value.is<double>())
-            {
-                valueStr = std::to_string(value.as<double>());
-            }
-        }
-
-        output << valueStr;
-        searchStr = match.suffix();
-    }
-
-    output << searchStr;
-    result = output.str();
-
-    // PASS 2: Find bare itemVar.property patterns (for event handler arguments)
-    // This handles cases like @click="selectEntity(entity.id)"
-    std::regex bareRefRegex(itemVar + R"(\.(\w+))");
-    std::smatch bareMatch;
-    std::string searchStr2 = result;
-    std::ostringstream output2;
-
-    while (std::regex_search(searchStr2, bareMatch, bareRefRegex))
-    {
-        output2 << searchStr2.substr(0, bareMatch.position());
-
-        std::string property = bareMatch[1].str();
-
-        // Get value from item (same logic as mustache case)
-        std::string valueStr = "";
-        if (item.is<sol::table>())
-        {
-            sol::table itemTable = item.as<sol::table>();
-            sol::object value = itemTable[property];
-
-            if (value.is<std::string>())
-            {
-                valueStr = value.as<std::string>();
-            }
-            else if (value.is<int>())
-            {
-                valueStr = std::to_string(value.as<int>());
-            }
-            else if (value.is<uint32_t>())
-            {
-                valueStr = std::to_string(value.as<uint32_t>());
-            }
-            else if (value.is<double>())
-            {
-                valueStr = std::to_string(value.as<double>());
-            }
-        }
-
-        output2 << valueStr;
-        searchStr2 = bareMatch.suffix();
-    }
-
-    output2 << searchStr2;
-    return output2.str();
-}
-
-std::string TemplateParser::ProcessInterpolations(const std::string &text, LuaUIState &state)
-{
-    if (text.find("{{") == std::string::npos)
-    {
-        return text;
-    }
-
-    // Static regex - compiled once, reused for all calls (Phase 1 optimization)
-    static const std::regex interpolationRegex(R"(\{\{\s*(.+?)\s*\}\})");
-
-    std::string result;
-    result.reserve(text.size()); // Reserve approximate size
-
-    std::smatch match;
-    std::string searchStr = text;
-
-    while (std::regex_search(searchStr, match, interpolationRegex))
-    {
-        result += searchStr.substr(0, match.position());
-
-        std::string expression = match[1].str();
-
-        // Evaluate the expression with state context
-        std::string value = state.EvaluateAsString(expression);
-        result += value;
-
-        searchStr = match.suffix();
-    }
-
-    result += searchStr;
-    return result;
+    RenderCloseTag(node, out);
 }
 
 std::string TemplateParser::ProcessBindClass(const std::string &expr, LuaUIState &state)
 {
-    std::string result;
+    std::string_view trimmed = Trim(expr);
+    if (trimmed.empty())
+        return "";
 
-    // Handle object syntax: {active: condition, disabled: otherCondition}
-    if (!expr.empty() && expr[0] == '{')
+    if (trimmed.front() != '{')
     {
-        // Parse object syntax: extract key-value pairs
-        // Format: {className: condition, className2: condition2}
-        std::regex pairRegex(R"((\w+)\s*:\s*([^,}]+))");
-        std::smatch match;
-        std::string searchStr = expr;
+        // Lua expression, e.g. 'item' .. (selected and ' selected' or '')
+        return state.EvaluateAsString(std::string(trimmed));
+    }
 
-        while (std::regex_search(searchStr, match, pairRegex))
+    // Object syntax: {active: cond, 'is-disabled': cond2}
+    std::string result;
+    std::string_view body = trimmed.substr(1, trimmed.size() - (trimmed.back() == '}' ? 2 : 1));
+    for (std::string_view entry : SplitTopLevel(body, ','))
+    {
+        entry = Trim(entry);
+        if (entry.empty())
+            continue;
+
+        // Key ends at the first ':' outside quotes.
+        size_t colon = std::string_view::npos;
+        char quote = 0;
+        for (size_t i = 0; i < entry.size(); i++)
         {
-            std::string className = match[1].str();
-            std::string condition = match[2].str();
-
-            // Trim whitespace from condition
-            size_t start = condition.find_first_not_of(" \t");
-            size_t end = condition.find_last_not_of(" \t");
-            if (start != std::string::npos)
+            char c = entry[i];
+            if (quote)
             {
-                condition = condition.substr(start, end - start + 1);
+                if (c == quote)
+                    quote = 0;
             }
-
-            // Evaluate condition
-            bool conditionResult = state.EvaluateCondition(condition);
-            if (conditionResult)
+            else if (c == '\'' || c == '"')
+                quote = c;
+            else if (c == ':')
             {
-                if (!result.empty())
-                {
-                    result += " ";
-                }
-                result += className;
+                colon = i;
+                break;
             }
+        }
+        if (colon == std::string_view::npos)
+        {
+            ReportOnce("Invalid :class entry '" + std::string(entry) + "' in " + expr);
+            continue;
+        }
 
-            searchStr = match.suffix();
+        std::string_view key = Trim(entry.substr(0, colon));
+        std::string condition(Trim(entry.substr(colon + 1)));
+        if (key.size() >= 2 && (key.front() == '\'' || key.front() == '"') && key.back() == key.front())
+        {
+            key = key.substr(1, key.size() - 2);
+        }
+        if (key.empty() || condition.empty())
+            continue;
+
+        if (state.EvaluateCondition(condition))
+        {
+            if (!result.empty())
+                result += ' ';
+            result += key;
         }
     }
-    // Handle string concatenation syntax (Lua): 'base-class' .. (condition and ' active' or '')
-    else if (expr.find("..") != std::string::npos)
-    {
-        // Evaluate as Lua expression
-        result = state.EvaluateAsString(expr);
-    }
-    // Handle simple expression
-    else
-    {
-        result = state.EvaluateAsString(expr);
-    }
-
     return result;
 }
 
-// Unused helper methods (kept for potential future use)
-
-std::string TemplateParser::ProcessVFor(const std::string &html, LuaUIState &state)
+std::string TemplateParser::SubstituteLoopVariables(const std::string &expr) const
 {
-    // Deprecated - now using gumbo-based approach
-    return html;
-}
-
-std::string TemplateParser::ProcessVIf(const std::string &html, LuaUIState &state)
-{
-    // Deprecated - now using gumbo-based approach
-    return html;
-}
-
-std::string TemplateParser::ExtractTagName(const std::string &tag)
-{
-    std::regex tagNameRegex(R"(<\s*(\w+))");
-    std::smatch match;
-    if (std::regex_search(tag, match, tagNameRegex))
+    if (m_loopVariables.empty())
     {
-        return match[1].str();
+        return expr;
     }
-    return "";
-}
 
-std::string TemplateParser::GetAttribute(const std::string &tag, const std::string &attrName)
-{
-    std::regex attrRegex(attrName + R"(\s*=\s*['"]([^'"]*)['"])");
-    std::smatch match;
-    if (std::regex_search(tag, match, attrRegex))
+    std::string out;
+    out.reserve(expr.size() + 16);
+    char quote = 0;
+    size_t i = 0;
+    while (i < expr.size())
     {
-        return match[1].str();
-    }
-    return "";
-}
-
-std::string TemplateParser::RemoveAttribute(const std::string &tag, const std::string &attrName)
-{
-    std::regex attrRegex(R"(\s+)" + attrName + R"(\s*=\s*['"][^'"]*['"])");
-    return std::regex_replace(tag, attrRegex, "");
-}
-
-size_t TemplateParser::FindClosingTag(const std::string &html, const std::string &tagName, size_t startPos)
-{
-    int depth = 1;
-    size_t pos = startPos;
-
-    std::string openTag = "<" + tagName;
-    std::string closeTag = "</" + tagName + ">";
-
-    while (depth > 0 && pos < html.length())
-    {
-        size_t nextOpen = html.find(openTag, pos);
-        size_t nextClose = html.find(closeTag, pos);
-
-        if (nextClose == std::string::npos)
+        char c = expr[i];
+        if (quote)
         {
-            return std::string::npos;
-        }
-
-        if (nextOpen != std::string::npos && nextOpen < nextClose)
-        {
-            depth++;
-            pos = nextOpen + openTag.length();
-        }
-        else
-        {
-            depth--;
-            if (depth == 0)
+            out += c;
+            if (c == '\\' && i + 1 < expr.size())
             {
-                return nextClose;
+                out += expr[++i];
             }
-            pos = nextClose + closeTag.length();
+            else if (c == quote)
+            {
+                quote = 0;
+            }
+            i++;
+            continue;
+        }
+        if (c == '\'' || c == '"')
+        {
+            quote = c;
+            out += c;
+            i++;
+            continue;
+        }
+
+        const bool boundary = (i == 0) || (!IsIdentChar(expr[i - 1]) && expr[i - 1] != '.' && expr[i - 1] != ':' && expr[i - 1] != '$');
+        if (!IsIdentStart(c) || !boundary)
+        {
+            out += c;
+            i++;
+            continue;
+        }
+
+        // Read an identifier chain: root(.field)*
+        size_t start = i;
+        std::vector<std::string> parts;
+        while (true)
+        {
+            size_t identStart = i;
+            while (i < expr.size() && IsIdentChar(expr[i]))
+                i++;
+            parts.emplace_back(expr.substr(identStart, i - identStart));
+            if (i + 1 < expr.size() && expr[i] == '.' && IsIdentStart(expr[i + 1]))
+            {
+                i++;
+                continue;
+            }
+            break;
+        }
+
+        const LoopVariable *variable = nullptr;
+        for (auto it = m_loopVariables.rbegin(); it != m_loopVariables.rend(); ++it)
+        {
+            if (it->name == parts[0])
+            {
+                variable = &*it;
+                break;
+            }
+        }
+
+        bool substituted = false;
+        if (variable)
+        {
+            sol::object value = variable->value;
+            for (size_t p = 1; p < parts.size(); p++)
+            {
+                if (value.get_type() != sol::type::table)
+                {
+                    value = sol::object();
+                    break;
+                }
+                value = value.as<sol::table>()[parts[p]];
+            }
+            // Leave method calls (entity:name()) and table values untouched.
+            const bool methodCall = i < expr.size() && expr[i] == ':';
+            if (!methodCall)
+            {
+                substituted = ToLuaLiteral(value, out);
+            }
+        }
+        if (!substituted)
+        {
+            out.append(expr, start, i - start);
         }
     }
-
-    return std::string::npos;
+    return out;
 }

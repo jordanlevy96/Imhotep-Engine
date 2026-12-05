@@ -193,6 +193,60 @@ static void RunExpressionCacheTests()
         g_passed++;
     }
 
+    // Test: Large whole numbers format without overflow
+    {
+        ExpressionCache cache;
+        cache.Initialize(&lua);
+
+        sol::table env = lua.create_table();
+        env["big"] = 12345678901.0;
+        env["neg"] = -42;
+
+        ASSERT_STR_EQ(cache.EvaluateAsString(cache.GetOrCompile("big"), env), "12345678901");
+        ASSERT_STR_EQ(cache.EvaluateAsString(cache.GetOrCompile("neg"), env), "-42");
+        ASSERT_STR_EQ(cache.EvaluateAsString(cache.GetOrCompile("1/0"), env), "inf");
+
+        std::cout << "  PASS: EvaluateLargeNumbers" << std::endl;
+        g_passed++;
+    }
+
+    // Test: Invalid expressions are cached as failures (no recompiling each render)
+    {
+        ExpressionCache cache;
+        cache.Initialize(&lua);
+
+        ASSERT_EQ(cache.GetOrCompile("data.items["), UINT32_MAX);
+        auto [hits1, misses1] = cache.GetStats();
+        ASSERT_EQ(cache.GetOrCompile("data.items["), UINT32_MAX);
+        auto [hits2, misses2] = cache.GetStats();
+        ASSERT_EQ(misses2, misses1);
+        ASSERT_EQ(hits2, hits1 + 1);
+        ASSERT_EQ(cache.Size(), (size_t)0);
+
+        std::cout << "  PASS: CompileFailureCached" << std::endl;
+        g_passed++;
+    }
+
+    // Test: Runtime errors return nil and the environment is used directly
+    {
+        ExpressionCache cache;
+        cache.Initialize(&lua);
+
+        sol::table env = lua.create_table();
+        uint32_t id = cache.GetOrCompile("missing.field");
+        ASSERT_STR_EQ(cache.EvaluateAsString(id, env), "");
+        ASSERT_FALSE(cache.EvaluateAsBool(id, env));
+
+        env["missing"] = lua.create_table_with("field", "ok");
+        ASSERT_STR_EQ(cache.EvaluateAsString(id, env), "ok");
+
+        sol::table other = lua.create_table_with("missing", lua.create_table_with("field", "other"));
+        ASSERT_STR_EQ(cache.EvaluateAsString(id, other), "other");
+
+        std::cout << "  PASS: EvaluateErrorsAndEnvironments" << std::endl;
+        g_passed++;
+    }
+
     // Test: Evaluate nested table access (data.score pattern)
     {
         ExpressionCache cache;
