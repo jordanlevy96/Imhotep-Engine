@@ -58,6 +58,7 @@ add_library(core SHARED
     "src/systems/SkyBackgroundRenderer.cpp"
     "src/systems/SplashScreen.cpp"
     "src/util/ConfigLoader.cpp"
+    "src/util/CrashHandler.cpp"
     "src/util/FileIO.cpp"
     "src/util/PathResolver.cpp"
     "src/util/FrameTiming.cpp"
@@ -140,6 +141,9 @@ set(core_LINKS
 
 target_include_directories(core PUBLIC ${core_INCLUDE_DIRS})
 target_link_libraries(core PUBLIC ${core_LINKS})
+if(WIN32)
+    target_link_libraries(core PRIVATE dbghelp) # CrashHandler stack symbolization
+endif()
 
 # ============================================================================
 # Lua Scripting - Game logic and UI
@@ -328,6 +332,8 @@ add_executable(imhotep src/main.cpp)
 set_target_properties(imhotep PROPERTIES OUTPUT_NAME "${IMHOTEP_GAME_NAME}")
 target_compile_definitions(imhotep PRIVATE IMHOTEP_GAME_CONFIG="${IMHOTEP_GAME_CONFIG}")
 target_link_libraries(imhotep PRIVATE core)
+# Export executable symbols so crash stack traces can name functions defined in main.cpp
+set_target_properties(imhotep PROPERTIES ENABLE_EXPORTS ON)
 
 # Editor executable
 add_executable(imhotep-editor
@@ -341,6 +347,7 @@ add_executable(imhotep-editor
     "src/editor/EditorSnapshotIpc.cpp"
 )
 target_link_libraries(imhotep-editor PRIVATE core)
+set_target_properties(imhotep-editor PROPERTIES ENABLE_EXPORTS ON)
 target_compile_definitions(imhotep-editor PRIVATE IMHOTEP_PLAY_EXECUTABLE="$<TARGET_FILE:imhotep>")
 add_dependencies(imhotep-editor imhotep)
 target_include_directories(imhotep-editor PRIVATE ${core_INCLUDE_DIRS})
@@ -418,6 +425,15 @@ if(IMHOTEP_BUILD_TESTS)
         NAME engine.unit
         COMMAND imhotep-engine-tests
     )
+
+    if(UNIX)
+        add_executable(imhotep-crash-handler-tests "tests/CrashHandlerTests.cpp")
+        target_link_libraries(imhotep-crash-handler-tests PRIVATE core)
+        set_target_properties(imhotep-crash-handler-tests PROPERTIES ENABLE_EXPORTS ON)
+        add_test(NAME engine.crash-handler COMMAND imhotep-crash-handler-tests
+                 WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+        set_tests_properties(engine.crash-handler PROPERTIES TIMEOUT 30)
+    endif()
 
     add_executable(imhotep-scenario-input-tests "tests/ScenarioInputTests.cpp")
     target_link_libraries(imhotep-scenario-input-tests PRIVATE core)
