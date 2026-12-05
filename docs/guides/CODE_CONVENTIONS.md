@@ -1,8 +1,6 @@
 # Code Conventions
 
-> Last Updated: 2026-10-08
-
-Style rules, documentation formats, and logging reference for the Imhotep engine.
+Formatting: 4-space indent, Allman braces.
 
 ---
 
@@ -65,34 +63,18 @@ Use Doxygen for public contracts when useful. Keep file headers to a short `@fil
 
 ## Logging
 
-**Library**: Quill (v11.0.2) — high-performance async logging (~12–16μs latency)
+[Quill](https://github.com/odygrd/quill) v11.0.2, asynchronous. Include `util/Logger.h`:
 
 ```cpp
-#include "util/Logger.h"
-
 LOG_TRACE_L1("[HTMLRendererMT] LoadHTML called ({} bytes)", html.size());
-LOG_DEBUG("Loaded {} glyphs in {}ms", count, duration);
-LOG_INFO("[HTMLRendererMT] Resize to {}x{}", width, height);
-LOG_WARNING("Font fallback: {} not found, using default", fontName);
-LOG_ERROR("Failed to load shader: {}", path);
-LOG_CRITICAL("OpenGL context creation failed");
+LOG_DEBUG / LOG_INFO / LOG_WARNING / LOG_ERROR / LOG_CRITICAL(...)
 ```
 
-**Output**: `logs/imhotep.log` (also echoed to console). Initialized automatically via `Logger::GetInstance()`.
+Output goes to the console and to a file named by the config's `logPath` (`vaporqube.log`, `editor.log`) in `PathResolver::GetLogPath()`: `logs/` at the repository root in development, `~/Library/Logs/<AppName>/` in a macOS bundle, or `logs/` beside the executable in a Linux/Windows install. `EngineCore` initializes the logger; both `main()`s call `Logger::Shutdown()` on every exit path to flush it.
 
-**Verbosity** (default: Info). Highest precedence first:
+**Level**, highest precedence first: `--log-level <level>` (game and editor), the `IMHOTEP_LOG_LEVEL` environment variable, then the `IMHOTEP_LOG_LEVEL` CMake default (`Info`). Levels are case-insensitive: `trace_l3`, `trace_l2`, `trace_l1`, `debug`, `info`, `warning`, `error`, `critical`, `off` (`TraceL3` style also works). An unknown flag value exits with usage (code 2); an unknown environment value logs a warning.
 
-```bash
-./imhotep --log-level debug            # also: ./imhotep-editor --log-level debug
-IMHOTEP_LOG_LEVEL=debug ./imhotep      # environment variable
-cmake -DIMHOTEP_LOG_LEVEL=Info ..      # build default
-# Values (case-insensitive): TraceL3, TraceL2, TraceL1, Debug, Info, Warning, Error, Critical, Off
-```
-
-**Crashes**: `CrashHandler::Install()` (called first in both `main()`s) prints a stack trace to
-stderr on SIGSEGV/SIGBUS/SIGILL/SIGFPE/SIGABRT or an uncaught exception, writes it to the log,
-and flushes pending log lines before the process dies. Frames show `module+offset`; resolve an
-unnamed frame with `addr2line -C -f -e <module> <offset>` (Linux) or `atos` (macOS).
+**Crashes**: `CrashHandler::Install()`, called first in both `main()`s, catches SIGSEGV/SIGBUS/SIGILL/SIGFPE/SIGABRT (macOS/Linux), unhandled SEH exceptions (Windows), and uncaught C++ exceptions. It prints a stack trace to stderr, writes it to the log, flushes the log, then re-raises so exit codes and core dumps are unchanged. Frames without a name show `module+offset`; resolve them with `addr2line -C -f -e <module> <offset>` (Linux) or `atos` (macOS).
 
 ---
 

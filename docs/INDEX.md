@@ -1,22 +1,25 @@
 # Documentation
 
+Source code and CMake configuration win where they differ from these notes.
+
 ## Build and use
 
-- [README](../README.md) — prerequisites, build, run, test, and package.
+- [README](../README.md) — prerequisites, build, run options, test, package.
 - [Workflows](guides/WORKFLOWS.md) — common changes to scenes, Lua, UI, and C++.
-- [Code conventions](guides/CODE_CONVENTIONS.md) — project style and logging.
+- [Code conventions](guides/CODE_CONVENTIONS.md) — style, Doxygen, logging, crash handling, versioning.
+- [MCP server](guides/MCP_SERVER.md) — local scene inspection and editing over MCP.
 
 ## Current behavior
 
-- [Engine overview](architecture/CURRENT_ARCHITECTURE.md) — engine structure and diagrams.
-- [Editor](architecture/EDITOR.md) — current viewport and editor behavior.
-- [Runtime contracts](architecture/API_CONTRACTS.md) — configuration, scenes, Lua, entities, and frame order.
-- [UI](architecture/UI_SYSTEM.md) — templates, state refresh, rendering, and events.
-- [Testing](architecture/TESTING.md) — test commands and display requirements.
+- [Engine overview](architecture/CURRENT_ARCHITECTURE.md) — structure and diagrams.
+- [Runtime contracts](architecture/API_CONTRACTS.md) — config, scenes, Lua modules, entities, frame order.
+- [UI](architecture/UI_SYSTEM.md) — templates, directives, state refresh, events, threading.
+- [Event test UI](../res/ui/EVENT_TEST_README.md) — manual test page for UI events and `v-table`.
+- [Entity transforms](architecture/TRANSFORM_PIPELINE.md) — local and world transforms.
+- [Editor](architecture/EDITOR.md) — scene authoring, play sessions, viewport.
+- [Testing](architecture/TESTING.md) — test commands, CI, display requirements.
 
-## Other references
+## History and credits
 
-- [CHANGELOG](../CHANGELOG.md) — released and development changes.
-- [REFERENCES](../REFERENCES.md) — dependencies, assets, and attribution.
-
-Source code and CMake configuration define behavior when they differ from these notes.
+- [CHANGELOG](../CHANGELOG.md) — releases, unreleased changes, and abandoned approaches.
+- [REFERENCES](../REFERENCES.md) — dependencies, licenses, and attribution.

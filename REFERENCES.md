@@ -1,191 +1,42 @@
-# References & Acknowledgements
+# References and acknowledgements
 
-This document credits the resources, libraries, and tools that made Imhotep possible.
+## Dependencies
 
----
+| Library | Use | License | Source |
+|---|---|---|---|
+| [GLFW](https://www.glfw.org/) 3.4 | Windows, input, OpenGL context | Zlib | CMake `FetchContent` |
+| [GLAD](https://glad.dav1d.de/) | OpenGL loader | MIT (generated) | Vendored |
+| [GLM](https://github.com/g-truc/glm) | Vector, matrix, quaternion math | MIT | Submodule |
+| [FreeType](https://freetype.org/) | Font loading and glyph rasterization | FreeType (BSD-style) | System package |
+| [litehtml](https://github.com/litehtml/litehtml) | HTML/CSS parsing and layout for the UI | BSD 3-Clause | Submodule |
+| [Lua](https://www.lua.org/) | Game logic and UI state | MIT | Submodule (lua-cmake) |
+| [sol2](https://github.com/ThePhD/sol2) | C++17 Lua bindings | MIT | Submodule |
+| [Python](https://www.python.org/) + [pybind11](https://github.com/pybind/pybind11) | Optional embedded Python, scene session module | PSF / BSD 3-Clause | System package / submodule |
+| [python-build-standalone](https://github.com/indygreg/python-build-standalone) | Portable Python for macOS bundles (`scripts/export.sh`) | 0BSD | Downloaded at packaging |
+| [yaml-cpp](https://github.com/jbeder/yaml-cpp) | Config and scene YAML | MIT | Submodule |
+| [Quill](https://github.com/odygrd/quill) 11.0.2 | Asynchronous logging | MIT | CMake `FetchContent` |
+| [stb_image, stb_image_write](https://github.com/nothings/stb) | Image loading (textures, splash, UI images), scenario JPEG capture | MIT or public domain | Vendored (`external/headers/`) |
+| [tinyobjloader](https://github.com/tinyobjloader/tinyobjloader) | OBJ mesh loading | MIT | Vendored (`external/headers/`) |
+| [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) | Local MCP server (`tools/mcp/`) | MIT | `tools/mcp/uv.lock` |
 
-## Learning Resources
+See each project for full license text. Build tooling: [CMake](https://cmake.org/), [uv](https://github.com/astral-sh/uv), and [Homebrew](https://brew.sh/) on macOS.
 
-### Primary References
+## Learning resources
 
-- **[LearnOpenGL](https://learnopengl.com/)** - Comprehensive OpenGL tutorials
+- [LearnOpenGL](https://learnopengl.com/) — rendering, cameras, lighting, shaders
+- [Game Programming Patterns](https://gameprogrammingpatterns.com/) — ECS, game loop, optimization patterns
+- [The Cherno](https://www.youtube.com/@TheCherno) — C++, OpenGL, engine architecture
+- [docs.gl](https://docs.gl/), [cppreference.com](https://cppreference.com/), Stack Overflow
 
-  - 3D rendering fundamentals
-  - Camera systems, lighting, texture mapping
-  - Shader programming
+## Inspiration
 
-- **[Game Programming Patterns](https://gameprogrammingpatterns.com/)** - Design patterns for game development
+- [Vue.js](https://vuejs.org/) — template directives, interpolation, and reactive state
+- [Paradox Interactive](https://www.paradoxinteractive.com/) games (Crusader Kings III, Europa Universalis V, Victoria 3) — target UI complexity and data-driven, moddable UI
 
-  - Entity-Component System architecture
-  - Object pooling and optimization techniques
-  - Game loop patterns
+## Platforms
 
-- **[The Cherno (YouTube)](https://www.youtube.com/@TheCherno)** - C++ and game engine development
-  - OpenGL series
-  - C++ best practices
-  - Game engine architecture
+Developed and tested on macOS (Apple Silicon and Intel, Clang) and Ubuntu/Debian (GCC); Windows (MSVC) has limited testing. CI runs on Ubuntu 24.04.
 
----
+## AI-assisted development
 
-## External Libraries
-
-### Core Dependencies
-
-- **[GLFW](https://www.glfw.org/)** - Window management and input handling
-
-  - Cross-platform windowing
-  - Keyboard/mouse/gamepad input
-  - OpenGL context creation
-
-- **[GLAD](https://glad.dav1d.de/)** - OpenGL function loader
-
-  - Multi-platform OpenGL loading
-  - Extension management
-
-- **[GLM](https://github.com/g-truc/glm)** - Mathematics library
-
-  - Vector and matrix operations
-  - Quaternions for rotations
-  - Graphics-oriented math utilities
-
-- **[FreeType](https://freetype.org/)** - Font rendering
-  - TrueType/OpenType font loading
-  - Glyph rasterization
-  - Text rendering backend
-
-### UI & Rendering
-
-- **[litehtml](https://github.com/litehtml/litehtml)** - Lightweight HTML/CSS renderer
-
-  - HTML/CSS parsing and layout
-  - Subset of CSS2/CSS3 support
-  - Software rendering backend
-
-### Scripting
-
-- **[Lua](https://www.lua.org/)** - Embedded scripting language
-
-  - Game logic scripting
-  - UI state management
-  - Lightweight (~200KB)
-
-- **[Sol2](https://github.com/ThePhD/sol2)** - C++/Lua binding library
-
-  - Modern C++17 Lua bindings
-  - Type-safe function calls
-  - Table manipulation
-
-- **[Python](https://www.python.org/)** + **[pybind11](https://github.com/pybind/pybind11)** - Python integration
-  - Data export and analysis
-  - External tooling support
-
-- **[python-build-standalone](https://github.com/indygreg/python-build-standalone)** - Portable Python distribution
-  - Self-contained Python runtime for app bundles
-  - Used by `scripts/package-macos.sh` for distribution builds
-
-### Utilities
-
-- **[MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk)** - Official Model Context Protocol SDK, used by the local read-only stdio server (MIT License; pinned in `tools/mcp/pyproject.toml` and `tools/mcp/uv.lock`).
-
-- **[yaml-cpp](https://github.com/jbeder/yaml-cpp)** - YAML parsing
-
-  - Configuration file loading
-  - Scene serialization
-
-- **[Quill](https://github.com/odygrd/quill)** - High-performance logging
-  - Asynchronous logging (12-16μs latency)
-  - Multi-threaded safety
-  - File and console sinks
-
----
-
-## AI-Assisted Development
-
-### Claude Code
-
-Portions of this project were developed with assistance from **[Claude Code](https://claude.com/claude-code)** (Anthropic):
-
-- Architecture design and documentation
-- Quill logging system integration
-- Build system optimization (CMake fixes)
-- Documentation structure (CLAUDE.md, CHANGELOG.md, architecture docs)
-- Code refactoring and modernization
-
-**Generated code attribution**: While AI-assisted, all code was reviewed, tested, and integrated by the project maintainer. AI suggestions were used as a starting point for implementation and learning.
-
----
-
-## Inspirational Projects
-
-### UI System Design
-
-- **[Vue.js](https://vuejs.org/)** - Reactive UI patterns
-
-  - v-if, v-for directive inspiration
-  - Template interpolation syntax
-  - Reactive data binding concepts
-
-- **[Paradox Interactive Games](https://www.paradoxinteractive.com/)** - Target UI complexity
-  - Crusader Kings III
-  - Europa Universalis V
-  - Victoria 3
-  - Data-driven, moddable UI systems (Jomini GUI)
-
----
-
-## Build System & Tooling
-
-- **[CMake](https://cmake.org/)** - Cross-platform build system
-- **[Git](https://git-scm.com/)** - Version control
-- **[Homebrew](https://brew.sh/)** (macOS) - Package management
-
----
-
-## Platform & Compiler Support
-
-**Tested Platforms**:
-
-- macOS (Apple Silicon & Intel)
-- Ubuntu/Debian Linux
-- Windows (limited testing)
-
-**Compilers**:
-
-- Clang (macOS Xcode, LLVM)
-- GCC (Linux)
-- MSVC (Windows)
-
----
-
-## Additional Credits
-
-### Community Resources
-
-- **OpenGL documentation** - [docs.gl](https://docs.gl/)
-- **C++ reference** - [cppreference.com](https://cppreference.com/)
-- **Stack Overflow** - Troubleshooting and best practices
-
----
-
-## License Information
-
-This project uses external libraries under their respective licenses:
-
-- **GLFW**: Zlib/libpng license
-- **GLAD**: MIT License (generated loader)
-- **GLM**: MIT License
-- **FreeType**: FreeType License (BSD-style)
-- **litehtml**: BSD 3-Clause License
-- **Lua**: MIT License
-- **Sol2**: MIT License
-- **pybind11**: BSD 3-Clause License
-- **yaml-cpp**: MIT License
-- **Quill**: MIT License
-
-- **python-build-standalone**: Zero-Clause BSD License
-
-See individual library repositories for full license texts.
-
----
-
-_Last Updated: February 13, 2026_
+Portions of this project were developed with [Claude Code](https://claude.com/claude-code) (Anthropic), including architecture and documentation, logging integration, CMake fixes, and refactoring. The maintainer reviewed, tested, and integrated all AI-assisted code.
