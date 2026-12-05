@@ -1,4 +1,5 @@
 #include <controllers/Game.h>
+#include "games/vaporqube/VaporQubeTests.h"
 #include "util/CrashHandler.h"
 #include "util/Logger.h"
 #include "util/PathResolver.h"
@@ -163,14 +164,14 @@ int main(int argc, char* argv[])
 
     if (scenarioTest)
     {
-        const bool passed = game.RunVaporQubeScenarioTest(scenarioSeed, scenarioCaptureDirectory,
-                                                            scenarioCaptureTicks, scenarioVideoFrames);
+        const bool passed = VaporQube::RunScenarioTest(game, scenarioSeed, scenarioCaptureDirectory,
+                                                     scenarioCaptureTicks, scenarioVideoFrames);
         game.Shutdown();
         return passed ? 0 : 1;
     }
     else if (clickTest)
     {
-        bool passed = game.RunClickTest();
+        bool passed = VaporQube::RunClickTest(game);
         game.Shutdown();
         return passed ? 0 : 1;
     }
