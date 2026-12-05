@@ -21,16 +21,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deterministic scenario capture** (#20): seeded engine-owned input scenario for VaporQube
   - Captures selected frames or a bounded 60 Hz JPEG sequence with synchronized HUD state
   - Suppresses physical input while a scenario runs; rejects capture while background tiles are pending
-- **macOS CI** (#16): GitHub Actions builds and runs headless CTest targets on pull requests and `develop`
+- **CI** (#16, #27): GitHub Actions builds and runs the headless CTest suite and MCP protocol tests on pull requests, on Ubuntu 24.04 (GCC 15 cannot build the bundled yaml-cpp). Docs-only changes skip CI
+- **Crash handler** (#25): stack traces on fatal signals, Windows SEH exceptions, and uncaught C++ exceptions, written to stderr and the log before the process exits
+- **Runtime log level** (#25): `--log-level` (game and editor) and the `IMHOTEP_LOG_LEVEL` environment variable override the CMake default
+- **UI templates** (#26): `v-for` accepts any expression and exposes loop variables to nested `v-for`, `v-if`, and `:class`; `:attr` / `v-bind:attr` bindings
+- `Game` frame API (`StepFrame`, `Render`, `EndFrame`, `ShouldClose`, `IsTestMode`) and `Registry::AttachLighting` (#23)
+
+### Changed
+- VaporQube click and scenario tests moved from `Game` to `src/games/vaporqube/`, linked only into the game executable; `Game::Initialize` has no VaporQube default config (#23)
+- `CreateCube` takes the light entity name; a missing light logs a warning instead of attaching `ENTITY_NULL` (#23)
+- `{{ }}` output and static text are HTML-escaped; use `v-html` for trusted markup. The `v-for` index is the 1-based Lua index (#26)
+- Identical HTML submissions are no longer re-rendered, and template parses are cached (#26)
+- The UI picks a monospace font available on macOS, Linux, or Windows (#26)
+- CI no longer uses macOS runners; release builds are Linux and Windows only (#27)
 
 ### Fixed
 - Lua scene and script load failures now propagate and abort scene loading (#12)
 - Engine subsystems shut down in dependency order, with GL resources released while the context is current (#14)
 - Registry tracks entity liveness so destroyed entities are excluded from lookups and counts (#15)
 - Re-adding a component to an entity updates it in place instead of duplicating it (#13)
+- Opening a scene rejects malformed `components` lists and entries (#21)
+- Segfault on every exit: the Lua VM now closes before the GL context is destroyed (#24)
+- `Logger::Shutdown()` runs on every exit path of both executables (#25)
+- UI: render-thread shutdown hang, clicks hit-tested against another frame's handlers, unstable z-order between equal z-index elements, hidden elements receiving clicks, and 0x0 resizes when minimized (#26)
 
 ### Documentation
 - Documentation overhaul (#17): shorter index and guides, four architecture diagrams, obsolete docs removed
+- Documentation pass for #21–#28: README trimmed, MCP server docs moved to `docs/guides/MCP_SERVER.md`, command-line options and CI documented
 - Slimmed CLAUDE.md and added `docs/guides/WORKFLOWS.md` and `docs/guides/CODE_CONVENTIONS.md`
 - Corrected Registry headers that described it as EnTT-based (it uses custom SparseSet storage)
 
@@ -455,6 +472,3 @@ This repository's git history begins December 2, 2023; entries before that date 
   - Removed timeline estimates from implementation phases
   - Updated all documentation dates
 
----
-
-_Last Updated: November 30, 2026_
