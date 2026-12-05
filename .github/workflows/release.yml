@@ -10,7 +10,8 @@ env:
 
 jobs:
   build-linux:
-    runs-on: ubuntu-latest
+    # Pinned: the yaml-cpp submodule does not compile with GCC 15 (ubuntu-26.04).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
