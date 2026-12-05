@@ -1,16 +1,9 @@
 /**
  * @file PathResolver.cpp
  * @brief Implementation of runtime path detection utilities
- * @lines ~85
  *
  * Purpose: Detect runtime environment (development vs installed bundle)
  * and resolve paths accordingly for cross-platform distribution.
- *
- * Key functions:
- * - GetExecutableDir() - Platform-specific executable path detection (line ~25)
- * - IsInstalledBundle() - Installed bundle detection: .app on macOS, res/ next to exe on Win/Linux (line ~55)
- * - GetResourcePath() - Resource path resolution (line ~70)
- * - GetBundledPythonHome() - Bundled Python detection (line ~80)
  *
  * Platform notes:
  * - macOS: Uses _NSGetExecutablePath

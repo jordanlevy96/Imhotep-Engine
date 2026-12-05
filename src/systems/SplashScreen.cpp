@@ -1,15 +1,9 @@
 /**
  * @file SplashScreen.cpp
  * @brief Static splash screen rendered during engine boot
- * @lines ~120
  *
  * Purpose: Displays a fullscreen PNG texture while subsystems initialize.
  * Uses the same Composite.shader and fullscreen quad pattern as HTMLRendererMT.
- *
- * Key functions:
- * - Initialize() - Load PNG via stb_image, create GL texture + quad (line ~25, ~60 lines)
- * - Render() - Clear screen, draw textured quad (line ~90, ~25 lines)
- * - Shutdown() - Delete GL resources (line ~115, ~10 lines)
  */
 
 #include "systems/SplashScreen.h"

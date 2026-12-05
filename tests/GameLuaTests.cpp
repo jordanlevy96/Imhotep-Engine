@@ -1,20 +1,9 @@
 /**
  * @file GameLuaTests.cpp
  * @brief Automated Lua behavior tests for VaporQube scripts
- * @lines ~600
  *
  * Purpose: Establish a stable automated benchmark for VaporQube gameplay logic.
  * Validates key script contracts without requiring OpenGL or window creation.
- *
- * Key functions:
- * - TestGameConstantsGravity() - Validates gravity curve invariants (line ~106)
- * - TestGameConstantsSRSKickCompleteness() - Validates all 8 SRS kick transitions exist (line ~138)
- * - TestTetriminoDataShapeIntegrity() - Validates all 7 pieces have 4 states with 4 blocks each (line ~106)
- * - TestGameLogicLifecycle() - Validates start/reset/pause UI state transitions (line ~198)
- * - TestGameLogicPiecePreview() - Validates next/hold piece preview rendering data (line ~258)
- * - TestGameInputKeyRouting() - Validates input event dispatch to game/grid actions (line ~299)
- * - TestGameGridCollisionDetection() - Validates wall/floor/block collision (line ~385)
- * - TestGameGridScoringFormulas() - Validates scoring math for lines, T-spins, combos (line ~510)
  */
 
 #include <sol/sol.hpp>

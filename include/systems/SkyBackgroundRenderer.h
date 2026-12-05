@@ -1,14 +1,6 @@
 /**
  * @file SkyBackgroundRenderer.h
  * @brief Fullscreen sky gradient + sun background pass
- * @lines ~210
- *
- * Quick-stats (Public API):
- * - Initialize() - Create shader and draw resources (line ~70)
- * - Shutdown() - Destroy GL resources (line ~90)
- * - Configure() - Update sky parameters (line ~105)
- * - SetEnabled() - Toggle rendering (line ~120)
- * - Render() - Draw fullscreen sky behind scene (line ~135)
  *
  * Notes:
  * - Renders a fullscreen background (no depth writes) before the tiled ground.
