@@ -12,12 +12,12 @@
 #include "systems/HTMLRendererMT.h"
 #include "util/Config.h"
 #include <memory>
-#include <cstdint>
 #include <string>
-#include <vector>
 #ifdef USE_PYTHON_SCRIPTING
 #include <pybind11/pybind11.h>
 #endif
+
+class FrameTiming;
 
 /**
  * @brief Simulation speed multipliers for strategy games
@@ -62,7 +62,7 @@ enum class GameMode
  * 4. UI template loading
  *
  * **Game loop modes:**
- * - FIXED: Consistent 60 FPS update rate (default for Tetris)
+ * - FIXED: Consistent 60 FPS update rate (default)
  * - VARIABLE: Adjustable simulation speed (for strategy games)
  */
 class Game
@@ -107,7 +107,7 @@ public:
      * @return true if initialization succeeded, false on failure
      * @note Loads config from settings.yaml, initializes logging, window, systems
      */
-    bool Initialize(const std::string& configPath = "../res/games/vaporqube/conf/settings.yaml");
+    bool Initialize(const std::string& configPath);
 
     /**
      * @brief Shutdown all engine systems and cleanup resources
@@ -127,19 +127,25 @@ public:
     void RunFrames(int count);
 
     /**
-     * @brief Run click event integration test
-     * @return true if all assertions pass
-     *
-     * Boots engine, waits for UI to render, queries "START GAME" button bounds,
-     * simulates a click, and verifies Lua state changed.
+     * @brief Advance one frame: poll events, input, fixed-step scripts, tweens, hierarchy, render, swap
+     * @param timing Frame timing driving delta and fixed-step accumulation
      */
-    bool RunClickTest();
+    void StepFrame(FrameTiming &timing);
 
-    /// Requires test mode and a live window; captureDirectory must exist when writing captures.
-    /// Image ticks (1–5, at most four unique) and video capture (1–300 frames) are mutually exclusive.
-    bool RunVaporQubeScenarioTest(std::uint32_t seed, const std::string &captureDirectory = {},
-                                  const std::vector<int> &captureTicks = {},
-                                  int captureVideoFrames = 0);
+    /**
+     * @brief Render the current frame (sky, background, scene, UI) without swapping buffers
+     */
+    void Render();
+
+    /**
+     * @brief Swap buffers and finish the current frame
+     */
+    void EndFrame();
+
+    /**
+     * @brief Check whether the window has been asked to close
+     */
+    bool ShouldClose();
 
     /**
      * @brief Signal window to close (exits game loop)
@@ -151,6 +157,11 @@ public:
      * @param enabled true to skip splash branding delay
      */
     void SetTestMode(bool enabled) { m_testMode = enabled; }
+
+    /**
+     * @brief Check whether test mode is enabled
+     */
+    bool IsTestMode() const { return m_testMode; }
 
     /**
      * @brief Set simulation speed multiplier
@@ -195,11 +206,6 @@ private:
      * @brief Variable speed game loop (adjustable simulation rate)
      */
     void RunVariableLoop();
-
-    /**
-     * @brief Execute rendering for current frame
-     */
-    void Render();
 
     /**
      * @brief Update FPS counter for display

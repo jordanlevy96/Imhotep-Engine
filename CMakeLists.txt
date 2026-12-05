@@ -328,7 +328,10 @@ target_link_libraries(imhotep_scene_session PRIVATE yaml-cpp::yaml-cpp)
 
 endif() # IMHOTEP_ENABLE_PYTHON
 
-add_executable(imhotep src/main.cpp)
+add_executable(imhotep
+    "src/main.cpp"
+    "src/games/vaporqube/VaporQubeTests.cpp"
+)
 set_target_properties(imhotep PROPERTIES OUTPUT_NAME "${IMHOTEP_GAME_NAME}")
 target_compile_definitions(imhotep PRIVATE IMHOTEP_GAME_CONFIG="${IMHOTEP_GAME_CONFIG}")
 target_link_libraries(imhotep PRIVATE core)
@@ -454,6 +457,10 @@ if(IMHOTEP_BUILD_TESTS)
     )
     target_link_libraries(imhotep-script-manager-shutdown-tests PRIVATE core)
     add_test(NAME engine.script-manager-shutdown COMMAND imhotep-script-manager-shutdown-tests)
+
+    add_executable(imhotep-registry-lighting-tests "tests/RegistryLightingTests.cpp")
+    target_link_libraries(imhotep-registry-lighting-tests PRIVATE core)
+    add_test(NAME engine.registry-lighting COMMAND imhotep-registry-lighting-tests)
 
     add_executable(imhotep-editor-template-tests
         "tests/EditorTemplateTests.cpp"

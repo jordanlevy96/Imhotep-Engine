@@ -387,7 +387,22 @@ std::shared_ptr<RenderComponent> Registry::CreateRenderComponent(const std::stri
     return rc;
 }
 
-void Registry::CreateCube(std::shared_ptr<RenderComponent> cubeComp, glm::vec3 pos, glm::vec3 color)
+bool Registry::AttachLighting(EntityID entity, const std::string &lightName)
+{
+    Registry *r = &GetInstance();
+    EntityID lightID = r->GetEntityByName(lightName);
+    if (lightID == ENTITY_NULL)
+    {
+        LOG_WARNING("[Registry] Light entity '{}' not found; entity {} left unlit", lightName, entity);
+        return false;
+    }
+    Lighting lightComp(lightID);
+    r->RegisterComponent<Lighting>(entity, lightComp);
+    return true;
+}
+
+void Registry::CreateCube(std::shared_ptr<RenderComponent> cubeComp, glm::vec3 pos, glm::vec3 color,
+                          const std::string &lightName)
 {
     // static reference to registry for Lua binding
     Registry *r = &GetInstance();
@@ -398,8 +413,5 @@ void Registry::CreateCube(std::shared_ptr<RenderComponent> cubeComp, glm::vec3 p
 
     r->RegisterComponent<RenderComponent>(id, *cubeComp);
 
-    // FIXME: hardcoded value
-    EntityID lightID = r->GetEntityByName("light");
-    Lighting lightComp = Lighting(lightID);
-    r->RegisterComponent<Lighting>(id, lightComp);
+    AttachLighting(id, lightName);
 }
