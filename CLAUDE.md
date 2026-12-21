@@ -1,6 +1,6 @@
 # CLAUDE.md - AI Assistant Context for Imhotep
 
-> Last Updated: 2026-10-08
+> Last Updated: 2026-12-05
 > Version: 0.1.0
 
 ## Project Overview
@@ -35,7 +35,9 @@ cmake --build build --parallel
 cd build && ./imhotep
 ```
 
-**Tests**: `ctest --test-dir build --output-on-failure` (`IMHOTEP_BUILD_TESTS` defaults to `ON`; smoke/click need a display)
+**Tests**: `ctest --test-dir build --output-on-failure` (`IMHOTEP_BUILD_TESTS` defaults to `ON`; smoke/click need a display, or `xvfb-run -a` on Linux)
+
+**CI**: pull requests only, Ubuntu 24.04, headless tests. Don't add macOS runners or triggers that duplicate runs.
 
 **Coding style**: 4-space indent, Allman braces, PascalCase types/methods, camelCase locals, `m_` member prefix.
 
@@ -111,13 +113,15 @@ See `README.md` for current build and packaging commands.
 
 | Task / Area | Go here |
 |-------------|---------|
-| Add UI screen, shader, component, dependency | `docs/guides/WORKFLOWS.md` |
-| Naming, Doxygen, file headers, logging | `docs/guides/CODE_CONVENTIONS.md` |
+| Add UI, scene module, component, system, dependency | `docs/guides/WORKFLOWS.md` |
+| Naming, Doxygen, file headers, logging, crash handler | `docs/guides/CODE_CONVENTIONS.md` |
 | UI threading, directives, events | `docs/architecture/UI_SYSTEM.md` |
 | Runtime and scene contracts | `docs/architecture/API_CONTRACTS.md` |
 | Test strategy and extending tests | `docs/architecture/TESTING.md` |
 | Current editor behavior | `docs/architecture/EDITOR.md` |
 | Bundled Python / PathResolver | `README.md` and `src/util/PathResolver.cpp` |
+| MCP server, Editor snapshot socket | `docs/guides/MCP_SERVER.md` |
+| Command-line options | `README.md` |
 | Why architecture evolved this way | `CHANGELOG.md` |
 | Documentation | `docs/INDEX.md` |
 | Build setup, dependencies, platform install | `README.md` |

@@ -1,56 +1,28 @@
 # Development workflows
 
-> Current examples use VaporQube and APIs present at `161dd1f`.
-
-## Configure, build, run
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
-cmake --build build --parallel
-cd build
-./imhotep
-```
-
-Run from `build/` in development mode. `PathResolver::GetResourcePath()` returns `../res/` outside an installed bundle, so launching `build/imhotep` from the repository root will resolve resources incorrectly.
-
-To use an explicit config:
-
-```sh
-cd build
-./imhotep --config ../res/games/vaporqube/conf/settings.yaml
-```
+Build, run, and test commands are in the [README](../../README.md). Always run executables from `build/`: in development `PathResolver::GetResourcePath()` returns `../res/`, so launching from the repository root breaks resource paths.
 
 ## Change the UI
 
-The working VaporQube example is split into:
-
-- `res/games/vaporqube/ui/templates/game.html`
-- `res/games/vaporqube/ui/styles/game.css`
-- `res/games/vaporqube/ui/state/game.lua`
-
-Add state under `data`, reference it with `{{ data.name }}` or `v-if`, and add handlers under `methods`. A handler can call the generic bindings:
+VaporQube's UI lives in `res/games/vaporqube/ui/`: `templates/game.html`, `styles/game.css`, and `state/game.lua`. Add state under `data`, reference it with `{{ data.name }}` or a directive, and add handlers under `methods`. Handlers can call:
 
 ```lua
-SetUIValue("data.gameStarted", true)
-RefreshUI()
+SetUIValue("data.gameStarted", true)  -- write a scalar, mark state dirty
+RefreshUI()                           -- re-evaluate if dirty and queue a render
 ```
 
-`SetUIValue` writes supported scalar values and marks state dirty when changed. `RefreshUI` evaluates dirty state and always queues the resulting HTML string. See [UI system](../architecture/UI_SYSTEM.md) before assuming browser-like DOM behavior.
+litehtml is not a browser: there is no live DOM. Read [UI](../architecture/UI_SYSTEM.md) first.
 
 ## Add a scene module
 
-1. Add a Lua file beneath `res/games/<game>/scripts/` that returns a table.
-2. Declare `_contract.role`, optional `requires`, and optional engine capability `needs`.
+1. Add a Lua file under `res/games/<game>/scripts/` that returns a table.
+2. Declare `_contract.role`, and optionally `requires` (roles to initialize first) and `needs` (engine capabilities).
 3. Add its resource-relative path to the scene YAML `scripts:` list.
-4. Implement `init(ctx)` when the module needs resolved dependencies.
+4. Implement `init(ctx)` if it needs resolved dependencies.
 
 ```lua
 local module = {
-    _contract = {
-        role = "input",
-        requires = {"game"},
-        needs = {"ui"}
-    }
+    _contract = { role = "input", requires = {"game"}, needs = {"ui"} }
 }
 
 function module:init(ctx)
@@ -60,53 +32,38 @@ end
 return module
 ```
 
-Use a role only once per scene. Unknown names are accepted as custom roles but log a warning. The loader validates capabilities, topologically orders role dependencies, and supports legacy scripts. See [API and scene contracts](../architecture/API_CONTRACTS.md).
+Use each role once per scene; unknown roles are accepted as custom roles with a warning. See [runtime contracts](../architecture/API_CONTRACTS.md).
 
 ## Add an ECS component in C++
 
-1. Define a plain component under `include/components/`.
+1. Define a plain struct under `include/components/`.
 2. Add its `SparseSet<T>` and `GetComponentSet<T>()` specialization to `Registry`.
-3. Register a value with the existing API:
+3. Register it (there is no `entity.emplace`):
 
 ```cpp
 EntityID entity = Registry::GetInstance().RegisterEntity("Example");
-MyComponent component{/* fields */};
-Registry::GetInstance().RegisterComponent<MyComponent>(entity, component);
+Registry::GetInstance().RegisterComponent<MyComponent>(entity, MyComponent{/* fields */});
 ```
 
-4. Extend YAML scene loading or scripting bindings only if content authors need to create it.
-5. Add headless tests when the component behavior does not require OpenGL.
-
-There is no `entity.emplace(...)` API in the current engine.
+4. Extend scene YAML loading or Lua bindings only if content authors need it.
+5. Add a headless test if the behavior doesn't need OpenGL.
 
 ## Add a system
 
-Systems are mostly static update passes under `src/systems/`. Query component sets from `Registry`, skip non-live entities, and place the pass deliberately in the frame order in `Game.cpp` or `Editor.cpp`. Hierarchy must update before render consumers read `WorldTransform`.
+Systems are static update passes under `src/systems/`. Query component sets from `Registry`, skip non-live entities, and place the call deliberately in the frame: `Game::StepFrame` and `Game::Render` (`src/controllers/Game.cpp`) or `src/editor/Editor.cpp`. `HierarchySystem::Update` must run before anything reads `WorldTransform`.
 
-## Test a change
+## Add game-specific C++
 
-```sh
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure -E '^(engine\.smoke|engine\.click)$'
-ctest --test-dir build --output-on-failure -R '^(engine\.smoke|engine\.click)$'
-```
-
-The second command needs a display. See [Testing](../architecture/TESTING.md).
+Put it in `src/games/<game>/`. Those files are linked into the game executable, not the `core` library, so the engine stays game-agnostic.
 
 ## Add a dependency
 
-Prefer an existing dependency first. If a new one is necessary, decide explicitly whether it is:
-
-- a required system package (`find_package`),
-- a pinned source download (`FetchContent`), or
-- a vendored submodule under `external/`.
-
-Document platform prerequisites and keep dependency initialization in top-level `CMakeLists.txt`. Do not edit vendored sources for ordinary engine work.
+Prefer existing dependencies. If one is needed, choose a system package (`find_package`), a pinned `FetchContent` download, or a submodule under `external/`, and wire it in the top-level `CMakeLists.txt`. Don't edit vendored sources. Update install steps in `README.md` and the license list in `REFERENCES.md`.
 
 ## Update documentation
 
-- Put current user/developer guidance in `README.md`, `docs/guides/`, or a current architecture document.
-- Put speculative designs in a document clearly labeled **Design history / roadmap**.
-- Cite real file paths and symbols; avoid line numbers when the symbol is sufficient and lines are likely to drift.
-- Update `docs/INDEX.md` and validate relative links.
-- Keep Mermaid source beside rendered SVG/PNG when diagrams change.
+- Keep current guidance in `README.md`, `docs/guides/`, or `docs/architecture/`; label speculative design as roadmap.
+- Cite file paths and symbols, not line numbers or commit hashes.
+- Update `docs/INDEX.md` and check relative links.
+- Keep diagram `.mmd` sources beside their rendered SVG/PNG.
+- Add user-visible changes to the `[Unreleased]` section of `CHANGELOG.md`.

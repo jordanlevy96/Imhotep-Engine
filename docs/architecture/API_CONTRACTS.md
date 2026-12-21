@@ -1,10 +1,10 @@
 # Runtime API and scene contracts
 
-> Current contract reference at `161dd1f`. C++ headers and binding registration remain authoritative.
+C++ headers and binding registration are authoritative.
 
 ## Configuration contract
 
-The executable defaults to `res/games/vaporqube/conf/settings.yaml`. `--config <path>` overrides it. `ConfigLoader` reads `window`, `game`, and optional `python` sections; `EngineCore` then replaces configured resource/log roots with `PathResolver` results appropriate to development or installed mode. The existing VaporQube `input:` block and `game.debug` field are not parsed by `ConfigLoader` and should not be treated as active engine configuration.
+The game loads `IMHOTEP_GAME_CONFIG` (CMake, default `games/vaporqube/conf/settings.yaml` under `res/`) unless `--config <path>` is given. `ConfigLoader` reads the `window`, `game`, and optional `python` sections; `EngineCore` then replaces the resource and log directories with `PathResolver` results for development or installed mode. VaporQube's `input:` block and `game.debug` field are not parsed and have no effect.
 
 Paths inside game settings and scene YAML are resource-relative unless an API explicitly says otherwise.
 
@@ -27,6 +27,8 @@ scene:
         - type: "LuaScript"
           script: "games/vaporqube/scripts/GameGrid.lua"
 ```
+
+When the editor or MCP tools open a scene (`SceneDocument`), an object's `components` may be omitted or empty; otherwise it must be a list of maps, each with a scalar `type`, or the open fails.
 
 `strict: true` makes duplicate-role and missing-dependency validation fatal. Capability failures and script load/execution failures are always fatal. Contract-extraction warnings such as an unknown custom role are logged but are not promoted by strict mode.
 
@@ -58,8 +60,8 @@ Resolved modules are exposed through `SceneModules` and the scene context.
 
 ## Generic Lua UI bindings
 
-- `SetUIValue(path, value)` — writes supported scalar `int`, `double`, `string`, or `bool` values into bound `LuaUIState`; changed values mark it dirty.
-- `RefreshUI()` — gets evaluated/cached HTML and queues it for HTML rendering.
+- `SetUIValue(path, value)` — writes an `int`, `double`, `string`, or `bool` into the bound `LuaUIState`; a changed value marks it dirty.
+- `RefreshUI()` — re-evaluates the template if dirty and queues the HTML for rendering (identical HTML is skipped).
 
 See [Reactive HTML UI](UI_SYSTEM.md) for scheduling and event behavior.
 
@@ -80,7 +82,7 @@ Always check liveness when retaining IDs across destruction. Duplicate registrat
 
 ## Frame contract
 
-The game loop processes input and scripts, updates tweens, computes hierarchy/world transforms, renders the world, composites HTML UI, and polls/swaps through `EngineCore`. `HierarchySystem::Update` must precede render consumers because `RenderSystem` reads `WorldTransform` rather than rebuilding parent transforms itself.
+Each frame (`Game::StepFrame`, `Game::Render`, `Game::EndFrame`) processes input and scripts, updates tweens, computes world transforms, renders the world, composites the HTML UI, and polls/swaps through `EngineCore`. `HierarchySystem::Update` must precede render consumers because `RenderSystem` reads `WorldTransform` rather than rebuilding parent transforms itself.
 
 ## Contract boundaries
 

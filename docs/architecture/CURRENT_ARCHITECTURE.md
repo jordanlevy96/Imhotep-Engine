@@ -1,6 +1,6 @@
 # Engine overview
 
-Imhotep is a C++17/OpenGL engine. `EngineCore` sets up the window, renderer, Lua and optional Python scripting, entity registry, and UI. The game and editor use the same engine services. VaporQube is the included game.
+Imhotep is a C++17/OpenGL engine. `EngineCore` sets up the window, renderer, Lua and optional Python scripting, entity registry, and UI. The game and editor executables share these services through the `core` library. Game-specific C++ (VaporQube's test modes) lives in `src/games/<game>/` and links only into the game executable.
 
 ## Engine parts
 

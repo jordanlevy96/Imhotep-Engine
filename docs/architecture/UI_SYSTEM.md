@@ -11,6 +11,7 @@ The parser supports interpolation (`{{ expression }}`), `v-if`, `v-for`, `v-tabl
 - Interpolated values and static text are HTML-escaped. Use `v-html` for trusted markup. `<style>` and `<script>` content is passed through unchanged.
 - `v-for="item in list"` or `v-for="(item, key) in list"` iterates arrays in index order (`key` is the 1-based Lua index) and other tables with `pairs()`. Loop variables are visible to every directive inside the loop, including nested `v-for`, `v-if`, and `:class`. A nil collection renders nothing.
 - In event handlers inside a loop, loop variable references such as `select(item.id)` are replaced with Lua literals (`select(3)`, `select("name")`) because handlers run after the loop has finished.
+- `v-table="expr"` renders a table from `{columns = {...}, rows = {{...}, ...}}` (`headers` and `data` also work). Put it on a `<table>`: its children are replaced by a generated `<thead>` and `<tbody>` with escaped cell text.
 - `:class` accepts object syntax (`{active: cond, 'is-open': cond}`) or a Lua expression. Other bound attributes are left out when the value is `nil` or `false`.
 - Broken expressions are logged once and evaluate to empty/false. If evaluation throws, the previous output is kept.
 
@@ -23,6 +24,14 @@ The template parse and Lua expressions are cached. Each queued render creates a 
 ## Events
 
 Template event attributes are replaced with internal IDs linked to handler expressions. The handlers are captured together with the HTML they belong to, so a frame is never hit-tested with another evaluation's handlers. After layout, the renderer records their bounds (hidden elements are skipped; equal z-index keeps DOM order, so later elements win). The main thread hit-tests those bounds and calls the matching method in the Lua `methods` table. Coordinates are converted from window to framebuffer pixels for hit testing. If no C++ click handler consumes an event, the window manager can queue it for Lua input handling.
+
+Supported events: `click`, `mousedown` and `mouseup` (a pressed element still gets `mouseup` if the cursor leaves it), `mouseover`/`mouseenter`, and `mouseout`/`mouseleave`. Handler forms:
+
+- `@click="onClick"` calls `methods.onClick(self)`.
+- `@click="select(item.id)"` calls `methods.select(self, value)`; the argument is looked up in the state table, then evaluated as a Lua expression.
+- `@mousedown="onPress($event)"` passes an event table with `x`, `y` (framebuffer pixels), `button`, `elemId`, and `type`.
+
+`res/ui/templates/event_test.html` exercises each of these; see [its guide](../../res/ui/EVENT_TEST_README.md).
 
 ## Thread ownership
 
