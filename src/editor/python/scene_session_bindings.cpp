@@ -49,6 +49,26 @@ PYBIND11_MODULE(imhotep_scene_session, module)
             }
         }, py::arg("handle"), py::arg("expected_revision"),
            "Undo the latest position edit when handle and revision match; raises RuntimeError on failure.")
+        .def("undo", [](SceneSession &session, uint64_t revision)
+        {
+            if (!session.Undo(revision))
+            {
+                throw std::runtime_error(session.GetError());
+            }
+        }, py::arg("expected_revision"),
+           "Undo the newest edit of any kind when the revision is current; raises RuntimeError on failure.")
+        .def("redo", [](SceneSession &session, uint64_t revision)
+        {
+            if (!session.Redo(revision))
+            {
+                throw std::runtime_error(session.GetError());
+            }
+        }, py::arg("expected_revision"),
+           "Redo the newest undone edit when the revision is current; raises RuntimeError on failure.")
+        .def_property_readonly("undo_depth", &SceneSession::GetUndoDepth,
+                               "Number of edits that can be undone.")
+        .def_property_readonly("redo_depth", &SceneSession::GetRedoDepth,
+                               "Number of undone edits that can be redone.")
         .def("scene_yaml", [](const SceneSession &session)
         {
             YAML::Emitter output;

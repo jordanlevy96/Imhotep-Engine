@@ -574,6 +574,8 @@
                 <div><span class="menu-item" @click="openScene">Open</span>
                     <span class="menu-item" @click="saveScene">Save</span>
                     <span class="menu-item" @click="saveSceneAs">Save As</span></div>
+                <div><span v-if="data.scene.canUndo" class="menu-item" @click="undoScene">Undo</span>
+                    <span v-if="data.scene.canRedo" class="menu-item" @click="redoScene">Redo</span></div>
                 <div v-if="data.scene.dirty">Unsaved scene changes
                     <span class="menu-item" @click="discardAndOpenScene">Discard and Open</span></div>
                 <div>{{ data.scene.currentPath:gsub('/', '/\n') }}</div>

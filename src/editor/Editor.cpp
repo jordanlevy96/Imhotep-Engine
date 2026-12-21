@@ -229,6 +229,8 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint)
     methods["discardAndOpenScene"] = [this](sol::table) { OpenSceneDocument(true); };
     methods["saveScene"] = [this](sol::table) { SaveSceneDocument(); };
     methods["saveSceneAs"] = [this](sol::table) { SaveSceneDocument(true); };
+    methods["undoScene"] = [this](sol::table) { StepSceneHistory(false); };
+    methods["redoScene"] = [this](sol::table) { StepSceneHistory(true); };
     methods["newScene"] = [this](sol::table) { CreateSceneDocument(); };
     methods["discardAndNewScene"] = [this](sol::table) { CreateSceneDocument(true); };
     methods["addSceneObject"] = [this](sol::table) { AddSceneObject(); };
@@ -929,19 +931,16 @@ bool Editor::HandleEditorInput(const InputEvent &event)
         return true;
     }
 
-    // Ctrl+Z - Undo (future)
-    if (key == "Z" && (event.mods & GLFW_MOD_CONTROL) && !(event.mods & GLFW_MOD_SHIFT))
+    // Undo: Ctrl/Cmd+Z. Redo: Ctrl/Cmd+Shift+Z or Ctrl+Y. Both act on the authored scene.
+    const bool command = (event.mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)) != 0;
+    if (key == "Z" && command)
     {
-        LOG_INFO("[Editor] Ctrl+Z pressed - undo not implemented yet");
-        // TODO: Implement undo
+        StepSceneHistory((event.mods & GLFW_MOD_SHIFT) != 0);
         return true;
     }
-
-    // Ctrl+Shift+Z - Redo (future)
-    if (key == "Z" && (event.mods & GLFW_MOD_CONTROL) && (event.mods & GLFW_MOD_SHIFT))
+    if (key == "Y" && (event.mods & GLFW_MOD_CONTROL) && !(event.mods & GLFW_MOD_SHIFT))
     {
-        LOG_INFO("[Editor] Ctrl+Shift+Z pressed - redo not implemented yet");
-        // TODO: Implement redo
+        StepSceneHistory(true);
         return true;
     }
 
@@ -1836,6 +1835,8 @@ void Editor::UpdateSceneStatus()
         auto state = m_reactiveUI->GetLuaState();
         state->SetValue("data.scene.currentPath", m_sceneSession.GetPath());
         state->SetValue("data.scene.dirty", m_sceneSession.IsDirty());
+        state->SetValue("data.scene.canUndo", m_sceneSession.CanUndo());
+        state->SetValue("data.scene.canRedo", m_sceneSession.CanRedo());
         state->SetValue("data.scene.error", m_sceneSession.GetError());
         const auto scene = m_sceneSession.Snapshot();
         sol::state &lua = ScriptManager::GetInstance().GetLuaState();
@@ -1982,6 +1983,29 @@ bool Editor::ApplySceneOperation(const std::function<bool(const SceneSession::Pr
     }
     UpdateSceneStatus();
     return opened;
+}
+
+void Editor::StepSceneHistory(bool redo)
+{
+    if (!m_reactiveUI || !m_reactiveUI->GetLuaState())
+    {
+        return;
+    }
+    // Keep the same object selected when it still exists after the step.
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    const std::string selectedName = selected != m_authoredEntities.end() ? selected->second : std::string();
+    const bool stepped = ApplySceneOperation([&](const SceneSession::PreparePreview &prepare)
+    {
+        return redo ? m_sceneSession.Redo(prepare) : m_sceneSession.Undo(prepare);
+    }, selectedName);
+    if (stepped && !m_focusedInputField.empty())
+    {
+        // The focused field's text no longer matches the restored scene.
+        m_focusedInputField.clear();
+        auto state = m_reactiveUI->GetLuaState();
+        state->SetValue("data.focusedField", "");
+        state->MarkDirty();
+    }
 }
 
 void Editor::OpenSceneDocument(bool discardEdits)

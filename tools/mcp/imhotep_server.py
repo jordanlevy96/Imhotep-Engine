@@ -39,6 +39,26 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
     in_memory = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
     close_session = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
 
+    def check_revision(expected_revision) -> None:
+        if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0:
+            raise ValueError("expected_revision must be a nonnegative integer")
+
+    def session_state(session_id: str, entry) -> dict:
+        """Refresh opaque handles after an edit that may add or remove objects, then describe the session."""
+        session = entry["session"]
+        known = {name: token for token, (name, _) in entry["handles"].items()}
+        handles = {}
+        for name, handle in session.object_handles():
+            handles[known.get(name, uuid.uuid4().hex)] = (name, handle)
+        entry["handles"] = handles
+        return {
+            "session_id": session_id,
+            "revision": session.revision,
+            "undo_depth": session.undo_depth,
+            "redo_depth": session.redo_depth,
+            "objects": [{"name": name, "handle": token} for token, (name, _) in handles.items()],
+        }
+
     def lookup_session(session_id: str):
         entry = sessions.get(session_id)
         if entry is None:
@@ -116,6 +136,8 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
             return json.dumps({
                 "session_id": session_id,
                 "revision": session.revision,
+                "undo_depth": session.undo_depth,
+                "redo_depth": session.redo_depth,
                 "objects": [{"name": name, "handle": token} for token, (name, _) in entry["handles"].items()],
                 "scene_yaml": session.scene_yaml(),
             }, indent=2)
@@ -151,6 +173,24 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
             session = entry["session"]
             session.undo_position(target[1], expected_revision)
             return json.dumps({"session_id": session_id, "revision": session.revision}, indent=2)
+
+    @register_session_tool(annotations=in_memory)
+    def undo_scene_edit(session_id: str, expected_revision: int) -> str:
+        """Undo the newest edit of any kind in the in-memory session; repeat to step further back. No disk write occurs."""
+        check_revision(expected_revision)
+        with sessions_lock:
+            entry = lookup_session(session_id)
+            entry["session"].undo(expected_revision)
+            return json.dumps(session_state(session_id, entry), indent=2)
+
+    @register_session_tool(annotations=in_memory)
+    def redo_scene_edit(session_id: str, expected_revision: int) -> str:
+        """Redo the newest undone edit in the in-memory session. A new edit clears the redo history. No disk write occurs."""
+        check_revision(expected_revision)
+        with sessions_lock:
+            entry = lookup_session(session_id)
+            entry["session"].redo(expected_revision)
+            return json.dumps(session_state(session_id, entry), indent=2)
 
     @register_session_tool(annotations=close_session)
     def close_edit_session(session_id: str) -> str:

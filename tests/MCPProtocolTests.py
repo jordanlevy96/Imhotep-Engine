@@ -52,11 +52,14 @@ async def main():
                 assert set(tool_map) == {
                     "inspect_scene", "list_resources", "open_edit_session", "inspect_edit_session",
                     "set_scene_position", "undo_scene_position", "close_edit_session",
+                    "undo_scene_edit", "redo_scene_edit",
                 }
                 assert tool_map["inspect_scene"].annotations.readOnlyHint is True
                 assert tool_map["inspect_edit_session"].annotations.readOnlyHint is True
                 assert tool_map["set_scene_position"].annotations.readOnlyHint is False
                 assert tool_map["undo_scene_position"].annotations.readOnlyHint is False
+                assert tool_map["undo_scene_edit"].annotations.readOnlyHint is False
+                assert tool_map["redo_scene_edit"].annotations.readOnlyHint is False
                 assert tool_map["close_edit_session"].annotations.destructiveHint is True
 
                 valid = await client.call_tool("inspect_scene", {"scene_path": "res/scenes/valid.yaml"})
@@ -142,6 +145,47 @@ async def main():
                 })
                 assert foreign.isError
                 assert not (await client.call_tool("close_edit_session", {"session_id": foreign_data["session_id"]})).isError
+
+                # Multi-step undo and redo in a fresh session.
+                history = json.loads((await client.call_tool(
+                    "open_edit_session", {"scene_path": "res/scenes/valid.yaml"})).content[0].text)
+                history_id = history["session_id"]
+                history_light = next(item["handle"] for item in history["objects"] if item["name"] == "light")
+                empty_undo = await client.call_tool("undo_scene_edit", {"session_id": history_id, "expected_revision": 1})
+                assert empty_undo.isError
+                revision = 1
+                for x in (10, 20):
+                    moved = await client.call_tool("set_scene_position", {
+                        "session_id": history_id, "object_handle": history_light,
+                        "expected_revision": revision, "x": x, "y": 2, "z": 3,
+                    })
+                    assert not moved.isError
+                    revision = json.loads(moved.content[0].text)["revision"]
+                stale_undo = await client.call_tool("undo_scene_edit", {"session_id": history_id, "expected_revision": 1})
+                assert stale_undo.isError
+                for expected_x, expected_depths in (("x: 10", (1, 1)), ("x: 1", (0, 2))):
+                    step = await client.call_tool("undo_scene_edit", {
+                        "session_id": history_id, "expected_revision": revision})
+                    assert not step.isError
+                    step_data = json.loads(step.content[0].text)
+                    assert (step_data["undo_depth"], step_data["redo_depth"]) == expected_depths
+                    assert {item["handle"] for item in step_data["objects"]} == {
+                        item["handle"] for item in history["objects"]}
+                    revision = step_data["revision"]
+                    shown = json.loads((await client.call_tool(
+                        "inspect_edit_session", {"session_id": history_id})).content[0].text)
+                    assert expected_x in shown["scene_yaml"] and "extension: keep" in shown["scene_yaml"]
+                redone = await client.call_tool("redo_scene_edit", {"session_id": history_id, "expected_revision": revision})
+                assert not redone.isError
+                redone_data = json.loads(redone.content[0].text)
+                assert (redone_data["undo_depth"], redone_data["redo_depth"]) == (1, 1)
+                shown = json.loads((await client.call_tool(
+                    "inspect_edit_session", {"session_id": history_id})).content[0].text)
+                assert "x: 10" in shown["scene_yaml"]
+                malformed_undo = await client.call_tool("undo_scene_edit", {
+                    "session_id": history_id, "expected_revision": True})
+                assert malformed_undo.isError
+                assert not (await client.call_tool("close_edit_session", {"session_id": history_id})).isError
 
                 assert (resources / "scenes/valid.yaml").read_bytes() == saved_bytes
                 assert not (await client.call_tool("close_edit_session", {"session_id": session_id})).isError

@@ -147,6 +147,83 @@ int main()
         Require(session.Create("Replacement", true), "creating a new document failed");
         Require(!session.SetPosition(*fresh, session.GetRevision(), 0, 0, 0), "handle survived document creation");
         Require(Read(scenePath) == diskBefore, "in-memory edit or undo wrote to disk");
+
+        // Multi-step undo/redo across every kind of authored edit.
+        SceneSession history;
+        Require(history.Open(scenePath.string()), "history scene failed to open");
+        const std::string loadedDump = YAML::Dump(history.Snapshot());
+        Require(!history.CanUndo() && !history.CanRedo(), "fresh document has history");
+        Require(!history.Undo(), "undo succeeded with empty history");
+        Require(!history.Redo(), "redo succeeded with empty history");
+        Require(history.GetRevision() == 1, "rejected history step changed revision");
+        Require(history.AddObject("crate"), "add object failed");
+        const std::string addedDump = YAML::Dump(history.Snapshot());
+        Require(history.SetStrictMode(true), "strict edit failed");
+        const std::string strictDump = YAML::Dump(history.Snapshot());
+        // One field typed one character at a time undoes as one step.
+        Require(history.SetPositionText("crate", 0, "1"), "first keystroke rejected");
+        Require(history.SetPositionText("crate", 0, "12"), "second keystroke rejected");
+        Require(history.GetUndoDepth() == 3, "typing into one field made more than one history entry");
+        Require(history.SetPositionText("crate", 1, "4"), "other axis rejected");
+        Require(history.GetUndoDepth() == 4, "a different field merged into the previous entry");
+        Require(history.GetRevision() == 6, "history edits advanced revision incorrectly");
+
+        Require(history.Undo() && history.Undo(), "undoing field edits failed");
+        Require(YAML::Dump(history.Snapshot()) == strictDump, "undo did not restore the pre-typing document");
+        Require(history.Undo(), "undoing strict mode failed");
+        Require(YAML::Dump(history.Snapshot()) == addedDump, "undo did not restore strict mode");
+        Require(history.Undo(), "undoing add object failed");
+        Require(YAML::Dump(history.Snapshot()) == loadedDump && !history.IsDirty(),
+                "undo to the loaded document left changes or dirty state");
+        Require(!history.GetObjectHandle("crate"), "undone object still has a handle");
+        Require(history.GetRevision() == 10 && history.GetRedoDepth() == 4, "undo revision or redo depth incorrect");
+
+        Require(history.Redo() && history.Redo(), "redo failed");
+        Require(YAML::Dump(history.Snapshot()) == strictDump && history.IsDirty(), "redo did not reapply edits");
+        Require(history.GetObjectHandle("crate").has_value(), "redone object has no handle");
+        Require(history.AddObject("barrel"), "edit after undo failed");
+        Require(!history.CanRedo(), "a new edit did not clear redo history");
+
+        // Saving moves the clean state; undoing past it marks the scene dirty again.
+        const auto savedPath = root / "history-saved.yaml";
+        Require(history.Save(savedPath.string()) && !history.IsDirty(), "history save failed");
+        Require(history.CanUndo(), "save cleared undo history");
+        Require(history.Undo() && history.IsDirty(), "undo past a save did not mark the scene dirty");
+        Require(history.Redo() && !history.IsDirty(), "redo back to the saved state stayed dirty");
+
+        // Revision-checked forms reject stale callers without changing anything.
+        const uint64_t current = history.GetRevision();
+        Require(!history.Undo(current - 1), "stale revision undo accepted");
+        Require(history.GetRevision() == current, "rejected stale undo changed revision");
+        Require(history.Undo(current) && !history.Redo(current), "revision-checked undo or stale redo misbehaved");
+        Require(history.Redo(current + 1), "revision-checked redo failed");
+
+        // A rejected preview leaves the document and history untouched.
+        const std::string beforeRejectedStep = YAML::Dump(history.Snapshot());
+        const uint64_t beforeRejectedRevision = history.GetRevision();
+        Require(!history.Undo([](const YAML::Node &, std::string &error)
+                {
+                    error = "preview rejected";
+                    return false;
+                }), "undo ignored a rejected preview");
+        Require(YAML::Dump(history.Snapshot()) == beforeRejectedStep && history.GetRevision() == beforeRejectedRevision &&
+                history.GetError() == "preview rejected", "rejected preview changed the document");
+
+        // Invalid field drafts block history steps, as they block other edits.
+        Require(!history.SetPositionText("crate", 2, "abc"), "invalid draft accepted");
+        Require(!history.Undo(), "undo ran over an invalid transform draft");
+        history.DiscardInvalidTransformDrafts("crate");
+        Require(history.Undo(), "undo failed after discarding the draft");
+
+        // History is bounded, and opening a document clears it.
+        for (size_t i = 0; i < SceneSession::MaxHistory + 5; ++i)
+        {
+            Require(history.SetStrictMode(i % 2 == 0), "bulk edit failed");
+        }
+        Require(history.GetUndoDepth() == SceneSession::MaxHistory, "history exceeded its bound");
+        Require(history.Open(scenePath.string(), true), "reopen failed");
+        Require(!history.CanUndo() && !history.CanRedo(), "opening a document kept old history");
+        Require(Read(scenePath) == diskBefore, "history steps wrote to the original scene");
     }
     catch (const std::exception &error)
     {

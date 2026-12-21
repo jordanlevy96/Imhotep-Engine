@@ -43,6 +43,8 @@ public:
     /** Returns a detached copy; edits to it do not modify this document. */
     YAML::Node Snapshot() const { return YAML::Clone(m_scene); }
     bool IsDirty() const { return m_dirty; }
+    /// Used by history restores, where the clean state depends on the last save.
+    void SetDirty(bool dirty) { m_dirty = dirty; }
     const std::string &GetError() const { return m_error; }
 
 private:

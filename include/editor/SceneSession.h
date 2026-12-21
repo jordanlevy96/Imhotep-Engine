@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <utility>
+#include <vector>
 
 /** Opaque object identity valid only for its originating session and document. */
 class AuthoredObjectHandle
@@ -81,8 +82,25 @@ public:
     bool SetPosition(const AuthoredObjectHandle &handle, uint64_t expectedRevision,
                      double x, double y, double z);
 
-    /// Restores the last handle-based position edit if the handle and revision still match.
+    /// Restores the last handle-based position edit if it is still the newest history entry and
+    /// the handle and revision match. Kept for existing MCP clients; Undo() covers every edit.
     bool UndoPosition(const AuthoredObjectHandle &handle, uint64_t expectedRevision);
+
+    /// Maximum number of undoable edits kept; the oldest is dropped first.
+    static constexpr size_t MaxHistory = 100;
+
+    /// Restores the document before the newest edit. Each step advances the revision once.
+    /// Open and Create clear the history; Save keeps it and updates which state counts as clean.
+    bool Undo(const PreparePreview &prepare = {});
+    /// Reapplies the newest undone edit; any new edit clears the redo history.
+    bool Redo(const PreparePreview &prepare = {});
+    /// Revision-checked forms for external clients.
+    bool Undo(uint64_t expectedRevision);
+    bool Redo(uint64_t expectedRevision);
+    bool CanUndo() const { return !m_undo.empty(); }
+    bool CanRedo() const { return !m_redo.empty(); }
+    size_t GetUndoDepth() const { return m_undo.size(); }
+    size_t GetRedoDepth() const { return m_redo.size(); }
 
     /// Invalid field text remains a dirty draft and blocks saving until corrected or discarded.
     bool SetScaleText(const std::string &name, size_t axis, const std::string &text);
@@ -99,12 +117,21 @@ public:
     const std::string &GetError() const { return m_error; }
 
 private:
-    struct PositionUndo
+    /// One saved document state. positionHandle marks handle-based position edits for UndoPosition.
+    struct HistoryEntry
     {
-        uint64_t handleValue;
-        SceneDocument before;
+        SceneDocument document;
+        uint64_t stateId = 0;
+        std::optional<uint64_t> positionHandle;
     };
     bool AdvanceRevision();
+    /// Records the current document in the undo history and makes candidate current.
+    /// Consecutive commits with the same non-empty mergeKey share one history entry.
+    void Commit(SceneDocument &&candidate, const std::string &mergeKey = {},
+                std::optional<uint64_t> positionHandle = std::nullopt);
+    bool Step(std::vector<HistoryEntry> &from, std::vector<HistoryEntry> &to, const char *verb,
+              const PreparePreview &prepare);
+    void ClearHistory();
     void ResetObjectHandles();
     void SyncObjectHandles();
     std::optional<std::string> ResolveObjectHandle(const AuthoredObjectHandle &handle) const;
@@ -118,7 +145,12 @@ private:
     uint64_t m_nextHandleValue = 1;
     std::map<std::string, uint64_t> m_objectHandles;
     std::map<uint64_t, std::string> m_handleObjects;
-    std::optional<PositionUndo> m_positionUndo;
+    std::vector<HistoryEntry> m_undo;
+    std::vector<HistoryEntry> m_redo;
+    uint64_t m_nextStateId = 1;
+    uint64_t m_stateId = 0;
+    uint64_t m_savedStateId = 0; ///< 0 means no state matches the file on disk.
+    std::string m_mergeKey;
     std::string m_path;
     std::string m_error;
 };
