@@ -166,7 +166,12 @@ int main()
         Require(history.GetUndoDepth() == 3, "typing into one field made more than one history entry");
         Require(history.SetPositionText("crate", 1, "4"), "other axis rejected");
         Require(history.GetUndoDepth() == 4, "a different field merged into the previous entry");
-        Require(history.GetRevision() == 6, "history edits advanced revision incorrectly");
+        // Leaving the field and coming back starts a new step.
+        history.EndEditGroup();
+        Require(history.SetPositionText("crate", 1, "45"), "returning keystroke rejected");
+        Require(history.GetUndoDepth() == 5, "an edit after focus changed merged into the old step");
+        Require(history.Undo(), "undoing the returning edit failed");
+        Require(history.GetRevision() == 8, "history edits advanced revision incorrectly");
 
         Require(history.Undo() && history.Undo(), "undoing field edits failed");
         Require(YAML::Dump(history.Snapshot()) == strictDump, "undo did not restore the pre-typing document");
@@ -176,7 +181,7 @@ int main()
         Require(YAML::Dump(history.Snapshot()) == loadedDump && !history.IsDirty(),
                 "undo to the loaded document left changes or dirty state");
         Require(!history.GetObjectHandle("crate"), "undone object still has a handle");
-        Require(history.GetRevision() == 10 && history.GetRedoDepth() == 4, "undo revision or redo depth incorrect");
+        Require(history.GetRevision() == 12 && history.GetRedoDepth() == 5, "undo revision or redo depth incorrect");
 
         Require(history.Redo() && history.Redo(), "redo failed");
         Require(YAML::Dump(history.Snapshot()) == strictDump && history.IsDirty(), "redo did not reapply edits");

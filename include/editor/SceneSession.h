@@ -97,6 +97,9 @@ public:
     /// Revision-checked forms for external clients.
     bool Undo(uint64_t expectedRevision);
     bool Redo(uint64_t expectedRevision);
+    /// Ends the current run of same-field text edits, so the next keystroke starts a new undo step.
+    /// Call when focus or selection changes.
+    void EndEditGroup() { m_mergeKey.clear(); }
     bool CanUndo() const { return !m_undo.empty(); }
     bool CanRedo() const { return !m_redo.empty(); }
     size_t GetUndoDepth() const { return m_undo.size(); }

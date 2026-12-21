@@ -427,6 +427,8 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint)
 
     methods["focusInput"] = [this](sol::table self, const std::string &fieldPath)
     {
+        // Returning to a field later starts a new undo step.
+        m_sceneSession.EndEditGroup();
         if (fieldPath.empty())
         {
             m_focusedInputField.clear();
@@ -946,6 +948,7 @@ bool Editor::HandleEditorInput(const InputEvent &event)
 
     if (key == "ENTER" && !m_focusedInputField.empty())
     {
+        m_sceneSession.EndEditGroup();
         m_focusedInputField.clear();
         m_cursorPos = m_selectionStart = m_selectionEnd = 0;
         auto state = m_reactiveUI->GetLuaState();
@@ -1214,6 +1217,7 @@ void Editor::SelectEntity(EntityID entityId)
 {
     LOG_INFO("[Editor] SelectEntity called with entityId={}", static_cast<uint32_t>(entityId));
 
+    m_sceneSession.EndEditGroup();
     const auto previous = m_authoredEntities.find(m_selectedEntityId);
     if (previous != m_authoredEntities.end())
     {
