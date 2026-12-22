@@ -14,7 +14,7 @@ The Game view can select an existing game configuration and play the saved scene
 
 `SceneSession` keeps the last 100 scene states, shared with the MCP session tools.
 
-- Undo: Ctrl/Cmd+Z. Redo: Ctrl/Cmd+Shift+Z or Ctrl+Y. The Scene view also has Undo/Redo.
+- Undo: Ctrl/Cmd+Z. Redo: Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y. The Scene view also has Undo/Redo.
 - One run of typing in a field is one step.
 - Open and New clear the history. Undoing past a save marks the scene unsaved.
 

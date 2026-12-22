@@ -9,6 +9,15 @@
 class SceneDocument
 {
 public:
+    SceneDocument() = default;
+    /// Moves rebind the YAML tree instead of assigning through it (YAML::Node's operator= writes
+    /// into every node sharing the target), so a moved-from document never aliases the new one.
+    /// Copies are not allowed; use Clone() for an independent document.
+    SceneDocument(SceneDocument &&other) noexcept;
+    SceneDocument &operator=(SceneDocument &&other) noexcept;
+    SceneDocument(const SceneDocument &) = delete;
+    SceneDocument &operator=(const SceneDocument &) = delete;
+
     bool Create(const std::string &name);
     bool AddObject(const std::string &name);
 

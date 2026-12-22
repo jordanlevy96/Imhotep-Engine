@@ -933,14 +933,14 @@ bool Editor::HandleEditorInput(const InputEvent &event)
         return true;
     }
 
-    // Undo: Ctrl/Cmd+Z. Redo: Ctrl/Cmd+Shift+Z or Ctrl+Y. Both act on the authored scene.
+    // Undo: Ctrl/Cmd+Z. Redo: Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y. Both act on the authored scene.
     const bool command = (event.mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)) != 0;
     if (key == "Z" && command)
     {
         StepSceneHistory((event.mods & GLFW_MOD_SHIFT) != 0);
         return true;
     }
-    if (key == "Y" && (event.mods & GLFW_MOD_CONTROL) && !(event.mods & GLFW_MOD_SHIFT))
+    if (key == "Y" && command && !(event.mods & GLFW_MOD_SHIFT))
     {
         StepSceneHistory(true);
         return true;

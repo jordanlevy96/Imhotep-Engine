@@ -274,6 +274,29 @@ namespace
     }
 }
 
+SceneDocument::SceneDocument(SceneDocument &&other) noexcept
+    : m_scene(other.m_scene), m_loaded(other.m_loaded), m_dirty(other.m_dirty), m_error(std::move(other.m_error))
+{
+    other.m_scene.reset();
+    other.m_loaded = false;
+    other.m_dirty = false;
+}
+
+SceneDocument &SceneDocument::operator=(SceneDocument &&other) noexcept
+{
+    if (this != &other)
+    {
+        m_scene.reset(other.m_scene);
+        m_loaded = other.m_loaded;
+        m_dirty = other.m_dirty;
+        m_error = std::move(other.m_error);
+        other.m_scene.reset();
+        other.m_loaded = false;
+        other.m_dirty = false;
+    }
+    return *this;
+}
+
 SceneDocument SceneDocument::Clone() const
 {
     SceneDocument copy;

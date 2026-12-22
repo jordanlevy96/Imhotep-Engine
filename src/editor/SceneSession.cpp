@@ -294,9 +294,7 @@ void SceneSession::Commit(SceneDocument &&candidate, const std::string &mergeKey
     const bool merge = !mergeKey.empty() && mergeKey == m_mergeKey && !m_undo.empty();
     if (!merge)
     {
-        // Clone: YAML::Node assignment writes through shared nodes, so a moved document could
-        // still be overwritten by the assignment below.
-        m_undo.push_back(HistoryEntry{m_document.Clone(), m_stateId, positionHandle});
+        m_undo.push_back(HistoryEntry{std::move(m_document), m_stateId, positionHandle});
         if (m_undo.size() > MaxHistory)
         {
             m_undo.erase(m_undo.begin());
@@ -349,7 +347,7 @@ bool SceneSession::Step(std::vector<HistoryEntry> &from, std::vector<HistoryEntr
     from.pop_back();
     // The entry moving the other way keeps the restored entry's position marker, so a redo of
     // an undone position edit can again be undone with UndoPosition.
-    to.push_back(HistoryEntry{m_document.Clone(), m_stateId, restored.positionHandle});
+    to.push_back(HistoryEntry{std::move(m_document), m_stateId, restored.positionHandle});
     m_document = std::move(candidate);
     m_stateId = restored.stateId;
     m_mergeKey.clear();
