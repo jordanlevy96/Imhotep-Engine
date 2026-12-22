@@ -71,13 +71,6 @@ jobs:
           --output-on-failure
           -L render
 
-      - name: TEMP dump render images
-        if: failure()
-        run: |
-          for f in build/render-tests/*/actual.png build/render-tests/*/diff.png; do
-            echo "BEGIN_IMG $f"; base64 -w0 "$f"; echo; echo "END_IMG $f"
-          done
-
       - name: Upload render diffs
         if: failure()
         uses: actions/upload-artifact@v4
