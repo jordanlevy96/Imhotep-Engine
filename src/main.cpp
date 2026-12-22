@@ -156,6 +156,11 @@ int main(int argc, char* argv[])
     {
         game.SetTestMode(true);
     }
+    if (scenarioTest)
+    {
+        // Seed before the scene loads so its setup (e.g. background props) repeats exactly.
+        game.SetRandomSeed(scenarioSeed);
+    }
 
     if (!game.Initialize(configPath))
     {

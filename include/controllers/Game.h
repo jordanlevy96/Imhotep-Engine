@@ -164,6 +164,11 @@ public:
     bool IsTestMode() const { return m_testMode; }
 
     /**
+     * @brief Seed Lua's math.random before the scene loads (call before Initialize)
+     */
+    void SetRandomSeed(std::uint32_t seed) { m_core.SetLuaRandomSeed(seed); }
+
+    /**
      * @brief Set simulation speed multiplier
      * @param speed Desired simulation speed
      * @note Only affects VARIABLE game mode

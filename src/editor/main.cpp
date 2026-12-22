@@ -4,12 +4,15 @@
  *
  * Program contract: accepts an optional --mcp-snapshot-socket path and an optional
  * --log-level name, initializes the Editor, runs its event loop, and shuts it down before returning.
+ * With --render-capture <file.ppm> [--render-capture-select <object name>] [--render-capture-frames <n>]
+ * it instead renders a fixed number of frames, saves the last one and exits (used by render tests).
  */
 
 #include "editor/Editor.h"
 #include "util/CrashHandler.h"
 #include "util/Logger.h"
 
+#include <cstdlib>
 #include <iostream>
 #include <string>
 
@@ -24,12 +27,27 @@ int main(int argc, char *argv[])
     } loggerShutdown;
 
     std::string snapshotIpcEndpoint;
+    std::string renderCapturePath;
+    std::string renderCaptureSelect;
+    int renderCaptureFrames = 30;
     for (int i = 1; i < argc; ++i)
     {
         const std::string arg = argv[i];
         if (arg == "--mcp-snapshot-socket" && i + 1 < argc)
         {
             snapshotIpcEndpoint = argv[++i];
+        }
+        else if (arg == "--render-capture" && i + 1 < argc)
+        {
+            renderCapturePath = argv[++i];
+        }
+        else if (arg == "--render-capture-select" && i + 1 < argc)
+        {
+            renderCaptureSelect = argv[++i];
+        }
+        else if (arg == "--render-capture-frames" && i + 1 < argc)
+        {
+            renderCaptureFrames = std::atoi(argv[++i]);
         }
         else if (arg == "--log-level" && i + 1 < argc && imhotep::Logger::GetInstance().SetLogLevel(argv[i + 1]))
         {
@@ -38,9 +56,17 @@ int main(int argc, char *argv[])
         else
         {
             std::cerr << "Usage: imhotep-editor [--mcp-snapshot-socket <absolute-private-socket-path>] "
-                         "[--log-level <trace_l3|trace_l2|trace_l1|debug|info|warning|error|critical|off>]\n";
+                         "[--log-level <trace_l3|trace_l2|trace_l1|debug|info|warning|error|critical|off>] "
+                         "[--render-capture <file.ppm> [--render-capture-select <object name>] "
+                         "[--render-capture-frames <1..600>]]\n";
             return 2;
         }
+    }
+    if ((renderCapturePath.empty() && (!renderCaptureSelect.empty() || renderCaptureFrames != 30)) ||
+        renderCaptureFrames < 1 || renderCaptureFrames > 600)
+    {
+        std::cerr << "--render-capture-select and --render-capture-frames (1..600) need --render-capture\n";
+        return 2;
     }
 
     // Initialize logger with separate file for editor (must be done before EngineCore initialization)
@@ -52,6 +78,13 @@ int main(int argc, char *argv[])
     {
         std::cerr << "Editor initialization failed" << std::endl;
         return 1;
+    }
+
+    if (!renderCapturePath.empty())
+    {
+        const bool captured = editor.RunRenderCapture(renderCapturePath, renderCaptureSelect, renderCaptureFrames);
+        editor.Shutdown();
+        return captured ? 0 : 1;
     }
 
     editor.Run();

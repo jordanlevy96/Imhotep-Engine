@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Render tests**: golden-image checks of a VaporQube frame and the editor with a selection; `scripts/render-tests.sh` runs them (`--update` refreshes references), writing a reference | actual | diff image on failure. CI runs them with software OpenGL under Xvfb. Seeded scenario runs now seed Lua before the scene loads, so their frames repeat exactly
 - **Scene undo/redo** (#31): 100-step history for every scene edit, in the editor (shortcuts and buttons) and the MCP (`undo_scene_edit`, `redo_scene_edit`)
 - **Editor scene authoring** (#18): open, edit, create, and save authored YAML scenes
   - Guarded open/save, transform edits, scene creation, and assignment of existing resources
