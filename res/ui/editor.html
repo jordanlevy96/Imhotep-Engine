@@ -2,6 +2,12 @@
 <html>
 <head>
     <style>
+        /*
+         * Editor theme. Notes for the litehtml software renderer:
+         * use px (em padding and margins resolve to 0), margins instead of `gap`,
+         * no box-shadow or overflow clipping. Rounded corners, linear gradients,
+         * bold and monospace families are supported.
+         */
         html, body {
             width: 100%;
             height: 100%;
@@ -11,12 +17,13 @@
             margin: 0;
             padding: 0;
             background: rgba(0, 0, 0, 0);
-            color: #cccccc;
-            font-family: Arial, sans-serif;
+            color: #c9ccd3;
+            font-family: "Helvetica Neue", Arial, sans-serif;
             overflow: hidden;
         }
 
         .app {
+            position: relative;
             display: flex;
             flex-direction: column;
             width: 100%;
@@ -26,49 +33,60 @@
             overflow: hidden;
         }
 
+        /* ---- Menu bar ---- */
         .menu-bar {
             flex: 0 0 auto;
-            background: #252526;
-            padding: 0.35em 0.5em;
             display: flex;
             align-items: center;
             justify-content: space-between;
+            padding: 4px 8px;
+            background: linear-gradient(180deg, #23262d 0%, #1d2026 100%);
+            border-bottom: 1px solid #0f1114;
             box-sizing: border-box;
         }
 
-        .menu-left {
+        .menu-left, .menu-right {
             display: flex;
-            gap: 10px;
             align-items: center;
         }
 
-        .menu-right {
-            display: flex;
-            gap: 8px;
-            align-items: center;
+        .brand {
+            font-weight: 700;
+            color: #e8eaee;
+            margin-right: 14px;
+            padding-left: 4px;
         }
 
         .menu-item {
             cursor: pointer;
             user-select: none;
-            padding: 0.2em 0.4em;
-            border-radius: 3px;
-            transition: all 0.12s;
+            padding: 3px 10px;
+            margin-right: 2px;
+            border-radius: 4px;
+            color: #b8bcc5;
         }
 
         .menu-item:hover, .menu-item.hovered {
-            background: #3a3a3a;
+            background: #343943;
             color: #ffffff;
         }
 
         .menu-item.active {
-            color: #4ec9b0;
+            color: #ffffff;
+            background: #2f6fd6;
         }
 
         .menu-item.active:hover, .menu-item.active.hovered {
-            background: #2a3a38;
+            background: #3b7ce3;
         }
 
+        .font-size {
+            color: #7d838e;
+            font-size: 0.85em;
+            margin-left: 6px;
+        }
+
+        /* ---- Layout ---- */
         .content {
             flex: 1 1 auto;
             min-height: 0;
@@ -76,15 +94,32 @@
             flex-direction: column;
         }
 
-        .scene-tree {
-            width: 240px;
-            background: #252526;
-            padding: 0.75em;
+        .main-row {
+            display: flex;
+            flex: 1 1 auto;
+            min-height: 0;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .scene-tree, .inspector {
             height: 100%;
+            padding: 10px;
+            background: #1f2228;
             overflow-y: auto;
             overflow-x: hidden;
             box-sizing: border-box;
             min-width: 0;
+        }
+
+        .scene-tree {
+            width: 240px;
+            border-right: 1px solid #111317;
+        }
+
+        .inspector {
+            width: 260px;
+            border-left: 1px solid #111317;
         }
 
         .scene-tree .inspector-input {
@@ -117,43 +152,15 @@
             height: 100%;
         }
 
-        .inspector {
-            width: 260px;
-            background: #252526;
-            padding: 0.75em;
-            height: 100%;
-            overflow-y: auto;
-            box-sizing: border-box;
-        }
-
-        .ui-editor {
-            width: 100%;
-            background: #252526;
-            padding: 0.75em;
-            height: 100%;
-            overflow-y: auto;
-            box-sizing: border-box;
-            flex: 1 1 auto;
-            min-height: 0;
-        }
-
-        .main-row {
-            display: flex;
-            flex: 1 1 auto;
-            min-height: 0;
-            width: 100%;
-            box-sizing: border-box;
-        }
-
         .splitter {
-            width: 6px;
-            background: #1e1e1e;
+            width: 4px;
+            background: #15171b;
             cursor: col-resize;
             user-select: none;
         }
 
         .splitter:hover {
-            background: #3e3e3e;
+            background: #2f6fd6;
         }
 
         .resize-overlay {
@@ -166,12 +173,152 @@
             cursor: col-resize;
         }
 
-        .app {
-            position: relative;
-            width: 100%;
-            height: 100%;
+        /* ---- Shared controls ---- */
+        h3 {
+            margin: 14px 0 8px 0;
+            padding-bottom: 4px;
+            font-size: 0.72em;
+            font-weight: 700;
+            color: #8b919c;
+            text-transform: uppercase;
+            border-bottom: 1px solid #2c3038;
+        }
+
+        .tabs {
             display: flex;
-            flex-direction: column;
+            padding: 3px;
+            margin-bottom: 4px;
+            background: #16181d;
+            border: 1px solid #2c3038;
+            border-radius: 6px;
+        }
+
+        .tab {
+            flex: 1;
+            text-align: center;
+            padding: 4px 6px;
+            border-radius: 4px;
+            color: #9aa0aa;
+            font-size: 0.85em;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .tab:hover {
+            color: #ffffff;
+            background: #2a2e36;
+        }
+
+        .tab.active {
+            color: #ffffff;
+            background: #343a45;
+        }
+
+        .field-label {
+            margin: 8px 0 3px 0;
+            font-size: 0.78em;
+            color: #8b919c;
+        }
+
+        .hint {
+            margin: 6px 0;
+            font-size: 0.75em;
+            color: #6f7580;
+        }
+
+        .path {
+            margin: 6px 0;
+            font-size: 0.75em;
+            color: #8b919c;
+            font-family: monospace;
+        }
+
+        .status {
+            margin: 6px 0;
+            font-size: 0.8em;
+            color: #e0b15a;
+        }
+
+        .btn-row {
+            display: flex;
+            flex-wrap: wrap;
+            margin: 6px 0;
+        }
+
+        .btn {
+            display: inline-block;
+            padding: 4px 10px;
+            margin: 0 4px 4px 0;
+            background: linear-gradient(180deg, #353a44 0%, #2c3039 100%);
+            border: 1px solid #434957;
+            border-radius: 5px;
+            color: #dfe2e8;
+            font-size: 0.82em;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .btn:hover {
+            background: linear-gradient(180deg, #3f4550 0%, #353a44 100%);
+            border-color: #566070;
+            color: #ffffff;
+        }
+
+        .btn.primary {
+            background: linear-gradient(180deg, #3b7ce3 0%, #2f6fd6 100%);
+            border-color: #2a5fb8;
+            color: #ffffff;
+        }
+
+        .btn.primary:hover {
+            background: linear-gradient(180deg, #4a89ea 0%, #3b7ce3 100%);
+        }
+
+        .btn.danger {
+            border-color: #6b3a3a;
+            color: #f1a3a3;
+        }
+
+        .btn.block {
+            display: block;
+            text-align: center;
+            margin: 6px 0;
+        }
+
+        .toggle {
+            display: block;
+            padding: 5px 8px;
+            margin: 3px 0;
+            background: #16181d;
+            border: 1px solid #2c3038;
+            border-radius: 5px;
+            font-size: 0.8em;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .toggle:hover {
+            border-color: #434957;
+        }
+
+        .list-item {
+            margin: 6px 0;
+            padding: 6px 8px;
+            background: #16181d;
+            border: 1px solid #2c3038;
+            border-radius: 5px;
+        }
+
+        /* ---- UI template editor ---- */
+        .ui-editor {
+            width: 100%;
+            background: #1f2228;
+            padding: 12px;
+            height: 100%;
+            overflow-y: auto;
+            box-sizing: border-box;
+            flex: 1 1 auto;
+            min-height: 0;
         }
 
         .ui-editor-header {
@@ -181,9 +328,10 @@
         .ui-editor-selector {
             width: 100%;
             padding: 4px;
-            background: #1e1e1e;
-            color: #cccccc;
-            border: 1px solid #3e3e3e;
+            background: #16181d;
+            color: #c9ccd3;
+            border: 1px solid #2c3038;
+            border-radius: 5px;
             margin-bottom: 10px;
         }
 
@@ -193,97 +341,166 @@
         }
 
         .ui-editor-tab {
-            padding: 0.35em 0.7em;
-            background: #1e1e1e;
-            border: 1px solid #3e3e3e;
+            padding: 5px 12px;
+            background: #16181d;
+            border: 1px solid #2c3038;
+            border-radius: 5px;
             cursor: pointer;
-            margin-right: 2px;
-            transition: all 0.2s;
+            margin-right: 4px;
             user-select: none;
         }
 
         .ui-editor-tab:hover {
-            background: #2a2a2a;
-            border-color: #4ec9b0;
+            background: #2a2e36;
+            border-color: #434957;
         }
 
         .ui-editor-tab.active {
-            background: #0e639c;
+            background: #2f6fd6;
             color: #ffffff;
-            border-color: #0e639c;
+            border-color: #2a5fb8;
         }
 
         .ui-editor-tab.active:hover {
-            background: #1177bb;
+            background: #3b7ce3;
         }
 
-        /* Inspector - Godot-style design */
+        .ui-editor-code {
+            width: 100%;
+            height: 300px;
+            padding: 8px;
+            background: #16181d;
+            color: #d4d7dd;
+            border: 1px solid #2c3038;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 0.85em;
+            resize: vertical;
+            box-sizing: border-box;
+        }
+
+        .ui-editor-buttons {
+            margin-top: 10px;
+            display: flex;
+        }
+
+        .ui-editor-button {
+            padding: 6px 14px;
+            margin-right: 6px;
+            background: linear-gradient(180deg, #3b7ce3 0%, #2f6fd6 100%);
+            color: #ffffff;
+            border: 1px solid #2a5fb8;
+            border-radius: 5px;
+            cursor: pointer;
+            position: relative;
+        }
+
+        .ui-editor-button:hover {
+            background: linear-gradient(180deg, #4a89ea 0%, #3b7ce3 100%);
+        }
+
+        .ui-editor-button.pressing {
+            background: #25579f;
+        }
+
+        .ui-editor-preview {
+            margin-top: 10px;
+            padding: 10px;
+            background: #16181d;
+            border: 1px solid #2c3038;
+            border-radius: 5px;
+            min-height: 200px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .ui-editor-error {
+            color: #f28b82;
+            margin: 6px 0;
+            font-size: 0.8em;
+        }
+
+        .ui-editor-new-template {
+            margin-top: 10px;
+            padding: 10px;
+            background: #16181d;
+            border: 1px solid #2c3038;
+            border-radius: 5px;
+        }
+
+        .ui-editor-new-template input {
+            width: 200px;
+            padding: 4px;
+            background: #1f2228;
+            color: #c9ccd3;
+            border: 1px solid #2c3038;
+            margin-right: 5px;
+        }
+
+        /* ---- Inspector ---- */
         .inspector-header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 0.5em 0.6em;
-            background: linear-gradient(180deg, #3d3d3d 0%, #2d2d2d 100%);
-            border: 1px solid #1a1a1a;
-            border-radius: 3px;
-            margin-bottom: 0.5em;
+            padding: 8px 10px;
+            margin-bottom: 8px;
+            background: linear-gradient(180deg, #2b2f37 0%, #24272e 100%);
+            border: 1px solid #343944;
+            border-radius: 6px;
         }
 
         .inspector-header-name {
-            font-weight: 600;
-            color: #e0e0e0;
+            font-weight: 700;
+            color: #eef0f3;
         }
 
         .inspector-header-id {
-            font-size: 0.8em;
-            color: #888;
-            font-family: 'SF Mono', monospace;
+            font-size: 0.75em;
+            color: #7d838e;
+            font-family: monospace;
         }
 
         .inspector-section {
-            margin-bottom: 0.4em;
-            border: 1px solid #1a1a1a;
-            border-radius: 3px;
-            overflow: hidden;
+            margin-bottom: 8px;
+            background: #23262d;
+            border: 1px solid #30343d;
+            border-radius: 6px;
+        }
+
+        .inspector-section-body {
+            padding: 8px 10px;
         }
 
         .inspector-section-header {
             display: flex;
             align-items: center;
-            padding: 0.4em 0.5em;
-            background: linear-gradient(180deg, #383838 0%, #2a2a2a 100%);
-            cursor: pointer;
+            padding: 6px 10px;
+            background: #2a2e36;
+            border-bottom: 1px solid #30343d;
+            border-radius: 6px 6px 0 0;
             user-select: none;
-            transition: background 0.15s;
-        }
-
-        .inspector-section-header:hover {
-            background: linear-gradient(180deg, #404040 0%, #323232 100%);
         }
 
         .inspector-section-icon {
-            width: 1em;
-            margin-right: 0.4em;
-            color: #888;
-            font-size: 0.8em;
+            width: 14px;
+            color: #7d838e;
+            font-size: 0.7em;
         }
 
         .inspector-section-title {
-            font-size: 0.9em;
-            font-weight: 500;
-            color: #b0b0b0;
+            font-size: 0.8em;
+            font-weight: 700;
+            color: #c9ccd3;
         }
 
         .inspector-section-content {
-            padding: 0.5em;
-            background: #252525;
+            padding: 8px 10px;
         }
 
         .inspector-row {
             display: flex;
             align-items: center;
-            margin-bottom: 0.35em;
-            min-height: 1.6em;
+            margin-bottom: 6px;
         }
 
         .inspector-row:last-child {
@@ -291,17 +508,16 @@
         }
 
         .inspector-row-label {
-            width: 70px;
+            width: 64px;
             flex-shrink: 0;
-            font-size: 0.85em;
-            color: #9cdcfe;
+            font-size: 0.78em;
+            color: #9aa0aa;
             user-select: none;
         }
 
         .inspector-row-values {
             display: flex;
             flex: 1;
-            gap: 3px;
         }
 
         .inspector-field {
@@ -309,234 +525,143 @@
             display: flex;
             align-items: center;
             min-width: 0;
+            margin-right: 3px;
         }
 
         .inspector-field-label {
             width: 14px;
             flex-shrink: 0;
-            font-size: 0.75em;
-            font-weight: 600;
+            font-size: 0.7em;
+            font-weight: 700;
             text-align: center;
-            padding: 0.3em 0;
-            border-radius: 2px 0 0 2px;
+            padding: 4px 0;
+            border-radius: 4px 0 0 4px;
             user-select: none;
         }
 
         .inspector-field-label.x {
-            background: #8b3a3a;
-            color: #ffaaaa;
+            background: #a8423f;
+            color: #ffffff;
         }
 
         .inspector-field-label.y {
-            background: #3a6b3a;
-            color: #aaffaa;
+            background: #4b8a3c;
+            color: #ffffff;
         }
 
         .inspector-field-label.z {
-            background: #3a3a8b;
-            color: #aaaaff;
+            background: #3a64b8;
+            color: #ffffff;
         }
 
         .inspector-input {
             flex: 1;
-            padding: 0.3em 0.4em;
-            background: #1a1a1a;
-            color: #cccccc;
-            border: 1px solid #333;
-            border-left: none;
-            border-radius: 0 2px 2px 0;
-            font-family: 'SF Mono', 'Monaco', 'Consolas', monospace;
-            font-size: 0.85em;
+            padding: 4px 7px;
+            background: #16181d;
+            color: #d4d7dd;
+            border: 1px solid #2f333c;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 0.8em;
             box-sizing: border-box;
             user-select: none;
             white-space: nowrap;
             overflow: hidden;
             min-width: 0;
+            min-height: 24px;
             cursor: text;
-            transition: all 0.15s;
+        }
+
+        .inspector-field .inspector-input {
+            border-left: none;
+            border-radius: 0 4px 4px 0;
         }
 
         .inspector-input:hover, .inspector-input.hovered {
-            background: #222;
-            border-color: #444;
-        }
-
-        .inspector-input.hovered:not(.focused) {
-            border-color: #555;
+            border-color: #434957;
         }
 
         .inspector-input.focused {
-            background: #1e2a1e;
-            border-color: #4ec9b0;
-            color: #fff;
+            background: #151b26;
+            border-color: #2f6fd6;
+            color: #ffffff;
         }
 
         .input-cursor {
-            color: #4ec9b0;
-            animation: blink 1s step-end infinite;
+            color: #2f6fd6;
             font-weight: normal;
         }
 
-        @keyframes blink {
-            50% { opacity: 0; }
-        }
-
         .inspector-empty {
-            color: #666;
-            font-style: italic;
-            padding: 1em;
+            color: #6f7580;
+            padding: 24px 8px;
             text-align: center;
+            font-size: 0.85em;
         }
 
-	        .ui-editor-code {
-	            width: 100%;
-	            height: 300px;
-	            padding: 8px;
-	            background: #1e1e1e;
-	            color: #d4d4d4;
-	            border: 1px solid #3e3e3e;
-	            font-family: 'Courier New', monospace;
-	            font-size: 0.85em;
-	            resize: vertical;
-	            box-sizing: border-box;
-	        }
-
-        .ui-editor-buttons {
-            margin-top: 10px;
-            display: flex;
-            gap: 5px;
-        }
-
-        .ui-editor-button {
-            padding: 6px 12px;
-            background: #0e639c;
-            color: #ffffff;
-            border: none;
-            cursor: pointer;
-            transition: all 0.15s;
-            position: relative;
-        }
-
-        .ui-editor-button:hover {
-            background: #1177bb;
-        }
-
-        .ui-editor-button.pressing {
-            background: #094771;
-            transform: translateY(1px);
-            box-shadow: inset 0 2px 4px rgba(0,0,0,0.3);
-        }
-
-        .ui-editor-preview {
-            margin-top: 10px;
-            padding: 10px;
-            background: #1e1e1e;
-            border: 1px solid #3e3e3e;
-            min-height: 200px;
-            max-height: 400px;
-            overflow-y: auto;
-        }
-
-	        .ui-editor-error {
-	            color: #f48771;
-	            margin-top: 5px;
-	            font-size: 0.85em;
-	        }
-
-        .ui-editor-new-template {
-            margin-top: 10px;
-            padding: 10px;
-            background: #1e1e1e;
-            border: 1px solid #3e3e3e;
-        }
-
-        .ui-editor-new-template input {
-            width: 200px;
-            padding: 4px;
-            background: #252526;
-            color: #cccccc;
-            border: 1px solid #3e3e3e;
-            margin-right: 5px;
-        }
-
-        h3 {
-            margin: 0 0 0.6em 0;
-            font-size: 0.9em;
-            font-weight: 500;
-            color: #888;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-        }
-
+        /* ---- Hierarchy ---- */
         .entity-item {
-            padding: 0.35em 0.5em;
+            padding: 5px 8px;
             margin-bottom: 2px;
-            background: #1e1e1e;
+            border-left: 3px solid transparent;
+            border-radius: 4px;
+            font-size: 0.88em;
+            color: #c9ccd3;
             cursor: pointer;
             user-select: none;
-            transition: all 0.12s;
-            border-left: 3px solid transparent;
-            border-radius: 2px;
-            font-size: 0.9em;
         }
 
-        .entity-item:hover {
-            background: #2d2d2d;
-            border-left-color: #4ec9b0;
+        .entity-item:hover, .entity-item.hovered {
+            background: #2a2e36;
         }
 
         .entity-item.selected {
-            background: linear-gradient(90deg, #1a5a8a 0%, #0e4a7a 100%);
+            background: #2f6fd6;
+            border-left-color: #ffb13b;
             color: #ffffff;
-            border-left-color: #4ec9b0;
         }
 
         .entity-item.selected:hover, .entity-item.selected.hovered {
-            background: linear-gradient(90deg, #1f6a9a 0%, #105a8a 100%);
+            background: #3b7ce3;
         }
-
-        .entity-item.hovered {
-            background: #2d2d2d;
-            border-left-color: #4ec9b0;
-        }
-
-	    </style>
+    </style>
 </head>
 <body style="font-size: {{ data.fontSize }}px;">
     <div class="app">
         <div class="menu-bar">
             <div class="menu-left">
-                <span class="menu-item" v-bind:class="data.hovered.menuItem == 'file' and 'hovered' or ''" @mouseenter="onMenuHover('file')" @mouseleave="onMenuLeave">File</span> |
-                <span class="menu-item" v-bind:class="data.hovered.menuItem == 'edit' and 'hovered' or ''" @mouseenter="onMenuHover('edit')" @mouseleave="onMenuLeave">Edit</span> |
-                <span class="menu-item" @click="toggleView" v-bind:class="(data.activeView == 'ui' and 'active' or '') .. (data.hovered.menuItem == 'view' and ' hovered' or '')" @mouseenter="onMenuHover('view')" @mouseleave="onMenuLeave">View</span> |
+                <span class="brand">Imhotep</span>
+                <span class="menu-item" v-bind:class="data.hovered.menuItem == 'file' and 'hovered' or ''" @mouseenter="onMenuHover('file')" @mouseleave="onMenuLeave">File</span>
+                <span class="menu-item" v-bind:class="data.hovered.menuItem == 'edit' and 'hovered' or ''" @mouseenter="onMenuHover('edit')" @mouseleave="onMenuLeave">Edit</span>
+                <span class="menu-item" @click="toggleView" v-bind:class="(data.activeView == 'ui' and 'active' or '') .. (data.hovered.menuItem == 'view' and ' hovered' or '')" @mouseenter="onMenuHover('view')" @mouseleave="onMenuLeave">View</span>
                 <span class="menu-item" v-bind:class="data.hovered.menuItem == 'tools' and 'hovered' or ''" @mouseenter="onMenuHover('tools')" @mouseleave="onMenuLeave">Tools</span>
             </div>
             <div class="menu-right">
                 <span class="menu-item" v-bind:class="data.hovered.menuItem == 'fontDown' and 'hovered' or ''" @click="decreaseFont" @mouseenter="onMenuHover('fontDown')" @mouseleave="onMenuLeave">A-</span>
                 <span class="menu-item" v-bind:class="data.hovered.menuItem == 'fontUp' and 'hovered' or ''" @click="increaseFont" @mouseenter="onMenuHover('fontUp')" @mouseleave="onMenuLeave">A+</span>
-                <span>{{ data.fontSize }}px</span>
+                <span class="font-size">{{ data.fontSize }}px</span>
             </div>
         </div>
 
 	        <div class="content">
 	            <div v-if="data.activeView == 'scene'" class="main-row">
 	            <div class="scene-tree" style="width: {{ data.layout.leftWidth }}px;">
-                <div><span class="menu-item" @click="setSceneSidebarTab('scene')">Scene</span>
-                    <span class="menu-item" @click="setSceneSidebarTab('game')">Game</span>
-                    <span class="menu-item" @click="setSceneSidebarTab('modules')">Modules</span></div>
+                <div class="tabs"><span class="tab" v-bind:class="data.scene.sidebarTab == 'scene' and 'active' or ''" @click="setSceneSidebarTab('scene')">Scene</span>
+                    <span class="tab" v-bind:class="data.scene.sidebarTab == 'game' and 'active' or ''" @click="setSceneSidebarTab('game')">Game</span>
+                    <span class="tab" v-bind:class="data.scene.sidebarTab == 'modules' and 'active' or ''" @click="setSceneSidebarTab('modules')">Modules</span></div>
                 <div class="ui-editor-error" v-if="data.scene.error">{{ data.scene.error }}</div>
                 <div v-if="data.scene.sidebarTab == 'game'">
                 <h3>Game configuration</h3>
-                <div>Resource paths are relative to res/.</div>
+                <div class="hint">Resource paths are relative to res/.</div>
                 <div class="inspector-input" @click="focusInput('data.play.configPath')">
                     <span v-if="data.focusedField == 'data.play.configPath'">{{ data.inspectorDisplay }}</span>
                     <span v-if="data.focusedField ~= 'data.play.configPath'">{{ data.play.configPath:gsub('/', '/\n') }}</span>
                 </div>
-                <div class="menu-item" @click="selectGameConfig">Use Configuration</div>
-                <div>Selected: {{ data.play.selectedConfig:gsub('/', '/\n') }}</div>
-                <div class="menu-item" @click="startScenePlay">Play Saved Scene</div>
-                <div class="menu-item" @click="stopScenePlay">Stop Play</div>
-                <div>{{ data.play.status }}</div>
+                <div class="btn-row"><span class="btn" @click="selectGameConfig">Use Configuration</span></div>
+                <div class="path">Selected: {{ data.play.selectedConfig:gsub('/', '/\n') }}</div>
+                <div class="btn-row"><span class="btn primary" @click="startScenePlay">Play Saved Scene</span>
+                    <span class="btn" @click="stopScenePlay">Stop Play</span></div>
+                <div class="status">{{ data.play.status }}</div>
                 </div>
                 <div v-if="data.scene.sidebarTab == 'modules'">
                 <h3>Shared Lua modules</h3>
@@ -544,50 +669,51 @@
                     <span v-if="data.focusedField == 'data.scene.modulePath'">{{ data.inspectorDisplay }}</span>
                     <span v-if="data.focusedField ~= 'data.scene.modulePath'">{{ data.scene.modulePath }}</span>
                 </div>
-                <span class="menu-item" @click="addSceneModule">Add Module</span>
-                <div v-for="module in data.scene.visibleModules">
-                    <div>{{ module.path:gsub('/', '/\n') }}</div>
-                    <span class="menu-item" @click="moveSceneModuleUp(module.index)">Up</span>
-                    <span class="menu-item" @click="moveSceneModuleDown(module.index)">Down</span>
-                    <span class="menu-item" @click="removeSceneModule(module.index)">Remove</span>
+                <div class="btn-row"><span class="btn" @click="addSceneModule">Add Module</span></div>
+                <div v-for="module in data.scene.visibleModules" class="list-item">
+                    <div class="path">{{ module.path:gsub('/', '/\n') }}</div>
+                    <span class="btn" @click="moveSceneModuleUp(module.index)">Up</span>
+                    <span class="btn" @click="moveSceneModuleDown(module.index)">Down</span>
+                    <span class="btn danger" @click="removeSceneModule(module.index)">Remove</span>
                 </div>
-                <div class="menu-item" @click="toggleSceneCapability('ui')">UI capability: {{ data.scene.uiCapability }}</div>
-                <div class="menu-item" @click="toggleSceneCapability('input')">Input capability: {{ data.scene.inputCapability }}</div>
-                <div class="menu-item" @click="toggleSceneStrict">Strict contracts: {{ data.scene.strict }}</div>
-                <span class="menu-item" @click="previousModulePage">Previous</span>
-                <span>Page {{ data.scene.modulePage + 1 }}</span>
-                <span class="menu-item" @click="nextModulePage">Next</span>
+                <div class="toggle" @click="toggleSceneCapability('ui')">UI capability: {{ data.scene.uiCapability }}</div>
+                <div class="toggle" @click="toggleSceneCapability('input')">Input capability: {{ data.scene.inputCapability }}</div>
+                <div class="toggle" @click="toggleSceneStrict">Strict contracts: {{ data.scene.strict }}</div>
+                <div class="btn-row"><span class="btn" @click="previousModulePage">Previous</span>
+                    <span class="hint">Page {{ data.scene.modulePage + 1 }}</span>
+                    <span class="btn" @click="nextModulePage">Next</span></div>
                 </div>
                 <div v-if="data.scene.sidebarTab == 'scene'">
                 <h3>Scene file</h3>
-                <div>New scene name</div>
+                <div class="field-label">New scene name</div>
                 <div class="inspector-input" @click="focusInput('data.scene.name')">
                     <span v-if="data.focusedField == 'data.scene.name'">{{ data.inspectorDisplay }}</span>
                     <span v-if="data.focusedField ~= 'data.scene.name'">{{ data.scene.name }}</span>
                 </div>
-                <span class="menu-item" @click="newScene">New</span>
-                <span v-if="data.scene.dirty" class="menu-item" @click="discardAndNewScene">Discard and New</span>
+                <div class="btn-row"><span class="btn" @click="newScene">New</span>
+                    <span v-if="data.scene.dirty" class="btn danger" @click="discardAndNewScene">Discard and New</span></div>
+                <div class="field-label">Scene path</div>
                 <div class="inspector-input" @click="focusInput('data.scene.path')">
                     <span v-if="data.focusedField == 'data.scene.path'">{{ data.inspectorDisplay }}</span>
                     <span v-if="data.focusedField ~= 'data.scene.path'">{{ data.scene.path:gsub('/', '/\n') }}</span>
                 </div>
-                <div><span class="menu-item" @click="openScene">Open</span>
-                    <span class="menu-item" @click="saveScene">Save</span>
-                    <span class="menu-item" @click="saveSceneAs">Save As</span></div>
-                <div><span v-if="data.scene.canUndo" class="menu-item" @click="undoScene">Undo</span>
-                    <span v-if="data.scene.canRedo" class="menu-item" @click="redoScene">Redo</span></div>
-                <div v-if="data.scene.dirty">Unsaved scene changes
-                    <span class="menu-item" @click="discardAndOpenScene">Discard and Open</span></div>
-                <div>{{ data.scene.currentPath:gsub('/', '/\n') }}</div>
+                <div class="btn-row"><span class="btn" @click="openScene">Open</span>
+                    <span class="btn primary" @click="saveScene">Save</span>
+                    <span class="btn" @click="saveSceneAs">Save As</span>
+                    <span v-if="data.scene.canUndo" class="btn" @click="undoScene">Undo</span>
+                    <span v-if="data.scene.canRedo" class="btn" @click="redoScene">Redo</span></div>
+                <div v-if="data.scene.dirty" class="status">Unsaved scene changes
+                    <span class="btn danger" @click="discardAndOpenScene">Discard and Open</span></div>
+                <div class="path">{{ data.scene.currentPath:gsub('/', '/\n') }}</div>
                 <div class="ui-editor-error" v-if="data.scene.error">{{ data.scene.error }}</div>
-                <div>Preview does not run scripts.</div>
+                <div class="hint">Preview does not run scripts.</div>
                 <h3>Scene Hierarchy</h3>
-                <div>New object name</div>
+                <div class="field-label">New object name</div>
                 <div class="inspector-input" @click="focusInput('data.scene.objectName')">
                     <span v-if="data.focusedField == 'data.scene.objectName'">{{ data.inspectorDisplay }}</span>
                     <span v-if="data.focusedField ~= 'data.scene.objectName'">{{ data.scene.objectName }}</span>
                 </div>
-                <span class="menu-item" @click="addSceneObject">Add Object</span>
+                <div class="btn-row"><span class="btn" @click="addSceneObject">Add Object</span></div>
 	            <div v-for="entity in data.entities"
 	                 v-bind:class="'entity-item' .. (data.selectedEntityId == entity.id and ' selected' or '') .. (data.hovered.entityId == entity.id and ' hovered' or '')"
 	                 @click="selectEntity(entity.id)"
@@ -619,61 +745,65 @@
                 </div>
 
                 <div class="inspector-section">
-                    <span class="menu-item" @click="setAssignmentMode('mesh')">Mesh</span>
-                    <span class="menu-item" @click="setAssignmentMode('lua')">Lua</span>
-                    <span v-if="data.scene.hasFlyingProps" class="menu-item" @click="setAssignmentMode('properties')">Props settings</span>
+                    <div class="inspector-section-header">
+                        <span class="inspector-section-title">Rendering and script</span>
+                    </div>
+                    <div class="inspector-section-body">
+                    <div class="tabs"><span class="tab" v-bind:class="data.scene.assignmentMode == 'mesh' and 'active' or ''" @click="setAssignmentMode('mesh')">Mesh</span>
+                    <span class="tab" v-bind:class="data.scene.assignmentMode == 'lua' and 'active' or ''" @click="setAssignmentMode('lua')">Lua</span>
+                    <span v-if="data.scene.hasFlyingProps" class="tab" v-bind:class="data.scene.assignmentMode == 'properties' and 'active' or ''" @click="setAssignmentMode('properties')">Props</span></div>
                     <div v-if="data.scene.assignmentMode == 'properties'">
                         <div v-if="data.scene.hasFlyingProps">
                             <h3>FlyingProps settings</h3>
-                            <span class="menu-item" @click="previousFlyingProperty">Previous</span>
-                            <span>{{ data.scene.propertyIndex + 1 }} / 17</span>
-                            <span class="menu-item" @click="nextFlyingProperty">Next</span>
-                            <div>{{ data.scene.propertyName }}</div>
+                            <div class="btn-row"><span class="btn" @click="previousFlyingProperty">Previous</span>
+                            <span class="hint">{{ data.scene.propertyIndex + 1 }} / 17</span>
+                            <span class="btn" @click="nextFlyingProperty">Next</span></div>
+                            <div class="field-label">{{ data.scene.propertyName }}</div>
                             <div class="inspector-input" @click="focusInput('data.scene.propertyValue')">
                                 <span v-if="data.focusedField == 'data.scene.propertyValue'">{{ data.inspectorDisplay }}</span>
                                 <span v-if="data.focusedField ~= 'data.scene.propertyValue'">{{ data.scene.propertyValue }}</span>
                             </div>
-                            <div>Models: comma-separated files in models/. Other settings: numbers. A blank display has no authored override. Enter a value to add or change it.</div>
-                            <span class="menu-item" @click="applyFlyingProperty">Apply Value to Scene</span>
-                            <div>Apply before saving. Previous/Next discards unapplied text.</div>
+                            <div class="hint">Models: comma-separated files in models/. Other settings: numbers. A blank display has no authored override. Enter a value to add or change it.</div>
+                            <span class="btn primary block" @click="applyFlyingProperty">Apply Value to Scene</span>
+                            <div class="hint">Apply before saving. Previous/Next discards unapplied text.</div>
                         </div>
                     </div>
                     <div v-if="data.scene.assignmentMode == 'mesh'">
-                        <div>Shader file (inside shaders/)</div>
+                        <div class="field-label">Shader file (inside shaders/)</div>
                         <div class="inspector-input" @click="focusInput('data.scene.shader')">
                             <span v-if="data.focusedField == 'data.scene.shader'">{{ data.inspectorDisplay }}</span>
                             <span v-if="data.focusedField ~= 'data.scene.shader'">{{ data.scene.shader }}</span>
                         </div>
-                        <div>Model file (inside models/)</div>
+                        <div class="field-label">Model file (inside models/)</div>
                         <div class="inspector-input" @click="focusInput('data.scene.model')">
                             <span v-if="data.focusedField == 'data.scene.model'">{{ data.inspectorDisplay }}</span>
                             <span v-if="data.focusedField ~= 'data.scene.model'">{{ data.scene.model }}</span>
                         </div>
-                        <span class="menu-item" @click="assignSceneMesh">Assign Mesh</span>
+                        <span class="btn primary block" @click="assignSceneMesh">Assign Mesh</span>
                     </div>
                     <div v-if="data.scene.assignmentMode == 'lua'">
-                        <div>Lua script (relative to res/)</div>
+                        <div class="field-label">Lua script (relative to res/)</div>
                         <div class="inspector-input" @click="focusInput('data.scene.script')">
                             <span v-if="data.focusedField == 'data.scene.script'">{{ data.inspectorDisplay }}</span>
                             <span v-if="data.focusedField ~= 'data.scene.script'">{{ data.scene.script }}</span>
                         </div>
-                        <div>Optional shader property</div>
+                        <div class="field-label">Optional shader property</div>
                         <div class="inspector-input" @click="focusInput('data.scene.luaShader')">
                             <span v-if="data.focusedField == 'data.scene.luaShader'">{{ data.inspectorDisplay }}</span>
                             <span v-if="data.focusedField ~= 'data.scene.luaShader'">{{ data.scene.luaShader }}</span>
                         </div>
-                        <div>Optional model property</div>
+                        <div class="field-label">Optional model property</div>
                         <div class="inspector-input" @click="focusInput('data.scene.luaModel')">
                             <span v-if="data.focusedField == 'data.scene.luaModel'">{{ data.inspectorDisplay }}</span>
                             <span v-if="data.focusedField ~= 'data.scene.luaModel'">{{ data.scene.luaModel }}</span>
                         </div>
-                        <span class="menu-item" @click="assignSceneScript">Assign Lua</span>
-                        <div>Lua filename and exported global table must match the object name. Blank optional fields retain existing properties. Scripts are not executed here; module dependencies are configured separately.</div>
+                        <span class="btn primary block" @click="assignSceneScript">Assign Lua</span>
+                        <div class="hint">Lua filename and exported global table must match the object name. Blank optional fields retain existing properties. Scripts are not executed here; module dependencies are configured separately.</div>
+                    </div>
                     </div>
                 </div>
                 <div class="inspector-section">
                     <div class="inspector-section-header">
-                        <span class="inspector-section-icon">▼</span>
                         <span class="inspector-section-title">Transform</span>
                     </div>
                     <div class="inspector-section-content">
@@ -695,7 +825,7 @@
                             </div>
                         </div>
                         <div class="inspector-row">
-                            <span class="inspector-row-label">Rotation (read-only)</span>
+                            <span class="inspector-row-label">Rotation</span>
                             <div class="inspector-row-values">
                                 <div class="inspector-field">
                                     <span class="inspector-field-label x">X</span>
@@ -728,6 +858,7 @@
                                 </div>
                             </div>
                         </div>
+                        <div class="hint">Rotation is read-only for now.</div>
                     </div>
                 </div>
             </div>

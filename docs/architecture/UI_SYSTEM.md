@@ -39,6 +39,7 @@ Supported events: `click`, `mousedown` and `mouseup` (a pressed element still ge
 - HTML worker: litehtml document/layout/draw work and writes to the back buffer.
 - Mutexes protect buffer publication and hit-test bounds. Hit-test bounds are published as immutable snapshots, so mouse input does not copy them.
 - Resizing to 0x0 (a minimized window) is ignored. The UI texture follows the size of the published frame, so a frame rendered before a resize is stretched until the resized one arrives.
-- Text uses the first monospace font found among Menlo (macOS), DejaVu Sans Mono or Liberation Mono (Linux), and Consolas or Courier New (Windows).
+- Text uses a sans UI font (San Francisco or Helvetica on macOS, DejaVu Sans or Liberation Sans on Linux, Segoe UI or Arial on Windows). A `font-family` naming monospace, Courier, Consolas, Menlo or Monaco gets the monospace font (Menlo, DejaVu Sans Mono, Liberation Mono, Consolas or Courier New). `font-weight` 600+ is drawn bold.
+- The software renderer draws rounded corners (`border-radius`, with one border style on all four sides), and linear gradients. Radial and conic gradients use their first color. Not supported: `gap`, `box-shadow`, overflow clipping, and `em` padding and margins (they resolve to 0, so use `px`).
 
 See [the UI diagrams](CURRENT_ARCHITECTURE.md) and [runtime contracts](API_CONTRACTS.md). Implementation: `src/systems/TemplateParser.cpp`, `src/systems/ReactiveUI.cpp`, and `src/systems/HTMLRendererMT.cpp`.
