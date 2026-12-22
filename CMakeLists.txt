@@ -344,6 +344,7 @@ add_executable(imhotep-editor
     "src/editor/main.cpp"
     "src/editor/Editor.cpp"
     "src/editor/SceneViewport.cpp"
+    "src/editor/SelectionOutline.cpp"
     "src/editor/UITemplateManager.cpp"
     "src/editor/SceneDocument.cpp"
     "src/editor/SceneSession.cpp"
@@ -475,6 +476,10 @@ if(IMHOTEP_BUILD_TESTS)
         COMMAND imhotep-registry-liveness-tests
     )
 
+    add_executable(imhotep-registry-iteration-tests "tests/RegistryIterationTests.cpp")
+    target_link_libraries(imhotep-registry-iteration-tests PRIVATE core)
+    add_test(NAME engine.registry-iteration COMMAND imhotep-registry-iteration-tests)
+
     add_executable(imhotep-script-manager-shutdown-tests
         "tests/ScriptManagerShutdownTests.cpp"
     )
@@ -520,6 +525,7 @@ if(IMHOTEP_BUILD_TESTS)
         "tests/EditorSnapshotTests.cpp"
         "src/editor/Editor.cpp"
         "src/editor/SceneViewport.cpp"
+        "src/editor/SelectionOutline.cpp"
         "src/editor/UITemplateManager.cpp"
         "src/editor/SceneDocument.cpp"
         "src/editor/SceneSession.cpp"

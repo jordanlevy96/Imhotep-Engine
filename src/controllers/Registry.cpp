@@ -60,22 +60,27 @@ void Registry::DestroyEntity(EntityID id)
         return;
     }
 
+    // Component removal waits until the outermost scope closes: the end of
+    // this call, or the end of the system loop that called it. That keeps
+    // component references and dense indices valid while the hierarchy is
+    // unlinked and while a ForEach loop is running.
+    IterationScope scope(*this);
+
     // First, recursively destroy all children
     if (HierarchyComponents.HasComponent(id))
     {
-        HierarchyComponent &hc = HierarchyComponents.GetComponent(id);
-
         // Copy children vector since we'll be modifying it during iteration
-        std::vector<EntityID> children = hc.Children;
+        std::vector<EntityID> children = HierarchyComponents.GetComponent(id).Children;
         for (EntityID child : children)
         {
             DestroyEntity(child);
         }
 
         // Remove this entity from parent's children list
-        if (hc.Parent != static_cast<EntityID>(-1) && HierarchyComponents.HasComponent(hc.Parent))
+        const EntityID parent = HierarchyComponents.GetComponent(id).Parent;
+        if (parent != static_cast<EntityID>(-1) && HierarchyComponents.HasComponent(parent))
         {
-            HierarchyComponent &parentHc = HierarchyComponents.GetComponent(hc.Parent);
+            HierarchyComponent &parentHc = HierarchyComponents.GetComponent(parent);
             auto it = std::find(parentHc.Children.begin(), parentHc.Children.end(), id);
             if (it != parentHc.Children.end())
             {
@@ -84,7 +89,13 @@ void Registry::DestroyEntity(EntityID id)
         }
     }
 
-    // Now remove all components for this entity
+    // Dead to callers now; components go when the scope closes.
+    entityAlive[id] = false;
+    m_pendingDestroys.push_back(id);
+}
+
+void Registry::RemoveAllComponents(EntityID id)
+{
     HierarchyComponents.RemoveComponent(id);
     LightingComponents.RemoveComponent(id);
     RenderComponents.RemoveComponent(id);
@@ -92,7 +103,17 @@ void Registry::DestroyEntity(EntityID id)
     TransformComponents.RemoveComponent(id);
     TweenComponents.RemoveComponent(id);
     WorldTransformComponents.RemoveComponent(id);
-    entityAlive[id] = false;
+}
+
+void Registry::FlushPendingDestroys()
+{
+    // Swap out first: component destructors must not see a half-cleared queue.
+    std::vector<EntityID> pending;
+    pending.swap(m_pendingDestroys);
+    for (EntityID id : pending)
+    {
+        RemoveAllComponents(id);
+    }
 }
 
 EntityID Registry::GetEntityByName(const std::string &name)

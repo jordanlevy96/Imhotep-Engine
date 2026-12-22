@@ -25,12 +25,15 @@ Current flow diagrams: [Editor interaction](diagrams/editor-current-flow.mmd) an
 
 The editor reads the viewport rectangle from the laid-out UI bounds. It renders the scene directly into that rectangle on the OpenGL thread. The viewport resizes to the rectangle, and click coordinates are converted between the UI's top-left origin and OpenGL's bottom-left origin. Picking uses an offscreen entity-ID pass.
 
+The selected entity gets a 3-point orange outline (`SelectionOutline`): its silhouette goes into an offscreen mask, and a full-screen pass draws the outline around it. It shows through other objects and never shows triangle edges. `Begin`/`AddMesh`/`End` takes several meshes, ready for multi-select.
+
 The viewport is hidden when the active view is not `scene`. Its size follows the UI layout and framebuffer size, including high-resolution displays.
 
 ## Main implementation files
 
 - `src/editor/Editor.cpp` — startup, UI state, input, and frame rendering.
 - `src/editor/SceneViewport.cpp` and `include/editor/SceneViewport.h` — scene rendering, selection, and picking.
+- `src/editor/SelectionOutline.cpp` and `res/shaders/SelectionMask.shader`, `SelectionOutline.shader` — selection outline.
 - `src/editor/SceneDocument.cpp`, `SceneSession.cpp`, and `PlaySession.cpp` — scene files, edits, and owned game process.
 - `res/ui/editor.html`, `res/ui/styles/editor.css`, and `res/ui/state/editor.lua` — editor interface.
 - `res/conf/editor_settings.yaml` — editor configuration.

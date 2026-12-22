@@ -59,6 +59,11 @@ bool SceneViewport::Initialize(int width, int height, Camera *camera)
         m_pickShader = new Shader("../res/shaders/Picking.shader");
     }
 
+    if (!m_selectionOutline.Initialize())
+    {
+        LOG_WARNING("SceneViewport: selection outline unavailable");
+    }
+
     m_initialized = true;
     LOG_INFO("SceneViewport initialized successfully");
     return true;
@@ -166,8 +171,8 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
     static bool logged = false;
     if (!logged)
     {
-        size_t renderCount = m_registry->GetComponentSet<RenderComponent>().GetEntities().size();
-        size_t lightingCount = m_registry->GetComponentSet<Lighting>().GetEntities().size();
+        size_t renderCount = m_registry->GetComponentSet<RenderComponent>().Size();
+        size_t lightingCount = m_registry->GetComponentSet<Lighting>().Size();
         LOG_INFO("SceneViewport rendering: {} RenderComponents, {} Lighting components", renderCount, lightingCount);
         LOG_INFO("Camera position: ({}, {}, {})", m_camera->transform.Pos.x, m_camera->transform.Pos.y, m_camera->transform.Pos.z);
         logged = true;
@@ -176,41 +181,67 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
     // Render scene using RenderSystem
     RenderSystem::Update(m_camera, 0.0f);
 
-    // Render selection highlight (if entity is selected)
-    if (m_selectedEntityId != ENTITY_NULL)
+    RenderSelectionOutline(fbX, fbY, fbWidth, fbHeight);
+}
+
+SceneViewport::MeshBounds SceneViewport::ComputeMeshBounds(const Mesh &mesh)
+{
+    // Positions are the first 3 of 6 floats per vertex (see Mesh.cpp). Recomputed each
+    // frame for the selected mesh only, so reloaded meshes can never leave stale bounds.
+    MeshBounds bounds;
+    constexpr size_t kStride = 6;
+    for (size_t i = 0; i + 2 < mesh.vertices.size(); i += kStride)
     {
-        // Check if entity has required components for rendering
-        if (m_registry->HasComponent<Transform>(m_selectedEntityId) &&
-            m_registry->HasComponent<RenderComponent>(m_selectedEntityId))
+        const glm::vec3 p(mesh.vertices[i], mesh.vertices[i + 1], mesh.vertices[i + 2]);
+        if (!bounds.valid)
         {
-            Transform &transform = m_registry->GetComponent<Transform>(m_selectedEntityId);
-            RenderComponent &rc = m_registry->GetComponent<RenderComponent>(m_selectedEntityId);
-
-            // Save original color
-            glm::vec4 originalColor = transform.Color;
-
-            // Set bright highlight color (yellow/orange with full opacity)
-            transform.Color = glm::vec4(1.0f, 0.8f, 0.0f, 1.0f);
-
-            // Enable wireframe mode for outline effect
-            glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-            // Note: glLineWidth(3.0f) causes GL_INVALID_VALUE on macOS/Metal
-            // Only 1.0f is supported - using default width
-
-            // Disable depth test so outline draws on top
-            glDisable(GL_DEPTH_TEST);
-
-            // Render entity again as wireframe
-            RenderSystem::RenderEntity<RenderComponent>(m_selectedEntityId, m_camera);
-
-            // Restore OpenGL state
-            glEnable(GL_DEPTH_TEST);
-            glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-
-            // Restore original color
-            transform.Color = originalColor;
+            bounds.min = bounds.max = p;
+            bounds.valid = true;
+        }
+        else
+        {
+            bounds.min = glm::min(bounds.min, p);
+            bounds.max = glm::max(bounds.max, p);
         }
     }
+    return bounds;
+}
+
+void SceneViewport::RenderSelectionOutline(int fbX, int fbY, int fbWidth, int fbHeight)
+{
+    if (m_selectedEntityId == ENTITY_NULL ||
+        !m_registry->HasComponent<WorldTransform>(m_selectedEntityId) ||
+        !m_registry->HasComponent<RenderComponent>(m_selectedEntityId))
+    {
+        return;
+    }
+
+    RenderComponent &rc = m_registry->GetComponent<RenderComponent>(m_selectedEntityId);
+    if (!rc.mesh)
+    {
+        return;
+    }
+
+    WorldTransform &wt = m_registry->GetComponent<WorldTransform>(m_selectedEntityId);
+    glm::vec3 cameraPos = m_camera->transform.Pos;
+    glm::mat4 view = glm::lookAt(cameraPos, cameraPos + m_camera->front, m_camera->up);
+
+    // Style width is in window points; scale it to framebuffer pixels (HiDPI).
+    SelectionOutlineStyle style = m_selectionStyle;
+    style.widthPx *= m_pixelScale;
+
+    m_selectionOutline.Begin(fbX, fbY, fbWidth, fbHeight, view, m_camera->Projection);
+    const MeshBounds bounds = ComputeMeshBounds(*rc.mesh);
+    if (bounds.valid)
+    {
+        m_selectionOutline.AddMesh(rc.mesh->VAO, static_cast<GLsizei>(rc.mesh->indices.size()), wt.matrix,
+                                   bounds.min, bounds.max);
+    }
+    else
+    {
+        m_selectionOutline.AddMesh(rc.mesh->VAO, static_cast<GLsizei>(rc.mesh->indices.size()), wt.matrix);
+    }
+    m_selectionOutline.End(style);
 }
 
 void SceneViewport::Shutdown()
@@ -226,6 +257,7 @@ void SceneViewport::Shutdown()
         delete m_pickShader;
         m_pickShader = nullptr;
     }
+    m_selectionOutline.Shutdown();
     DeleteFramebuffer();
     m_initialized = false;
 }
@@ -338,8 +370,7 @@ void SceneViewport::RenderPickingPass()
     m_pickShader->SetMat4("view", view);
     m_pickShader->SetMat4("projection", m_camera->Projection);
 
-    const auto &renderEntities = m_registry->GetComponentSet<RenderComponent>().GetEntities();
-    for (EntityID id : renderEntities)
+    for (EntityID id : m_registry->GetComponentSet<RenderComponent>().Entities())
     {
         if (!m_registry->HasComponent<WorldTransform>(id) || !m_registry->HasComponent<RenderComponent>(id))
         {

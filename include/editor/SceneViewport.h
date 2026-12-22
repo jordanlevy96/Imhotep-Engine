@@ -9,10 +9,13 @@
 
 #include "Camera.h"
 #include "controllers/Registry.h"
+#include "editor/SelectionOutline.h"
 
 #include <glad/glad.h>
+#include <glm/glm.hpp>
 
 class Shader;
+class Mesh;
 
 /**
  * @brief Viewport that renders scene to texture for editor display
@@ -40,6 +43,12 @@ public:
      * @param entityId Entity to highlight (or ENTITY_NULL for no highlight)
      */
     void SetSelectedEntity(EntityID entityId) { m_selectedEntityId = entityId; }
+
+    /// Set the selection outline's color and width (width in window points)
+    void SetSelectionStyle(const SelectionOutlineStyle &style) { m_selectionStyle = style; }
+
+    /// Framebuffer pixels per window point (2 on most HiDPI displays)
+    void SetPixelScale(float scale) { m_pixelScale = scale > 0.0f ? scale : 1.0f; }
 
     /**
      * @brief Render scene to the default framebuffer within a rectangle
@@ -104,6 +113,23 @@ private:
      */
     void RenderPickingPass();
 
+    /**
+     * @brief Outline the selected entity (no-op when nothing is selected)
+     * @param fbX,fbY,fbWidth,fbHeight Viewport rectangle in framebuffer pixels
+     */
+    void RenderSelectionOutline(int fbX, int fbY, int fbWidth, int fbHeight);
+
+    /// Local-space bounds of a mesh's positions
+    struct MeshBounds
+    {
+        glm::vec3 min{0.0f};
+        glm::vec3 max{0.0f};
+        bool valid = false;
+    };
+
+    /// Bounds of a mesh's vertex positions
+    static MeshBounds ComputeMeshBounds(const Mesh &mesh);
+
     int m_width = 0;
     int m_height = 0;
     bool m_initialized = false;
@@ -122,4 +148,7 @@ private:
 
     // Selection state
     EntityID m_selectedEntityId = ENTITY_NULL;  ///< Entity to highlight in viewport
+    SelectionOutline m_selectionOutline;        ///< Draws the selected entity's outline
+    SelectionOutlineStyle m_selectionStyle;     ///< Outline color and width (window points)
+    float m_pixelScale = 1.0f;                  ///< Framebuffer pixels per window point
 };

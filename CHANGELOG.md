@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Render tests** (#38): golden-image checks of a VaporQube frame and the editor with a selection; `scripts/render-tests.sh` runs them (`--update` refreshes references), writing a reference | actual | diff image on failure. CI runs them with software OpenGL under Xvfb. Seeded scenario runs now seed Lua before the scene loads, so their frames repeat exactly
+- **Editor polish**: restyled menu bar, tabs, buttons and inspector; sans UI font with monospace for paths and values; a clean outline for the selected object in place of the see-through wireframe. The HTML renderer now draws rounded corners, linear gradients and bold text
 - **MCP scene authoring**: create scenes, add/delete objects, add/edit/remove components and save, all undoable (`create_edit_session`, `add_scene_object`, `delete_scene_object`, `set_scene_component`, `remove_scene_component`, `save_edit_session`)
 - **Live editor edits from MCP** (#34): `set_editor_position`, `undo_editor_edit` and `redo_editor_edit` change the scene open in the editor, revision-checked and undoable there
 - **Stress benchmark**: `imhotep-stress-bench` builds a seeded scene of thousands of entities headless and prints per-system ms per tick as JSON; the MCP `run_stress_benchmark` tool runs it
@@ -39,11 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Identical HTML submissions are no longer re-rendered, and template parses are cached (#26)
 - The UI picks a monospace font available on macOS, Linux, or Windows (#26)
 - CI no longer uses macOS runners; release builds are Linux and Windows only (#27)
+- Systems loop over packed component arrays with `Registry::ForEach` instead of copying ID lists; entities destroyed mid-loop are dead at once and removed when the loop ends. At 50k entities a tick is about 11% faster (tweens 34%, hierarchy 17%; `imhotep-stress-bench`, #33)
 
 ### Fixed
 - Lua scene and script load failures now propagate and abort scene loading (#12)
 - Engine subsystems shut down in dependency order, with GL resources released while the context is current (#14)
 - Registry tracks entity liveness so destroyed entities are excluded from lookups and counts (#15)
+- Destroying an entity from a script or tween callback during a system pass no longer throws or touches moved components
 - Re-adding a component to an entity updates it in place instead of duplicating it (#13)
 - Opening a scene rejects malformed `components` lists and entries (#21)
 - Segfault on every exit: the Lua VM now closes before the GL context is destroyed (#24)
