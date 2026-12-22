@@ -19,6 +19,10 @@ Source code and CMake configuration win where they differ from these notes.
 - [Editor](architecture/EDITOR.md) — scene authoring, play sessions, viewport.
 - [Testing](architecture/TESTING.md) — test commands, CI, display requirements.
 
+## Plans
+
+- [Editor and MCP plan](roadmap/EDITOR_AND_MCP.md) — next steps for scene authoring and agent tools.
+
 ## History and credits
 
 - [CHANGELOG](../CHANGELOG.md) — releases, unreleased changes, and abandoned approaches.

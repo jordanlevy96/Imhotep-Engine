@@ -54,7 +54,7 @@ void SceneSession::ResetObjectHandles()
     m_nextHandleValue = 1;
     m_objectHandles.clear();
     m_handleObjects.clear();
-    m_positionUndo.reset();
+    ClearHistory();
     SyncObjectHandles();
 }
 
@@ -161,6 +161,7 @@ bool SceneSession::Open(const std::string &path, bool discardEdits, const Prepar
     m_invalidTransforms.clear();
     m_path = path;
     ResetObjectHandles();
+    m_savedStateId = m_stateId;
     m_error.clear();
     return true;
 }
@@ -179,7 +180,8 @@ bool SceneSession::Save(const std::string &path)
         return false;
     }
     m_path = destination;
-    m_positionUndo.reset();
+    m_savedStateId = m_stateId;
+    m_mergeKey.clear();
     m_error.clear();
     return true;
 }
@@ -196,9 +198,7 @@ bool SceneSession::SetPosition(const std::string &name, double x, double y, doub
     {
         return false;
     }
-    m_document = std::move(candidate);
-    m_positionUndo.reset();
-    SyncObjectHandles();
+    Commit(std::move(candidate));
     m_error.clear();
     return true;
 }
@@ -232,9 +232,7 @@ bool SceneSession::SetPosition(const AuthoredObjectHandle &handle, uint64_t expe
     {
         return false;
     }
-    m_positionUndo = PositionUndo{handle.m_value, m_document.Clone()};
-    m_document = std::move(candidate);
-    SyncObjectHandles();
+    Commit(std::move(candidate), {}, handle.m_value);
     m_error.clear();
     return true;
 }
@@ -251,20 +249,120 @@ bool SceneSession::UndoPosition(const AuthoredObjectHandle &handle, uint64_t exp
         m_error = "Fix the invalid transform before undoing.";
         return false;
     }
-    if (!ResolveObjectHandle(handle) || !m_positionUndo || m_positionUndo->handleValue != handle.m_value)
+    if (!ResolveObjectHandle(handle) || m_undo.empty() || m_undo.back().positionHandle != handle.m_value)
     {
         m_error = "No undoable position edit exists for this object handle.";
+        return false;
+    }
+    return Step(m_undo, m_redo, "undo", {});
+}
+
+bool SceneSession::Undo(const PreparePreview &prepare)
+{
+    return Step(m_undo, m_redo, "undo", prepare);
+}
+
+bool SceneSession::Redo(const PreparePreview &prepare)
+{
+    return Step(m_redo, m_undo, "redo", prepare);
+}
+
+bool SceneSession::Undo(uint64_t expectedRevision)
+{
+    if (expectedRevision != m_revision)
+    {
+        m_error = "Scene revision conflict";
+        return false;
+    }
+    return Undo();
+}
+
+bool SceneSession::Redo(uint64_t expectedRevision)
+{
+    if (expectedRevision != m_revision)
+    {
+        m_error = "Scene revision conflict";
+        return false;
+    }
+    return Redo();
+}
+
+void SceneSession::Commit(SceneDocument &&candidate, const std::string &mergeKey,
+                          std::optional<uint64_t> positionHandle)
+{
+    // A run of edits to one text field (one keystroke each) undoes as a single step.
+    const bool merge = !mergeKey.empty() && mergeKey == m_mergeKey && !m_undo.empty();
+    if (!merge)
+    {
+        m_undo.push_back(HistoryEntry{std::move(m_document), m_stateId, positionHandle});
+        if (m_undo.size() > MaxHistory)
+        {
+            m_undo.erase(m_undo.begin());
+        }
+    }
+    m_redo.clear();
+    m_mergeKey = mergeKey;
+    m_document = std::move(candidate);
+    m_stateId = m_nextStateId++;
+    SyncObjectHandles();
+}
+
+bool SceneSession::Step(std::vector<HistoryEntry> &from, std::vector<HistoryEntry> &to, const char *verb,
+                        const PreparePreview &prepare)
+{
+    if (!m_document.IsLoaded())
+    {
+        m_error = "No scene is open";
+        return false;
+    }
+    if (!m_invalidTransforms.empty())
+    {
+        m_error = std::string("Fix the invalid transform before you ") + verb + ".";
+        return false;
+    }
+    if (from.empty())
+    {
+        m_error = std::string("Nothing to ") + verb + ".";
+        return false;
+    }
+    auto candidate = from.back().document.Clone();
+    candidate.SetDirty(from.back().stateId != m_savedStateId);
+    try
+    {
+        if (prepare && !prepare(candidate.Snapshot(), m_error))
+        {
+            return false;
+        }
+    }
+    catch (const std::exception &error)
+    {
+        m_error = error.what();
         return false;
     }
     if (!AdvanceRevision())
     {
         return false;
     }
-    m_document = std::move(m_positionUndo->before);
-    m_positionUndo.reset();
+    HistoryEntry restored = std::move(from.back());
+    from.pop_back();
+    // The entry moving the other way keeps the restored entry's position marker, so a redo of
+    // an undone position edit can again be undone with UndoPosition.
+    to.push_back(HistoryEntry{std::move(m_document), m_stateId, restored.positionHandle});
+    m_document = std::move(candidate);
+    m_stateId = restored.stateId;
+    m_mergeKey.clear();
     SyncObjectHandles();
     m_error.clear();
     return true;
+}
+
+void SceneSession::ClearHistory()
+{
+    m_undo.clear();
+    m_redo.clear();
+    m_mergeKey.clear();
+    m_stateId = m_nextStateId++;
+    m_savedStateId = 0;
 }
 
 bool SceneSession::SetPositionText(const std::string &name, size_t axis, const std::string &text)
@@ -331,9 +429,7 @@ bool SceneSession::SetTransformText(const std::string &name, const std::string &
         {
             return false;
         }
-        m_document = std::move(candidate);
-        m_positionUndo.reset();
-        SyncObjectHandles();
+        Commit(std::move(candidate), name + "/" + group + "/" + axes[axis]);
         m_error.clear();
         m_invalidTransforms.erase({name, draftAxis});
         if (!m_invalidTransforms.empty())
@@ -431,9 +527,7 @@ bool SceneSession::Edit(const std::function<bool(SceneDocument &)> &operation, c
     {
         return false;
     }
-    m_document = std::move(candidate);
-    m_positionUndo.reset();
-    SyncObjectHandles();
+    Commit(std::move(candidate));
     m_error.clear();
     return true;
 }

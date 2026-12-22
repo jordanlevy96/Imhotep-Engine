@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Scene undo/redo** (#31): 100-step history for every scene edit, in the editor (shortcuts and buttons) and the MCP (`undo_scene_edit`, `redo_scene_edit`)
 - **Editor scene authoring** (#18): open, edit, create, and save authored YAML scenes
   - Guarded open/save, transform edits, scene creation, and assignment of existing resources
   - Scene module/capability settings and owned Play/Stop sessions that never write runtime entities back to YAML

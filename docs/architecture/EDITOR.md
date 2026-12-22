@@ -10,6 +10,14 @@ The Scene view can create, open, and save scene YAML. It supports adding objects
 
 The Game view can select an existing game configuration and play the saved scene in a separate process. The editor tracks and stops the process it starts. Runtime gameplay uses its own registry and Lua state; unsaved editor changes do not become the runtime scene.
 
+## Undo and redo
+
+`SceneSession` keeps the last 100 scene states, shared with the MCP session tools.
+
+- Undo: Ctrl/Cmd+Z. Redo: Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y. The Scene view also has Undo/Redo.
+- One run of typing in a field is one step.
+- Open and New clear the history. Undoing past a save marks the scene unsaved.
+
 Current flow diagrams: [Editor interaction](diagrams/editor-current-flow.mmd) and [play session](diagrams/editor-play-flow.mmd).
 
 ## Viewport

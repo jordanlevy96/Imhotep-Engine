@@ -30,6 +30,8 @@ return {
         },
         scene = {
             name = "Scene",
+            canUndo = false,
+            canRedo = false,
             objectName = "",
             script = "",
             shader = "",

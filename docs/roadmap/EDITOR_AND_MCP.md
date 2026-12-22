@@ -1,0 +1,17 @@
+# Editor and MCP plan
+
+> **Roadmap**, not current behavior. See [Editor](../architecture/EDITOR.md) and [MCP server](../guides/MCP_SERVER.md).
+
+Goal: an AI agent builds and edits games through the MCP, in the same editor a person uses, and every change can be undone.
+
+Today the editor and MCP share `SceneSession`. MCP sessions are headless, only move objects and can't save; the live editor is read-only over the snapshot socket.
+
+| # | Step | Size | Notes |
+|---|------|------|-------|
+| 1 | Undo/redo | Small | Done (#31). |
+| 2 | MCP authoring | Small–medium | Bind the editor's existing `SceneSession` edits; add save. |
+| 3 | Live editor edits | Medium | Edit commands over the editor socket, same revision checks. |
+| 4 | Feedback tools | Medium | Validate, play headless with logs, screenshot (reuse scenario capture). |
+| 5 | Object edits | Small each | Delete, rename, duplicate, rotation, parenting. |
+| 6 | Lua script files | Medium | Create and edit scripts under the resource root. |
+| 7 | Windows socket | Medium | Snapshot socket is Unix-only. |

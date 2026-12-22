@@ -70,6 +70,8 @@ private:
     // Swap authored preview entities only after the session accepts the candidate.
     bool ApplySceneOperation(const std::function<bool(const SceneSession::PreparePreview &)> &operation,
                              const std::string &selectedName = "");
+    /// Undoes (or redoes) one authored scene edit and rebuilds the preview entities.
+    void StepSceneHistory(bool redo);
     void SaveSceneDocument(bool saveAs = false);
     void UpdateSceneStatus();
     // Negative index adds; otherwise direction is -1/0/+1 for move up/remove/move down.
