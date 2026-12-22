@@ -39,7 +39,20 @@ None of these are bugs; they are per-entity costs that grow with entity count.
 
 Lessons from large simulation games (Factorio, Satisfactory), not yet checked against measurements here.
 
-- **Measure first.** Add a stress scene with thousands of entities and per-system timings. An MCP tool that runs it and returns the numbers fits the editor and MCP work.
+- **Measure first.** Done: see [Baseline](#baseline).
 - **Sleeping entities.** Give the ECS an active flag or active set so systems skip idle entities.
 - **Hot loops in C++.** Calling Lua `process` per entity per tick will be the first limit. Move bulk updates into C++ systems over packed arrays, with Lua setting rules and reacting to events.
 - **Batching.** Draw identical meshes together; see [Rendering and timing](RENDERING_AND_TIMING.md).
+
+## Baseline
+
+`imhotep-stress-bench` (MCP: `run_stress_benchmark`, see [MCP server](../guides/MCP_SERVER.md)) builds a seeded scene headless: one root per four children, 20% of entities with a Lua `process()`, 50% with an active tween. Mean ms per 60 Hz tick over 600 ticks, Release build on a 4-core Linux cloud container, December 2026. Render is not included.
+
+| Entities | Script (20%) | Tween (50%) | Hierarchy | Tick mean | Tick p95 |
+|---------:|------:|------:|------:|------:|------:|
+| 1,000 | 0.06 | 0.01 | 0.05 | 0.12 | 0.20 |
+| 5,000 | 0.26 | 0.06 | 0.23 | 0.56 | 0.60 |
+| 10,000 | 0.60 | 0.14 | 0.50 | 1.24 | 1.51 |
+| 50,000 | 2.80 | 0.70 | 2.49 | 6.00 | 6.59 |
+
+Costs grow linearly with entity count. Extrapolating, these CPU systems alone would fill a 16.7 ms tick at roughly 130,000 entities in this mix. Render (one draw call per entity, not measured here) is probably the earlier limit. Rerun after ECS changes and compare.

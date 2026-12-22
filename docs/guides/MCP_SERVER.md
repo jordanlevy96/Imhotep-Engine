@@ -25,6 +25,12 @@ Omit `--read-only` and add `--session-module-dir "$PWD/build"` to also expose he
 
 Session tools: `open_edit_session`, `inspect_edit_session`, `set_scene_position`, `undo_scene_edit`, `redo_scene_edit`, `undo_scene_position` (older, position only) and `close_edit_session`. Changes take the current `expected_revision`. Nothing is written to disk.
 
+## Stress benchmark
+
+Add `--stress-bench "$PWD/build/imhotep-stress-bench"` (any mode) to expose `run_stress_benchmark`. It builds a seeded scene of thousands of entities headless, runs it for N fixed 60 Hz ticks, and returns JSON with ms per tick (mean, p50, p95, max) and entity counts for `ScriptSystem`, `TweenSystem` and `HierarchySystem`, plus the whole tick. It runs in its own process and writes no files. `RenderSystem` is not measured (it needs a GL context).
+
+Arguments (all optional): `entities` (default 5000, up to 200000), `ticks` (300), `warmup_ticks` (10), `scripted_percent` (20), `tweened_percent` (50), `children_per_root` (4), `seed` (1). The same numbers work as flags on the executable, e.g. `./build/imhotep-stress-bench --entities 20000 --ticks 600`.
+
 ## Live Editor
 
 The Editor can answer snapshot requests for its currently authored (possibly unsaved) scene, and apply edits to it, over a same-user Unix-domain socket. It is off unless started with `--mcp-snapshot-socket`; Windows is not supported. The socket path must be absolute, inside an existing directory owned by the current user with mode `0700`, and its parent must not traverse a symlink. The Editor removes the socket on shutdown.
@@ -69,6 +75,7 @@ cmake --build build --target imhotep-scene-inspect imhotep_scene_session --paral
 uv run --project tools/mcp python tests/MCPReadOnlyProtocolTests.py build/imhotep-scene-inspect
 uv run --project tools/mcp python tests/MCPProtocolTests.py build/imhotep-scene-inspect
 uv run --project tools/mcp python tests/MCPActiveEditorProtocolTests.py build/imhotep-scene-inspect
+uv run --project tools/mcp python tests/MCPStressBenchmarkProtocolTests.py build/imhotep-scene-inspect build/imhotep-stress-bench
 ```
 
-These cover initialization, tool discovery, saved-scene and resource calls, malformed input, missing or invalid scenes, path boundaries, and the live Editor snapshot and edit tools. CI runs the last two. The CTest suite also includes `mcp.scene-inspect-boundaries`, `editor.snapshot-ipc` (binds a real owner-only socket and fails if it can't), and `editor.snapshot-ipc-paths` (path validation only, no socket).
+These cover initialization, tool discovery, saved-scene and resource calls, malformed input, missing or invalid scenes, path boundaries, the live Editor snapshot and edit tools, and the stress benchmark. CI runs the last three. The CTest suite also includes `mcp.scene-inspect-boundaries`, `perf.stress-benchmark`, `perf.stress-bench-cli`, `editor.snapshot-ipc` (binds a real owner-only socket and fails if it can't), and `editor.snapshot-ipc-paths` (path validation only, no socket).

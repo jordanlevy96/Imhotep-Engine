@@ -17,6 +17,7 @@ from project_files import contained_path, list_resources as enumerate_resources
 from editor_snapshot_client import (SnapshotError, inspect_editor_scene as fetch_editor_snapshot,
                                     set_editor_position as send_editor_position,
                                     step_editor_history)
+from stress_benchmark import register_stress_benchmark_tool
 
 
 def make_server(project_root: Path, resource_root: Path, helper: Path, session_module,
@@ -257,13 +258,17 @@ def main() -> None:
                         help="expose only inspect_scene and list_resources; do not load the editing binding")
     parser.add_argument("--editor-snapshot-socket", type=Path,
                         help="optional existing owner-only Unix socket from an explicitly launched Editor")
+    parser.add_argument("--stress-bench", type=Path,
+                        help="optional imhotep-stress-bench executable; adds the run_stress_benchmark tool")
     args = parser.parse_args()
     try:
         project_root = args.project_root.resolve(strict=True)
         resource_root = args.resource_root.resolve(strict=True)
         helper = args.scene_helper.resolve(strict=True)
+        stress_bench = args.stress_bench.resolve(strict=True) if args.stress_bench else None
         session_module_dir = args.session_module_dir.resolve(strict=True) if args.session_module_dir else None
         if (not project_root.is_dir() or not resource_root.is_dir() or not helper.is_file() or
+                (stress_bench is not None and not stress_bench.is_file()) or
                 (not args.read_only and (session_module_dir is None or not session_module_dir.is_dir()))):
             raise ValueError("project/resource roots must be directories and the scene helper and required module directory must exist")
         # The resource root must itself be inside the selected project root.
@@ -279,9 +284,12 @@ def main() -> None:
         except ImportError as exc:
             print(f"could not load C++ SceneSession binding: {exc}", file=sys.stderr)
             raise SystemExit(2)
-    make_server(project_root, resource_root, helper, session_module,
-                editor_snapshot_socket=args.editor_snapshot_socket,
-                read_only_only=args.read_only).run(transport="stdio")
+    server = make_server(project_root, resource_root, helper, session_module,
+                         editor_snapshot_socket=args.editor_snapshot_socket,
+                         read_only_only=args.read_only)
+    if stress_bench is not None:
+        register_stress_benchmark_tool(server, stress_bench)
+    server.run(transport="stdio")
 
 
 if __name__ == "__main__":
