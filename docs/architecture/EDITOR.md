@@ -12,7 +12,11 @@ The Game view can select an existing game configuration and play the saved scene
 
 ## Undo and redo
 
-Every authored scene edit goes through `SceneSession`, which keeps the last 100 states. Ctrl+Z (Cmd+Z on macOS) undoes, and Ctrl+Shift+Z or Ctrl+Y redoes; the Scene view also shows Undo and Redo when they are available. Typing into one transform field counts as one step. A new edit clears the redo steps. Opening or creating a scene clears the history; saving keeps it, and undoing past the save marks the scene unsaved again. An invalid transform field blocks undo until it is fixed or discarded. The same history backs the MCP `undo_scene_edit` and `redo_scene_edit` tools.
+`SceneSession` keeps the last 100 scene states, shared with the MCP session tools.
+
+- Undo: Ctrl/Cmd+Z. Redo: Ctrl/Cmd+Shift+Z or Ctrl+Y. The Scene view also has Undo/Redo.
+- One run of typing in a field is one step.
+- Open and New clear the history. Undoing past a save marks the scene unsaved.
 
 Current flow diagrams: [Editor interaction](diagrams/editor-current-flow.mmd) and [play session](diagrams/editor-play-flow.mmd).
 
@@ -29,7 +33,5 @@ The viewport is hidden when the active view is not `scene`. Its size follows the
 - `src/editor/SceneDocument.cpp`, `SceneSession.cpp`, and `PlaySession.cpp` — scene files, edits, and owned game process.
 - `res/ui/editor.html`, `res/ui/styles/editor.css`, and `res/ui/state/editor.lua` — editor interface.
 - `res/conf/editor_settings.yaml` — editor configuration.
-
-Planned editor and MCP work: [Editor and MCP plan](../roadmap/EDITOR_AND_MCP.md).
 
 The editor and viewport use the main thread's OpenGL context. Keep their OpenGL work on that thread. The UI Template view still has gaps in text editing and error recovery; selecting a template and seeing a preview does not guarantee that every editing control works end to end.

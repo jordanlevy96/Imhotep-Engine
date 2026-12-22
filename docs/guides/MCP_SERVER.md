@@ -23,7 +23,7 @@ uv run --project tools/mcp python tools/mcp/imhotep_server.py \
 
 Omit `--read-only` and add `--session-module-dir "$PWD/build"` to also expose headless, revision-checked, in-memory scene edit sessions. This needs the Python-enabled build and the `imhotep_scene_session` module built against the same Python ABI as the MCP environment. Find that interpreter with `uv python find --project tools/mcp` and configure CMake with `-DPython3_EXECUTABLE=<it>` if needed.
 
-Session tools: `open_edit_session`, `inspect_edit_session`, `set_scene_position`, `undo_scene_edit`, `redo_scene_edit`, `undo_scene_position` and `close_edit_session`. Every edit, undo and redo takes the session's current `expected_revision` and advances it by one. `undo_scene_edit` and `redo_scene_edit` step through the session's history (up to 100 edits) and return the new revision, `undo_depth`, `redo_depth` and object handles. `undo_scene_position` is the older form: it undoes only when the newest edit was a position edit to the given handle. Sessions stay in memory; nothing is written to disk.
+Session tools: `open_edit_session`, `inspect_edit_session`, `set_scene_position`, `undo_scene_edit`, `redo_scene_edit`, `undo_scene_position` (older, position only) and `close_edit_session`. Changes take the current `expected_revision`. Nothing is written to disk.
 
 ## Live Editor snapshots
 

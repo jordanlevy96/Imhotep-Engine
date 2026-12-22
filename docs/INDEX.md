@@ -21,7 +21,7 @@ Source code and CMake configuration win where they differ from these notes.
 
 ## Plans
 
-- [Editor and MCP plan](roadmap/EDITOR_AND_MCP.md) — ordered next steps for scene authoring and agent tools.
+- [Editor and MCP plan](roadmap/EDITOR_AND_MCP.md) — next steps for scene authoring and agent tools.
 
 ## History and credits
 
