@@ -133,7 +133,7 @@ def set_editor_position(endpoint: Path, document_identity: str, expected_revisio
             raise SnapshotError("position coordinates must be finite numbers.")
         coordinates.append(repr(float(value)))
     command = f"{_edit_prefix('set_position', document_identity, expected_revision)} {' '.join(coordinates)} {object_name}\n"
-    return _request(endpoint, command.encode("utf-8"))
+    return _edit_request(endpoint, command.encode("utf-8"))
 
 
 def step_editor_history(endpoint: Path, document_identity: str, expected_revision: int, redo: bool) -> dict:
@@ -143,7 +143,18 @@ def step_editor_history(endpoint: Path, document_identity: str, expected_revisio
         The Editor snapshot after the step, including its new revision.
     """
     command = f"{_edit_prefix('redo' if redo else 'undo', document_identity, expected_revision)}\n"
-    return _request(endpoint, command.encode("utf-8"))
+    return _edit_request(endpoint, command.encode("utf-8"))
+
+
+def _edit_request(endpoint: Path, command: bytes) -> dict:
+    try:
+        return _request(endpoint, command)
+    except SnapshotError as exc:
+        if "timed out" in str(exc):
+            # The Editor may have claimed the edit and still be applying it.
+            raise SnapshotError("Live Editor edit timed out and may still have been applied; "
+                                "call inspect_editor_scene to check the current revision before retrying.") from exc
+        raise
 
 
 def _request(endpoint: Path, command: bytes) -> dict:
