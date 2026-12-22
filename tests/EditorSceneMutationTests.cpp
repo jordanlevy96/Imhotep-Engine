@@ -220,6 +220,33 @@ int main()
         history.DiscardInvalidTransformDrafts("crate");
         Require(history.Undo(), "undo failed after discarding the draft");
 
+        // Live position edits by name (from MCP): revision-checked, one undo step each, blocked by drafts.
+        const auto crateX = [&history]()
+        {
+            for (const auto &object : history.Snapshot()["scene"]["objects"])
+            {
+                if (object["name"].as<std::string>() == "crate")
+                {
+                    return object["transform"]["pos"]["x"].as<double>();
+                }
+            }
+            throw std::runtime_error("crate missing");
+        };
+        Require(history.SetPositionText("crate", 0, "7"), "field edit before live edit rejected");
+        const uint64_t liveStart = history.GetRevision();
+        const size_t liveDepth = history.GetUndoDepth();
+        Require(!history.SetPosition("crate", liveStart - 1, 1, 2, 3), "stale live edit accepted");
+        Require(!history.SetPosition("missing", liveStart, 1, 2, 3), "live edit of a missing object accepted");
+        Require(history.GetRevision() == liveStart, "rejected live edit changed revision");
+        Require(history.SetPosition("crate", liveStart, 1, 2, 3) && crateX() == 1, "live edit failed");
+        Require(history.GetRevision() == liveStart + 1, "live edit did not advance revision once");
+        Require(history.GetUndoDepth() == liveDepth + 1, "live edit merged into the typing step");
+        Require(history.Undo() && crateX() == 7, "undo did not restore the position before the live edit");
+        Require(history.Redo() && crateX() == 1, "redo did not reapply the live edit");
+        Require(!history.SetPositionText("crate", 2, "abc"), "invalid draft accepted");
+        Require(!history.SetPosition("crate", history.GetRevision(), 4, 5, 6), "live edit ran over an invalid draft");
+        history.DiscardInvalidTransformDrafts("crate");
+
         // History is bounded, and opening a document clears it.
         for (size_t i = 0; i < SceneSession::MaxHistory + 5; ++i)
         {

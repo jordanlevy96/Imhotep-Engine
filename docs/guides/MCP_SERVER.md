@@ -33,9 +33,15 @@ Session tools:
 
 Every edit and save takes the current `expected_revision`; object tools take the session's opaque object handle. Edits go through the same `SceneSession` as the Editor and stay in memory until saved. A deleted object that is restored by undo gets a new handle.
 
-## Live Editor snapshots
+## Stress benchmark
 
-The Editor can answer read-only snapshot requests for its currently authored (possibly unsaved) scene over a same-user Unix-domain socket. It is off unless started with `--mcp-snapshot-socket`; Windows is not supported. The socket path must be absolute, inside an existing directory owned by the current user with mode `0700`, and its parent must not traverse a symlink. The Editor removes the socket on shutdown.
+Add `--stress-bench "$PWD/build/imhotep-stress-bench"` (any mode) to expose `run_stress_benchmark`. It builds a seeded scene of thousands of entities headless, runs it for N fixed 60 Hz ticks, and returns JSON with ms per tick (mean, p50, p95, max) and entity counts for `ScriptSystem`, `TweenSystem` and `HierarchySystem`, plus the whole tick. It runs in its own process and writes no files. `RenderSystem` is not measured (it needs a GL context).
+
+Arguments (all optional): `entities` (default 5000, up to 200000), `ticks` (300), `warmup_ticks` (10), `scripted_percent` (20), `tweened_percent` (50), `children_per_root` (4), `seed` (1). The same numbers work as flags on the executable, e.g. `./build/imhotep-stress-bench --entities 20000 --ticks 600`.
+
+## Live Editor
+
+The Editor can answer snapshot requests for its currently authored (possibly unsaved) scene, and apply edits to it, over a same-user Unix-domain socket. It is off unless started with `--mcp-snapshot-socket`; Windows is not supported. The socket path must be absolute, inside an existing directory owned by the current user with mode `0700`, and its parent must not traverse a symlink. The Editor removes the socket on shutdown.
 
 From `build/`:
 
@@ -46,13 +52,28 @@ socket_path="$(cd "$snapshot_dir" && pwd -P)/editor.sock"   # pwd -P: /tmp is a 
 ./imhotep-editor --mcp-snapshot-socket "$socket_path"
 ```
 
-Once a scene is open, start the server in session mode with `--editor-snapshot-socket "$socket_path"`. Only then is `inspect_editor_scene` registered; its result is labeled as a live, possibly unsaved snapshot. It is not available in read-only mode.
+Once a scene is open, start the server in session mode with `--editor-snapshot-socket "$socket_path"`. Only then are the live tools registered; none are available in read-only mode.
+
+- `inspect_editor_scene`: the open scene's YAML, `document_identity` and `revision`, labeled as live and possibly unsaved.
+- `set_editor_position`: moves an object in the open scene. It shows in the viewport and inspector at once.
+- `undo_editor_edit`, `redo_editor_edit`: step the Editor's own history, whoever made the edit.
+
+Edits take the `document_identity` and `expected_revision` from the last inspect or edit, and are refused if the person changed the scene or opened another one since. Each MCP edit is one step in the Editor's undo history, so Ctrl/Cmd+Z undoes it. Nothing is saved.
 
 Troubleshooting: don't loosen the directory's permissions to fix a bind failure. In a sandbox, `Operation not permitted` on bind/connect means the Editor and client need the host's local-socket access. XPC warnings on macOS alone don't mean startup failed; look for the Editor main-loop and snapshot IPC startup log lines.
 
 ### Socket protocol
 
-The client sends exactly `snapshot\n`, then half-closes its write side. The reply starts with `IMHOTEP_SNAPSHOT/1 OK` plus byte lengths for the document identity, path, and YAML body, or `IMHOTEP_SNAPSHOT/1 ERROR` plus an error-body length. The Editor's main thread services requests; one not serviced within 1.5 seconds times out.
+The client sends one line, then half-closes its write side:
+
+```
+snapshot
+edit/1 set_position <identity> <revision> <x> <y> <z> <object name to end of line>
+edit/1 undo <identity> <revision>
+edit/1 redo <identity> <revision>
+```
+
+The reply to every request is the scene after it starts with `IMHOTEP_SNAPSHOT/1 OK` plus byte lengths for the document identity, path, and YAML body (revision and dirty flag included), or `IMHOTEP_SNAPSHOT/1 ERROR` plus an error-body length. The Editor's main thread services requests; one not serviced within 1.5 seconds times out.
 
 ## Tests
 
@@ -62,6 +83,7 @@ cmake --build build --target imhotep-scene-inspect imhotep_scene_session --paral
 uv run --project tools/mcp python tests/MCPReadOnlyProtocolTests.py build/imhotep-scene-inspect
 uv run --project tools/mcp python tests/MCPProtocolTests.py build/imhotep-scene-inspect
 uv run --project tools/mcp python tests/MCPActiveEditorProtocolTests.py build/imhotep-scene-inspect
+uv run --project tools/mcp python tests/MCPStressBenchmarkProtocolTests.py build/imhotep-scene-inspect build/imhotep-stress-bench
 ```
 
-These cover initialization, tool discovery, saved-scene and resource calls, malformed input, missing or invalid scenes, path boundaries, and the live Editor snapshot. CI runs the last two. The CTest suite also includes `mcp.scene-inspect-boundaries`, `editor.snapshot-ipc` (binds a real owner-only socket and fails if it can't), and `editor.snapshot-ipc-paths` (path validation only, no socket).
+These cover initialization, tool discovery, saved-scene and resource calls, malformed input, missing or invalid scenes, path boundaries, the live Editor snapshot and edit tools, and the stress benchmark. CI runs the last three. The CTest suite also includes `mcp.scene-inspect-boundaries`, `perf.stress-benchmark`, `perf.stress-bench-cli`, `editor.snapshot-ipc` (binds a real owner-only socket and fails if it can't), and `editor.snapshot-ipc-paths` (path validation only, no socket).

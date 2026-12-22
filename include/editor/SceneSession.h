@@ -93,6 +93,11 @@ public:
     bool SetPosition(const AuthoredObjectHandle &handle, uint64_t expectedRevision,
                      double x, double y, double z);
 
+    /// Revision-checked position edit by object name, for clients outside the Editor (live MCP edits).
+    /// Each call is its own undo step; rejects stale revisions and pending invalid field drafts.
+    bool SetPosition(const std::string &name, uint64_t expectedRevision, double x, double y, double z,
+                     const PreparePreview &prepare = {});
+
     /// Restores the last handle-based position edit if it is still the newest history entry and
     /// the handle and revision match. Kept for existing MCP clients; Undo() covers every edit.
     bool UndoPosition(const AuthoredObjectHandle &handle, uint64_t expectedRevision);
