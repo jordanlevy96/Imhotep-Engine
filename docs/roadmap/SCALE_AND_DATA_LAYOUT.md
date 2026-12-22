@@ -1,4 +1,4 @@
-# ECS data layout
+# Scale and ECS data layout
 
 > **Design history / roadmap.** Findings from a code read of `develop` at `d8f5d30` (December 2026). Not profiled. Source code wins where it differs.
 
@@ -34,3 +34,12 @@ None of these are bugs; they are per-entity costs that grow with entity count.
    ```
 2. **Plain-data components** (medium). Replace per-entity uniform maps and `std::function` callbacks with small handles or enums, and recompute world transforms only when they change.
 3. **Reusable IDs and registered component types** (medium). Recycle entity IDs with a generation counter, and look up component sets through a type-indexed table instead of fixed members.
+
+## Other scale ideas
+
+Lessons from large simulation games (Factorio, Satisfactory), not yet checked against measurements here.
+
+- **Measure first.** Add a stress scene with thousands of entities and per-system timings. An MCP tool that runs it and returns the numbers fits the editor and MCP work.
+- **Sleeping entities.** Give the ECS an active flag or active set so systems skip idle entities.
+- **Hot loops in C++.** Calling Lua `process` per entity per tick will be the first limit. Move bulk updates into C++ systems over packed arrays, with Lua setting rules and reacting to events.
+- **Batching.** Draw identical meshes together; see [Rendering and timing](RENDERING_AND_TIMING.md).
