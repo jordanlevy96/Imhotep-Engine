@@ -38,11 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Identical HTML submissions are no longer re-rendered, and template parses are cached (#26)
 - The UI picks a monospace font available on macOS, Linux, or Windows (#26)
 - CI no longer uses macOS runners; release builds are Linux and Windows only (#27)
+- Systems loop over packed component arrays with `Registry::ForEach` instead of copying ID lists; entities destroyed mid-loop are dead at once and removed when the loop ends. At 50k entities a tick is about 11% faster (tweens 34%, hierarchy 17%; `imhotep-stress-bench`, #33)
 
 ### Fixed
 - Lua scene and script load failures now propagate and abort scene loading (#12)
 - Engine subsystems shut down in dependency order, with GL resources released while the context is current (#14)
 - Registry tracks entity liveness so destroyed entities are excluded from lookups and counts (#15)
+- Destroying an entity from a script or tween callback during a system pass no longer throws or touches moved components
 - Re-adding a component to an entity updates it in place instead of duplicating it (#13)
 - Opening a scene rejects malformed `components` lists and entries (#21)
 - Segfault on every exit: the Lua VM now closes before the GL context is destroyed (#24)

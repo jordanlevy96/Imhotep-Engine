@@ -18,6 +18,7 @@
 
 #include <yaml-cpp/yaml.h>
 #include <stdexcept>
+#include <vector>
 
 /// Entity unique identifier (size_t index)
 typedef size_t EntityID;
@@ -130,10 +131,30 @@ public:
     }
 
     /**
-     * @brief Get all entities with this component
-     * @return Vector of EntityIDs
+     * @brief Get a copy of all entities with this component
+     * @return Snapshot vector of EntityIDs
+     * @note Copies the list. Hot loops should use Entities() / Dense() or Registry::ForEach().
      */
     std::vector<EntityID> GetEntities() { return entities; };
+
+    /**
+     * @brief Entity IDs in dense order, parallel to Dense()
+     * @return Reference to the internal list (no copy); Entities()[i] owns Dense()[i]
+     */
+    const std::vector<EntityID> &Entities() const { return entities; }
+
+    /**
+     * @brief Components in dense (iteration) order
+     * @return Reference to the packed component array
+     * @warning Adding a component of this type may reallocate the array
+     */
+    std::vector<T> &Dense() { return dense; }
+    const std::vector<T> &Dense() const { return dense; }
+
+    /**
+     * @brief Number of components stored
+     */
+    size_t Size() const { return dense.size(); }
 
 private:
     size_t maxEntities = 100;  ///< Dynamic capacity (doubles as needed)
@@ -326,6 +347,69 @@ public:
     }
 
     /**
+     * @brief Call fn(EntityID, T&) for every live entity that has a T
+     *
+     * Walks the packed component array in order, with no ID-list copy and no
+     * per-entity lookup. Safe for callbacks that change the registry:
+     * - Entities destroyed during the loop are dead at once (IsEntityAlive,
+     *   HasComponent and GetEntityByName see that) and are skipped; their
+     *   components are removed when the outermost loop ends.
+     * - Components added during the loop are visited on the next call.
+     *
+     * @tparam T Component type to iterate
+     * @param fn Callable taking (EntityID, T&)
+     * @warning The T& is valid until fn adds a T to any entity (the array may grow).
+     *          Re-fetch by ID after a callback that can do that.
+     */
+    template <typename T, typename Fn>
+    void ForEach(Fn &&fn)
+    {
+        IterationScope scope(*this);
+        SparseSet<T> &set = GetComponentSet<T>();
+        const size_t count = set.Size();
+        for (size_t index = 0; index < count && index < set.Size(); ++index)
+        {
+            const EntityID id = set.Entities()[index];
+            if (!IsEntityAlive(id))
+            {
+                continue;
+            }
+            fn(id, set.Dense()[index]);
+        }
+    }
+
+    /**
+     * @brief Defers component removal of destroyed entities while alive
+     *
+     * Registry::ForEach opens one. Open one around any other loop over
+     * Entities()/Dense() whose body may destroy entities. Scopes nest; queued
+     * removals run when the outermost scope closes.
+     */
+    class IterationScope
+    {
+    public:
+        explicit IterationScope(Registry &registry) : m_registry(registry) { ++m_registry.m_iterationDepth; }
+        ~IterationScope()
+        {
+            if (--m_registry.m_iterationDepth == 0)
+            {
+                m_registry.FlushPendingDestroys();
+            }
+        }
+        IterationScope(const IterationScope &) = delete;
+        IterationScope &operator=(const IterationScope &) = delete;
+
+    private:
+        Registry &m_registry;
+    };
+
+    /**
+     * @brief Number of destroyed entities whose components await removal
+     * @return 0 outside an IterationScope
+     */
+    size_t GetPendingDestroyCount() const { return m_pendingDestroys.size(); }
+
+    /**
      * @brief Get component storage for type
      * @tparam T Component type
      * @return Reference to SparseSet<T>
@@ -382,6 +466,14 @@ public:
 private:
     EntityID i = 0;  ///< Next entity ID counter
     std::vector<bool> entityAlive; ///< EntityID -> current liveness
+    size_t m_iterationDepth = 0;                ///< Open IterationScopes
+    std::vector<EntityID> m_pendingDestroys;    ///< Dead entities whose components are not yet removed
+
+    /// Remove every component of a (dead) entity from storage
+    void RemoveAllComponents(EntityID id);
+
+    /// Remove components of entities destroyed inside an IterationScope
+    void FlushPendingDestroys();
     Registry(){};
     Registry(Registry const &) = delete;
     void operator=(Registry const &) = delete;

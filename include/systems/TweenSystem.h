@@ -46,9 +46,10 @@ private:
     /**
      * @brief Interpolate a single tween and invoke its callback
      * @param id Entity ID being animated
+     * @param tween The entity's Tween (from the packed array)
      * @param delta Time since last frame in seconds
      * @note Advances elapsed time, calculates interpolated value, calls Func()
      * @note Deactivates tween when elapsed >= Duration
      */
-    static void UpdateTween(EntityID id, float delta);
+    static void UpdateTween(EntityID id, Tween &tween, float delta);
 };

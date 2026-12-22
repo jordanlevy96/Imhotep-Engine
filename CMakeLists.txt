@@ -474,6 +474,10 @@ if(IMHOTEP_BUILD_TESTS)
         COMMAND imhotep-registry-liveness-tests
     )
 
+    add_executable(imhotep-registry-iteration-tests "tests/RegistryIterationTests.cpp")
+    target_link_libraries(imhotep-registry-iteration-tests PRIVATE core)
+    add_test(NAME engine.registry-iteration COMMAND imhotep-registry-iteration-tests)
+
     add_executable(imhotep-script-manager-shutdown-tests
         "tests/ScriptManagerShutdownTests.cpp"
     )
