@@ -1,12 +1,15 @@
-/** @file EditorSnapshotIpc.cpp Owner-thread snapshot IPC implementation. */
+/** @file EditorSnapshotIpc.cpp Owner-thread snapshot and live-edit IPC implementation. */
 #include "editor/EditorSnapshotIpc.h"
 
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <filesystem>
+#include <locale>
 #include <sstream>
 #include <utility>
 
@@ -26,6 +29,10 @@ struct EditorSnapshotIpc::PendingRequest
 {
     std::mutex mutex;
     std::condition_variable ready;
+    Request request;
+    /// Set once the owner thread starts the handler; a claimed request is never timed out,
+    /// so a client is not told an edit failed after the Editor applied it.
+    bool claimed = false;
     bool complete = false;
     Reply reply;
 };
@@ -150,6 +157,128 @@ namespace
         return SendAll(fd, header.str() + snapshot.documentIdentity + snapshot.path + yaml);
     }
 #endif
+}
+
+namespace
+{
+    /// Splits the next space-separated token; pos moves past the separator.
+    bool NextToken(const std::string &line, size_t &pos, std::string &token)
+    {
+        if (pos > line.size())
+        {
+            return false;
+        }
+        size_t end = line.find(' ', pos);
+        if (end == std::string::npos)
+        {
+            end = line.size();
+        }
+        token = line.substr(pos, end - pos);
+        pos = end + 1;
+        return !token.empty();
+    }
+
+    bool ParseRevision(const std::string &token, uint64_t &value)
+    {
+        const char *end = token.data() + token.size();
+        const auto result = std::from_chars(token.data(), end, value);
+        return result.ec == std::errc() && result.ptr == end;
+    }
+
+    bool ParseCoordinate(const std::string &token, double &value)
+    {
+        std::istringstream stream(token);
+        stream.imbue(std::locale::classic());
+        stream >> value;
+        return stream && stream.peek() == std::char_traits<char>::eof() && std::isfinite(value);
+    }
+}
+
+bool EditorSnapshotIpc::ParseRequest(const std::string &text, Request &request, std::string &error)
+{
+    if (text.empty() || text.back() != '\n')
+    {
+        error = "request must be one line ending in a newline";
+        return false;
+    }
+    const std::string line = text.substr(0, text.size() - 1);
+    for (const unsigned char character : line)
+    {
+        if (character < 0x20 || character == 0x7f)
+        {
+            error = "request must be one line without control characters";
+            return false;
+        }
+    }
+    Request parsed;
+    if (line == "snapshot")
+    {
+        request = parsed;
+        error.clear();
+        return true;
+    }
+    size_t pos = 0;
+    std::string version;
+    std::string operation;
+    std::string revision;
+    if (!NextToken(line, pos, version) || version != "edit/1")
+    {
+        error = "expected 'snapshot' or an 'edit/1' request";
+        return false;
+    }
+    if (!NextToken(line, pos, operation) || !NextToken(line, pos, parsed.documentIdentity) ||
+        !NextToken(line, pos, revision))
+    {
+        error = "edit request needs an operation, document identity, and expected revision";
+        return false;
+    }
+    if (parsed.documentIdentity.size() > 64 || !ParseRevision(revision, parsed.expectedRevision))
+    {
+        error = "edit request has an invalid document identity or revision";
+        return false;
+    }
+    if (operation == "undo" || operation == "redo")
+    {
+        if (pos <= line.size())
+        {
+            error = "undo and redo take no arguments after the revision";
+            return false;
+        }
+        parsed.kind = operation == "undo" ? Request::Kind::Undo : Request::Kind::Redo;
+    }
+    else if (operation == "set_position")
+    {
+        std::string coordinates[3];
+        for (auto &coordinate : coordinates)
+        {
+            if (!NextToken(line, pos, coordinate))
+            {
+                error = "set_position needs x, y, z, and an object name";
+                return false;
+            }
+        }
+        if (!ParseCoordinate(coordinates[0], parsed.x) || !ParseCoordinate(coordinates[1], parsed.y) ||
+            !ParseCoordinate(coordinates[2], parsed.z))
+        {
+            error = "set_position coordinates must be finite numbers";
+            return false;
+        }
+        parsed.object = pos <= line.size() ? line.substr(pos) : std::string();
+        if (parsed.object.empty() || parsed.object.size() > MaxObjectNameBytes)
+        {
+            error = "set_position needs an object name of at most 256 bytes";
+            return false;
+        }
+        parsed.kind = Request::Kind::SetPosition;
+    }
+    else
+    {
+        error = "unknown edit operation";
+        return false;
+    }
+    request = std::move(parsed);
+    error.clear();
+    return true;
 }
 
 EditorSnapshotIpc::~EditorSnapshotIpc()
@@ -294,6 +423,20 @@ bool EditorSnapshotIpc::Start(const std::string &endpoint, std::string &error)
 
 size_t EditorSnapshotIpc::ProcessPending(const SnapshotProvider &provider)
 {
+    return ProcessPendingRequests([&](const Request &request, SceneSession::AuthoredSnapshot &snapshot,
+                                      std::string &error)
+    {
+        if (request.kind != Request::Kind::Snapshot)
+        {
+            error = "this Editor accepts snapshot requests only";
+            return false;
+        }
+        return provider && provider(snapshot, error);
+    });
+}
+
+size_t EditorSnapshotIpc::ProcessPendingRequests(const RequestHandler &handler)
+{
     std::deque<std::shared_ptr<PendingRequest>> requests;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -312,11 +455,12 @@ size_t EditorSnapshotIpc::ProcessPending(const SnapshotProvider &provider)
             {
                 continue;
             }
+            request->claimed = true;
         }
         Reply reply;
         try
         {
-            reply.success = provider && provider(reply.snapshot, reply.error);
+            reply.success = handler && handler(request->request, reply.snapshot, reply.error);
             if (!reply.success && reply.error.empty())
             {
                 reply.error = "Editor is stopped or no authored scene is open.";
@@ -411,15 +555,16 @@ void EditorSnapshotIpc::HandleClient(int clientFd)
     }
     if (oversized)
     {
-        SendError(clientFd, "snapshot request is oversized");
-        return;
-    }
-    if (command != "snapshot\n")
-    {
-        SendError(clientFd, "expected the single request 'snapshot\\n'");
+        SendError(clientFd, "request is oversized");
         return;
     }
     auto request = std::make_shared<PendingRequest>();
+    std::string parseError;
+    if (!ParseRequest(command, request->request, parseError))
+    {
+        SendError(clientFd, parseError);
+        return;
+    }
     std::string rejection;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -449,9 +594,17 @@ void EditorSnapshotIpc::HandleClient(int clientFd)
         if (!request->ready.wait_for(lock, std::chrono::milliseconds(RequestTimeoutMs),
                                     [&]() { return request->complete; }))
         {
-            timedOut = true;
-            request->complete = true;
-            request->reply.error = "timed out waiting for the Editor owner thread";
+            if (request->claimed)
+            {
+                // The owner thread is applying it now; report what actually happened.
+                request->ready.wait(lock, [&]() { return request->complete; });
+            }
+            else
+            {
+                timedOut = true;
+                request->complete = true;
+                request->reply.error = "timed out waiting for the Editor owner thread";
+            }
         }
         reply = request->reply;
     }

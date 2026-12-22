@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Live editor edits from MCP** (#34): `set_editor_position`, `undo_editor_edit` and `redo_editor_edit` change the scene open in the editor, revision-checked and undoable there
 - **Stress benchmark**: `imhotep-stress-bench` builds a seeded scene of thousands of entities headless and prints per-system ms per tick as JSON; the MCP `run_stress_benchmark` tool runs it
 - **Scene undo/redo** (#31): 100-step history for every scene edit, in the editor (shortcuts and buttons) and the MCP (`undo_scene_edit`, `redo_scene_edit`)
 - **Editor scene authoring** (#18): open, edit, create, and save authored YAML scenes

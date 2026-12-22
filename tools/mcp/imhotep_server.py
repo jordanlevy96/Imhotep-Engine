@@ -14,7 +14,9 @@ import uuid
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 from project_files import contained_path, list_resources as enumerate_resources
-from editor_snapshot_client import SnapshotError, inspect_editor_scene as fetch_editor_snapshot
+from editor_snapshot_client import (SnapshotError, inspect_editor_scene as fetch_editor_snapshot,
+                                    set_editor_position as send_editor_position,
+                                    step_editor_history)
 from stress_benchmark import register_stress_benchmark_tool
 
 
@@ -97,6 +99,45 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
             except SnapshotError as exc:
                 raise ValueError(str(exc)) from exc
             return json.dumps(snapshot, indent=2)
+
+        def editor_edit_result(snapshot: dict) -> str:
+            # The YAML is left out to keep replies small; inspect_editor_scene returns it.
+            return json.dumps({
+                "source": "live_editor_authored_snapshot",
+                "document_identity": snapshot["document_identity"],
+                "revision": snapshot["revision"],
+                "dirty": snapshot["dirty"],
+                "scene_path": snapshot["scene_path"],
+                "saved_file": False,
+            }, indent=2)
+
+        @server.tool(annotations=in_memory)
+        def set_editor_position(object_name: str, document_identity: str, expected_revision: int,
+                                x: float, y: float, z: float) -> str:
+            """Move an object in the live Editor's open scene; it shows at once and Ctrl/Cmd+Z undoes it. Pass the document_identity and revision from inspect_editor_scene or the previous edit. Does not save."""
+            try:
+                return editor_edit_result(send_editor_position(
+                    editor_snapshot_socket, document_identity, expected_revision, object_name, x, y, z))
+            except SnapshotError as exc:
+                raise ValueError(str(exc)) from exc
+
+        @server.tool(annotations=in_memory)
+        def undo_editor_edit(document_identity: str, expected_revision: int) -> str:
+            """Undo the newest edit in the live Editor's scene, whether a person or MCP made it. Does not save."""
+            try:
+                return editor_edit_result(step_editor_history(
+                    editor_snapshot_socket, document_identity, expected_revision, redo=False))
+            except SnapshotError as exc:
+                raise ValueError(str(exc)) from exc
+
+        @server.tool(annotations=in_memory)
+        def redo_editor_edit(document_identity: str, expected_revision: int) -> str:
+            """Redo the newest undone edit in the live Editor's scene. Does not save."""
+            try:
+                return editor_edit_result(step_editor_history(
+                    editor_snapshot_socket, document_identity, expected_revision, redo=True))
+            except SnapshotError as exc:
+                raise ValueError(str(exc)) from exc
 
     # The first integration milestone intentionally has a narrower public surface:
     # saved files and resource names only. Keep the later in-memory authoring

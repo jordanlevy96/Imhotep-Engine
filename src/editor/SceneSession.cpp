@@ -237,6 +237,18 @@ bool SceneSession::SetPosition(const AuthoredObjectHandle &handle, uint64_t expe
     return true;
 }
 
+bool SceneSession::SetPosition(const std::string &name, uint64_t expectedRevision, double x, double y, double z,
+                               const PreparePreview &prepare)
+{
+    if (expectedRevision != m_revision)
+    {
+        m_error = "Scene revision conflict";
+        return false;
+    }
+    m_mergeKey.clear();
+    return Edit([&](SceneDocument &candidate) { return candidate.SetPosition(name, x, y, z); }, prepare);
+}
+
 bool SceneSession::UndoPosition(const AuthoredObjectHandle &handle, uint64_t expectedRevision)
 {
     if (expectedRevision != m_revision)
