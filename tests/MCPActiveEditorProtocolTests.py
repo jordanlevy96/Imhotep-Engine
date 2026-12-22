@@ -86,6 +86,65 @@ class TemporarySnapshotProvider:
             raise AssertionError(f"temporary snapshot provider failed: {self.failure}")
 
 
+class ScriptedEditProvider:
+    """Answers one connection per scripted (expected request, reply) pair, in order."""
+
+    def __init__(self, root: Path, script):
+        self.endpoint_dir = root / "s-edit"
+        self.endpoint_dir.mkdir(mode=0o700)
+        os.chmod(self.endpoint_dir, 0o700)
+        self.endpoint = self.endpoint_dir / "e"
+        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.listener.bind(str(self.endpoint))
+        os.chmod(self.endpoint, 0o600)
+        self.listener.listen(1)
+        self.listener.settimeout(8)
+        self.script = list(script)
+        self.seen = []
+        self.failure = None
+        self.worker = threading.Thread(target=self._serve, daemon=True)
+        self.worker.start()
+
+    def _serve(self):
+        try:
+            for expected, reply in self.script:
+                connection, _ = self.listener.accept()
+                with connection:
+                    connection.settimeout(3)
+                    request = bytearray()
+                    while True:
+                        chunk = connection.recv(512)
+                        if not chunk:
+                            break
+                        request.extend(chunk)
+                    self.seen.append(bytes(request))
+                    if bytes(request) != expected:
+                        raise AssertionError(f"unexpected Editor bridge request: {request!r}, expected {expected!r}")
+                    connection.sendall(reply)
+        except (OSError, TimeoutError, AssertionError) as exc:
+            self.failure = exc
+        finally:
+            self.listener.close()
+            try:
+                self.endpoint.unlink()
+            except FileNotFoundError:
+                pass
+
+    def close(self):
+        self.worker.join(timeout=6)
+        if self.failure is not None:
+            raise AssertionError(f"scripted edit provider failed: {self.failure}")
+
+
+def ok_frame(identity: bytes, revision: int, scene_path: bytes, body: bytes) -> bytes:
+    return (f"IMHOTEP_SNAPSHOT/1 OK {len(identity)} {revision} 1 {len(scene_path)} {len(body)}\n".encode("ascii") +
+            identity + scene_path + body)
+
+
+def error_frame(message: bytes) -> bytes:
+    return f"IMHOTEP_SNAPSHOT/1 ERROR {len(message)}\n".encode("ascii") + message
+
+
 @asynccontextmanager
 async def mcp_client(project: Path, endpoint: Path):
     stderr = tempfile.TemporaryFile(mode="w+t")
@@ -177,8 +236,45 @@ async def main():
             await expect_error(client, "timed out")
             assert time.monotonic() - started < 5.0
         timeout_provider.close()
+
+        # Live edits: the request names the document and revision, and the reply carries the new revision.
+        scene_path = str(saved_file).encode("utf-8")
+        edit_provider = ScriptedEditProvider(root, [
+            (b"edit/1 set_position unsaved-document-7 42 1.5 -2.0 300.0 Big Rock\n",
+             ok_frame(b"unsaved-document-7", 43, scene_path, b"name: Edited\n")),
+            (b"edit/1 undo unsaved-document-7 43\n",
+             ok_frame(b"unsaved-document-7", 44, scene_path, b"name: Undone\n")),
+            (b"edit/1 redo unsaved-document-7 43\n",
+             error_frame(b"Scene revision conflict: the Editor scene is at revision 44")),
+        ])
+        async with mcp_client(root, edit_provider.endpoint) as client:
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+            for name in ("set_editor_position", "undo_editor_edit", "redo_editor_edit"):
+                assert name in tools, f"{name} not registered"
+                assert tools[name].annotations.readOnlyHint is False
+                assert tools[name].annotations.destructiveHint is False
+            moved = await client.call_tool("set_editor_position", {
+                "object_name": "Big Rock", "document_identity": "unsaved-document-7", "expected_revision": 42,
+                "x": 1.5, "y": -2, "z": 300})
+            assert not moved.isError, moved
+            moved_state = json.loads(moved.content[0].text)
+            assert moved_state["revision"] == 43 and moved_state["dirty"] is True, moved_state
+            assert "scene_yaml" not in moved_state
+            undone = await client.call_tool("undo_editor_edit", {"document_identity": "unsaved-document-7",
+                                                                  "expected_revision": 43})
+            assert not undone.isError and json.loads(undone.content[0].text)["revision"] == 44, undone
+            stale = await client.call_tool("redo_editor_edit", {"document_identity": "unsaved-document-7",
+                                                                 "expected_revision": 43})
+            assert stale.isError and "revision conflict" in stale.content[0].text.lower(), stale
+            # Bad arguments are refused before anything reaches the Editor.
+            bad = await client.call_tool("set_editor_position", {
+                "object_name": "two\nlines", "document_identity": "unsaved-document-7", "expected_revision": 44,
+                "x": 0, "y": 0, "z": 0})
+            assert bad.isError and "one-line" in bad.content[0].text, bad
+        edit_provider.close()
+        assert len(edit_provider.seen) == 3
         assert saved_file.read_bytes() == saved_bytes
-        print("Live Editor MCP protocol tests passed (unsaved snapshot, missing/shutdown socket, malformed/oversized response, timeout)")
+        print("Live Editor MCP protocol tests passed (unsaved snapshot, live edits, missing/shutdown socket, malformed/oversized response, timeout)")
 
 
 asyncio.run(main())

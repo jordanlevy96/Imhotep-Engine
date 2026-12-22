@@ -20,6 +20,8 @@ async def main():
         (resources / "scenes").mkdir(parents=True)
         (resources / "models").mkdir()
         (resources / "models/cube.obj").write_text("v 0 0 0\n", encoding="utf-8")
+        (resources / "shaders").mkdir()
+        (resources / "shaders/Basic.shader").write_text("// fixture\n", encoding="utf-8")
         (resources / "scenes/valid.yaml").write_text(
             "name: ProtocolTest\nmetadata: {keep: yes}\nscene:\n  objects:\n"
             "    - name: light\n      extra: preserve\n      transform:\n"
@@ -52,7 +54,8 @@ async def main():
                 assert set(tool_map) == {
                     "inspect_scene", "list_resources", "open_edit_session", "inspect_edit_session",
                     "set_scene_position", "undo_scene_position", "close_edit_session",
-                    "undo_scene_edit", "redo_scene_edit",
+                    "undo_scene_edit", "redo_scene_edit", "create_edit_session", "add_scene_object",
+                    "delete_scene_object", "set_scene_component", "remove_scene_component", "save_edit_session",
                 }
                 assert tool_map["inspect_scene"].annotations.readOnlyHint is True
                 assert tool_map["inspect_edit_session"].annotations.readOnlyHint is True
@@ -61,6 +64,9 @@ async def main():
                 assert tool_map["undo_scene_edit"].annotations.readOnlyHint is False
                 assert tool_map["redo_scene_edit"].annotations.readOnlyHint is False
                 assert tool_map["close_edit_session"].annotations.destructiveHint is True
+                assert tool_map["save_edit_session"].annotations.destructiveHint is True
+                for name in ("add_scene_object", "delete_scene_object", "set_scene_component", "remove_scene_component"):
+                    assert tool_map[name].annotations.readOnlyHint is False, name
 
                 valid = await client.call_tool("inspect_scene", {"scene_path": "res/scenes/valid.yaml"})
                 assert not valid.isError
@@ -186,6 +192,79 @@ async def main():
                     "session_id": history_id, "expected_revision": True})
                 assert malformed_undo.isError
                 assert not (await client.call_tool("close_edit_session", {"session_id": history_id})).isError
+
+                # Authoring: build a new scene, edit components, undo a delete, then save.
+                async def call(tool, **arguments):
+                    result = await client.call_tool(tool, arguments)
+                    assert not result.isError, (tool, result.content[0].text)
+                    return json.loads(result.content[0].text)
+
+                def handle_of(state, name):
+                    return next(item["handle"] for item in state["objects"] if item["name"] == name)
+
+                created = await call("create_edit_session", scene_name="Authored")
+                authored_id = created["session_id"]
+                assert created["objects"] == [] and created["scene_path"] is None and created["dirty"]
+                assert (await client.call_tool("create_edit_session", {"scene_name": "bad name"})).isError
+                state = await call("add_scene_object", session_id=authored_id,
+                                   expected_revision=created["revision"], name="lamp")
+                state = await call("add_scene_object", session_id=authored_id,
+                                   expected_revision=state["revision"], name="crate")
+                duplicate = await client.call_tool("add_scene_object", {
+                    "session_id": authored_id, "expected_revision": state["revision"], "name": "crate"})
+                assert duplicate.isError
+                crate = handle_of(state, "crate")
+                missing_model = await client.call_tool("set_scene_component", {
+                    "session_id": authored_id, "object_handle": crate, "expected_revision": state["revision"],
+                    "component_type": "RenderComponent", "fields": {"shader": "Basic.shader", "model": "nope.obj"}})
+                assert missing_model.isError
+                state = await call("set_scene_component", session_id=authored_id, object_handle=crate,
+                                   expected_revision=state["revision"], component_type="Lighting",
+                                   fields={"shader": "Basic.shader", "model": "cube.obj", "light": "lamp"})
+                state = await call("set_scene_component", session_id=authored_id, object_handle=crate,
+                                   expected_revision=state["revision"], component_type="Lighting",
+                                   fields={"model": "./cube.obj"})
+                shown = await call("inspect_edit_session", session_id=authored_id)
+                assert "type: Lighting" in shown["scene_yaml"] and "light: lamp" in shown["scene_yaml"]
+                stale_component = await client.call_tool("remove_scene_component", {
+                    "session_id": authored_id, "object_handle": crate, "expected_revision": 1,
+                    "component_type": "Lighting"})
+                assert stale_component.isError
+                lamp_in_use = await client.call_tool("delete_scene_object", {
+                    "session_id": authored_id, "object_handle": handle_of(state, "lamp"),
+                    "expected_revision": state["revision"]})
+                assert lamp_in_use.isError
+                state = await call("remove_scene_component", session_id=authored_id, object_handle=crate,
+                                   expected_revision=state["revision"], component_type="Lighting")
+                before_delete = (await call("inspect_edit_session", session_id=authored_id))["scene_yaml"]
+                state = await call("delete_scene_object", session_id=authored_id,
+                                   object_handle=handle_of(state, "lamp"), expected_revision=state["revision"])
+                assert [item["name"] for item in state["objects"]] == ["crate"]
+                state = await call("undo_scene_edit", session_id=authored_id, expected_revision=state["revision"])
+                assert (await call("inspect_edit_session", session_id=authored_id))["scene_yaml"] == before_delete
+
+                # Save: a new scene needs a path; other existing files need overwrite; escapes are refused.
+                assert (await client.call_tool("save_edit_session", {
+                    "session_id": authored_id, "expected_revision": state["revision"]})).isError
+                for bad_path in ("../outside.yaml", "res/missing-dir/a.yaml", "res/scenes/a.txt"):
+                    assert (await client.call_tool("save_edit_session", {
+                        "session_id": authored_id, "expected_revision": state["revision"],
+                        "scene_path": bad_path})).isError, bad_path
+                assert (await client.call_tool("save_edit_session", {
+                    "session_id": authored_id, "expected_revision": state["revision"],
+                    "scene_path": "res/scenes/valid.yaml"})).isError
+                assert (resources / "scenes/valid.yaml").read_bytes() == saved_bytes
+                state = await call("save_edit_session", session_id=authored_id, expected_revision=state["revision"],
+                                   scene_path="res/scenes/authored.yaml")
+                assert state["scene_path"] == "res/scenes/authored.yaml" and not state["dirty"]
+                assert state["undo_depth"] > 0
+                saved = await client.call_tool("inspect_scene", {"scene_path": "res/scenes/authored.yaml"})
+                assert not saved.isError and "crate" in saved.content[0].text
+                state = await call("add_scene_object", session_id=authored_id,
+                                   expected_revision=state["revision"], name="barrel")
+                state = await call("save_edit_session", session_id=authored_id, expected_revision=state["revision"])
+                assert "barrel" in (resources / "scenes/authored.yaml").read_text(encoding="utf-8")
+                assert not (await client.call_tool("close_edit_session", {"session_id": authored_id})).isError
 
                 assert (resources / "scenes/valid.yaml").read_bytes() == saved_bytes
                 assert not (await client.call_tool("close_edit_session", {"session_id": session_id})).isError

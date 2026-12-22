@@ -17,6 +17,7 @@ The Game view can select an existing game configuration and play the saved scene
 - Undo: Ctrl/Cmd+Z. Redo: Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y. The Scene view also has Undo/Redo.
 - One run of typing in a field is one step.
 - Open and New clear the history. Undoing past a save marks the scene unsaved.
+- Edits an MCP client makes in the open editor (see [MCP server](../guides/MCP_SERVER.md#live-editor)) are steps here too.
 
 Current flow diagrams: [Editor interaction](diagrams/editor-current-flow.mmd) and [play session](diagrams/editor-play-flow.mmd).
 

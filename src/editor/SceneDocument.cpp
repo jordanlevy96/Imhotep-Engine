@@ -388,6 +388,11 @@ bool SceneDocument::AssignComponent(const std::string &name, const YAML::Node &f
                 m_error = "This object already has a Lighting component that owns its mesh and shader.";
                 return false;
             }
+            if (type == "Lighting" && existingType == "RenderComponent")
+            {
+                m_error = "This object already has a RenderComponent; remove it before adding Lighting, which owns the mesh and shader.";
+                return false;
+            }
             if (existingType == type)
             {
                 target.reset(component);
@@ -406,7 +411,15 @@ bool SceneDocument::AssignComponent(const std::string &name, const YAML::Node &f
         }
         for (const auto &field : fields)
         {
-            target[field.first.as<std::string>()] = YAML::Clone(field.second);
+            const auto key = field.first.as<std::string>();
+            if (field.second.IsNull())
+            {
+                target.remove(key);
+            }
+            else
+            {
+                target[key] = YAML::Clone(field.second);
+            }
         }
         if (YAML::Dump(m_scene) != YAML::Dump(candidate))
         {
@@ -629,4 +642,252 @@ bool SceneDocument::SetFlyingPropsProperty(const std::string &objectName, const 
     }
     m_error = "Authored object not found: " + objectName;
     return false;
+}
+
+namespace
+{
+    /// Path-valued component fields; each is normalized and checked against its resource directory.
+    struct ResourceField
+    {
+        const char *key;
+        const char *directory;
+        const char *extension;
+    };
+    const ResourceField kResourceFields[] = {
+        {"shader", "/shaders", ".shader"},
+        {"model", "/models", ".obj"},
+        {"script", "", ".lua"},
+    };
+
+    /// Returns the index of the named object, or -1.
+    long FindObjectIndex(const YAML::Node &scene, const std::string &name)
+    {
+        long index = 0;
+        for (const auto &object : scene["scene"]["objects"])
+        {
+            if (object["name"].as<std::string>() == name)
+            {
+                return index;
+            }
+            ++index;
+        }
+        return -1;
+    }
+}
+
+const std::vector<std::string> &SceneDocument::AuthorableComponentTypes()
+{
+    static const std::vector<std::string> types = {"RenderComponent", "LuaScript", "Lighting"};
+    return types;
+}
+
+bool SceneDocument::RemoveObject(const std::string &name)
+{
+    if (!m_loaded)
+    {
+        m_error = "No scene is open.";
+        return false;
+    }
+    if (FindObjectIndex(m_scene, name) < 0)
+    {
+        m_error = "Authored object not found: " + name;
+        return false;
+    }
+    YAML::Node kept(YAML::NodeType::Sequence);
+    for (const auto &object : m_scene["scene"]["objects"])
+    {
+        const auto objectName = object["name"].as<std::string>();
+        for (const auto &component : object["components"])
+        {
+            if (objectName != name && component["type"].as<std::string>("") == "Lighting" &&
+                component["light"].as<std::string>("") == name)
+            {
+                m_error = "'" + objectName + "' uses '" + name + "' as its light; change or remove that Lighting component first.";
+                return false;
+            }
+        }
+        if (objectName != name)
+        {
+            kept.push_back(object);
+        }
+    }
+    m_scene["scene"]["objects"] = kept;
+    m_dirty = true;
+    m_error.clear();
+    return true;
+}
+
+bool SceneDocument::ValidateComponent(const std::string &objectName, const std::string &resourceRoot,
+                                      const YAML::Node &component)
+{
+    // Only the fields the runtime reads are checked; other authored fields are preserved as they are.
+    const auto type = component["type"].as<std::string>();
+    std::vector<std::string> required;
+    if (type == "RenderComponent")
+    {
+        required = {"shader", "model"};
+    }
+    else if (type == "LuaScript")
+    {
+        required = {"script"};
+    }
+    else if (type == "Lighting")
+    {
+        required = {"shader", "model", "light"};
+    }
+    for (const auto &key : required)
+    {
+        if (!component[key] || !component[key].IsScalar())
+        {
+            m_error = type + " requires a '" + key + "' field.";
+            return false;
+        }
+    }
+    for (const auto &field : kResourceFields)
+    {
+        if (component[field.key] && (!component[field.key].IsScalar() ||
+            !IsResourceFile(resourceRoot + field.directory, component[field.key].as<std::string>(), field.extension)))
+        {
+            m_error = std::string("'") + field.key + "' must be an existing " + field.extension +
+                      " file inside the resource" + (field.directory[0] ? std::string(" ") + (field.directory + 1) : std::string()) +
+                      " directory.";
+            return false;
+        }
+    }
+    if (type == "LuaScript" && std::filesystem::path(component["script"].as<std::string>()).stem() != objectName)
+    {
+        m_error = "Lua attachment requires the object name to match the script filename. The script must expose that global table; no automatic rename is performed.";
+        return false;
+    }
+    if (type == "Lighting")
+    {
+        const auto light = component["light"].as<std::string>();
+        const long lightIndex = FindObjectIndex(m_scene, light);
+        if (light == objectName || lightIndex < 0 || lightIndex > FindObjectIndex(m_scene, objectName))
+        {
+            m_error = "Lighting 'light' must name another object listed earlier in the scene.";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool SceneDocument::SetComponent(const std::string &name, const std::string &resourceRoot,
+                                 const std::string &type, const YAML::Node &fields)
+{
+    const auto &types = AuthorableComponentTypes();
+    if (!m_loaded)
+    {
+        m_error = "No scene is open.";
+        return false;
+    }
+    if (std::find(types.begin(), types.end(), type) == types.end())
+    {
+        m_error = "Component type must be RenderComponent, LuaScript or Lighting.";
+        return false;
+    }
+    if (fields && !fields.IsNull() && !fields.IsMap())
+    {
+        m_error = "Component fields must be a map.";
+        return false;
+    }
+    const long index = FindObjectIndex(m_scene, name);
+    if (index < 0)
+    {
+        m_error = "Authored object not found: " + name;
+        return false;
+    }
+    // Validate the component as it will be after the merge, before touching the document.
+    YAML::Node merged(YAML::NodeType::Map);
+    for (const auto &component : m_scene["scene"]["objects"][static_cast<std::size_t>(index)]["components"])
+    {
+        if (component.IsMap() && component["type"].as<std::string>("") == type)
+        {
+            merged.reset(YAML::Clone(component));
+        }
+    }
+    YAML::Node normalized(YAML::NodeType::Map);
+    normalized["type"] = type;
+    merged["type"] = type;
+    for (const auto &field : fields)
+    {
+        const auto key = field.first.as<std::string>();
+        if (key.empty() || key == "type")
+        {
+            m_error = "Component field names must be nonempty and cannot be 'type'.";
+            return false;
+        }
+        if (field.second.IsNull())
+        {
+            merged.remove(key);
+            normalized[key] = YAML::Node();
+            continue;
+        }
+        if (!field.second.IsScalar())
+        {
+            m_error = "Component field '" + key + "' must be a string, number or boolean.";
+            return false;
+        }
+        YAML::Node value = YAML::Clone(field.second);
+        for (const auto &resource : kResourceFields)
+        {
+            if (key == resource.key)
+            {
+                value = std::filesystem::path(field.second.as<std::string>()).lexically_normal().generic_string();
+            }
+        }
+        merged[key] = value;
+        normalized[key] = value;
+    }
+    if (!ValidateComponent(name, resourceRoot, merged))
+    {
+        return false;
+    }
+    return AssignComponent(name, normalized);
+}
+
+bool SceneDocument::RemoveComponent(const std::string &name, const std::string &type)
+{
+    if (!m_loaded)
+    {
+        m_error = "No scene is open.";
+        return false;
+    }
+    const long index = FindObjectIndex(m_scene, name);
+    if (index < 0)
+    {
+        m_error = "Authored object not found: " + name;
+        return false;
+    }
+    auto object = m_scene["scene"]["objects"][static_cast<std::size_t>(index)];
+    YAML::Node kept(YAML::NodeType::Sequence);
+    size_t matches = 0;
+    for (const auto &component : object["components"])
+    {
+        if (component.IsMap() && component["type"].as<std::string>("") == type)
+        {
+            ++matches;
+        }
+        else
+        {
+            kept.push_back(component);
+        }
+    }
+    if (matches != 1)
+    {
+        m_error = matches == 0 ? "'" + name + "' has no " + type + " component."
+                               : "'" + name + "' has duplicate " + type + " components; removal is ambiguous.";
+        return false;
+    }
+    if (kept.size() == 0)
+    {
+        object.remove("components");
+    }
+    else
+    {
+        object["components"] = kept;
+    }
+    m_dirty = true;
+    m_error.clear();
+    return true;
 }
