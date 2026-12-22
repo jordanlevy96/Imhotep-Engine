@@ -57,8 +57,8 @@ void RenderSystem::Update(Camera *cam, float delta)
     static bool logged = false;
     if (!logged)
     {
-        size_t lightingCount = registry->GetComponentSet<Lighting>().GetEntities().size();
-        size_t renderCount = registry->GetComponentSet<RenderComponent>().GetEntities().size();
+        size_t lightingCount = registry->GetComponentSet<Lighting>().Size();
+        size_t renderCount = registry->GetComponentSet<RenderComponent>().Size();
         LOG_INFO("RenderSystem initialized - {} Lighting entities, {} RenderComponent entities", lightingCount, renderCount);
         logged = true;
     }
@@ -68,17 +68,16 @@ void RenderSystem::Update(Camera *cam, float delta)
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     // Process lighting entities
-    for (EntityID id : registry->GetComponentSet<Lighting>().GetEntities())
+    registry->ForEach<Lighting>([cam](EntityID id, Lighting &)
     {
         RenderEntity<Lighting>(id, cam);
-    }
+    });
 
     // Process render entities
-    const auto &renderEntities = registry->GetComponentSet<RenderComponent>().GetEntities();
-    for (EntityID id : renderEntities)
+    registry->ForEach<RenderComponent>([cam](EntityID id, RenderComponent &)
     {
         RenderEntity<RenderComponent>(id, cam);
-    }
+    });
 
     // Disable blending after rendering
     glDisable(GL_BLEND);

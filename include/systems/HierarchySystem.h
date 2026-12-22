@@ -41,15 +41,4 @@ public:
      * @note Call once per frame, after TweenSystem, before RenderSystem
      */
     static void Update();
-
-private:
-    /**
-     * @brief Recursively update entity and its children
-     * @param entity Entity ID to update
-     * @param parentWorld Parent's world matrix (identity for roots)
-     *
-     * Computes: WorldTransform = parentWorld * LocalMatrix
-     * Then recursively processes all children with this entity's WorldTransform.
-     */
-    static void UpdateEntity(EntityID entity, const glm::mat4& parentWorld);
 };

@@ -6,10 +6,10 @@ static Registry &registry = Registry::GetInstance();
 
 void ScriptSystem::Update(float delta)
 {
-    for (EntityID id : registry.GetComponentSet<ScriptComponent>().GetEntities())
+    // Scripts may create or destroy entities. ForEach skips entities destroyed
+    // earlier in this pass and defers their removal until the pass ends.
+    registry.ForEach<ScriptComponent>([delta](EntityID id, ScriptComponent &sc)
     {
-        ScriptComponent &sc = registry.GetComponent<ScriptComponent>(id);
-
         if (sc.Type == ScriptType::Lua)
         {
             try
@@ -22,7 +22,9 @@ void ScriptSystem::Update(float delta)
             }
             catch (const sol::error &e)
             {
-                LOG_ERROR("Lua script error in {}: {}", sc.Name, e.what());
+                // The script may have attached scripts (growing the array), so re-fetch by ID.
+                LOG_ERROR("Lua script error in {}: {}",
+                          registry.GetComponentSet<ScriptComponent>().GetComponent(id).Name, e.what());
             }
         }
 #ifdef USE_PYTHON_SCRIPTING
@@ -33,5 +35,5 @@ void ScriptSystem::Update(float delta)
             updateFunc(sc.PythonClass, delta);
         }
 #endif
-    }
+    });
 }
