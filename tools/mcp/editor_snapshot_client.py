@@ -1,4 +1,4 @@
-"""Bounded client for the Editor-owned Unix snapshot socket."""
+"""Bounded client for the Editor-owned Unix socket: snapshots and live edits."""
 
 import os
 from pathlib import Path
@@ -13,6 +13,8 @@ MAX_IDENTITY_BYTES = 64
 MAX_PATH_BYTES = 4096
 MAX_SCENE_BYTES = 2 * 1024 * 1024
 REQUEST_TIMEOUT_SECONDS = 4.0
+MAX_REQUEST_BYTES = 512
+MAX_OBJECT_NAME_BYTES = 256
 
 
 class SnapshotError(ValueError):
@@ -97,6 +99,56 @@ def inspect_editor_scene(endpoint: Path) -> dict:
     Raises:
         SnapshotError: If the endpoint is unsafe, unavailable, times out, or returns an invalid response.
     """
+    return _request(endpoint, b"snapshot\n")
+
+
+def _edit_prefix(operation: str, document_identity: str, expected_revision: int) -> str:
+    if (not isinstance(document_identity, str) or not document_identity or
+            len(document_identity.encode("utf-8")) > MAX_IDENTITY_BYTES or
+            any(char.isspace() or ord(char) < 0x20 or ord(char) == 0x7F for char in document_identity)):
+        raise SnapshotError("document_identity must be the identity reported by inspect_editor_scene.")
+    if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or not 0 <= expected_revision <= 0xFFFFFFFFFFFFFFFF:
+        raise SnapshotError("expected_revision must be a nonnegative integer.")
+    return f"edit/1 {operation} {document_identity} {expected_revision}"
+
+
+def set_editor_position(endpoint: Path, document_identity: str, expected_revision: int,
+                        object_name: str, x: float, y: float, z: float) -> dict:
+    """Move one object in the live Editor's open scene; the edit is undoable there.
+
+    Returns:
+        The Editor snapshot after the edit, including its new revision.
+
+    Raises:
+        SnapshotError: If arguments are invalid, the Editor rejects the edit (for example a stale
+            revision), or the socket request fails.
+    """
+    if (not isinstance(object_name, str) or not object_name or
+            len(object_name.encode("utf-8")) > MAX_OBJECT_NAME_BYTES or
+            any(ord(char) < 0x20 or ord(char) == 0x7F for char in object_name)):
+        raise SnapshotError("object_name must be a one-line object name of at most 256 bytes.")
+    coordinates = []
+    for value in (x, y, z):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or value in (float("inf"), float("-inf")):
+            raise SnapshotError("position coordinates must be finite numbers.")
+        coordinates.append(repr(float(value)))
+    command = f"{_edit_prefix('set_position', document_identity, expected_revision)} {' '.join(coordinates)} {object_name}\n"
+    return _request(endpoint, command.encode("utf-8"))
+
+
+def step_editor_history(endpoint: Path, document_identity: str, expected_revision: int, redo: bool) -> dict:
+    """Undo (or redo) the newest edit in the live Editor, whoever made it.
+
+    Returns:
+        The Editor snapshot after the step, including its new revision.
+    """
+    command = f"{_edit_prefix('redo' if redo else 'undo', document_identity, expected_revision)}\n"
+    return _request(endpoint, command.encode("utf-8"))
+
+
+def _request(endpoint: Path, command: bytes) -> dict:
+    if len(command) > MAX_REQUEST_BYTES:
+        raise SnapshotError("Live Editor request is too long.")
     if not hasattr(socket, "AF_UNIX") or not hasattr(os, "geteuid"):
         raise SnapshotError("Live Editor snapshots require Unix-domain socket support.")
     _validate_endpoint(endpoint)
@@ -116,7 +168,7 @@ def inspect_editor_scene(endpoint: Path) -> dict:
             raise SnapshotError("Live Editor is stopped or not accepting snapshot requests.") from exc
         except OSError as exc:
             raise SnapshotError(f"Could not connect to the live Editor snapshot socket: {exc.strerror or exc}.") from exc
-        connection.sendall(b"snapshot\n")
+        connection.sendall(command)
         connection.shutdown(socket.SHUT_WR)
         header = _read_line(connection, deadline).decode("ascii", errors="strict")
         if header.startswith("IMHOTEP_SNAPSHOT/1 ERROR "):
@@ -132,7 +184,7 @@ def inspect_editor_scene(endpoint: Path) -> dict:
                 error = error_bytes.decode("utf-8")
             except UnicodeDecodeError as exc:
                 raise SnapshotError("Live Editor snapshot bridge returned non-UTF-8 error text.") from exc
-            raise SnapshotError(f"Live Editor could not provide a snapshot: {error}")
+            raise SnapshotError(f"Live Editor could not complete the request: {error}")
 
         match = re.fullmatch(r"IMHOTEP_SNAPSHOT/1 OK (\d+) (\d+) ([01]) (\d+) (\d+)", header)
         if not match:

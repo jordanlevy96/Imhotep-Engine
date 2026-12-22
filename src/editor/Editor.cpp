@@ -510,6 +510,92 @@ bool Editor::TryGetAuthoredSceneSnapshot(SceneSession::AuthoredSnapshot &snapsho
     return true;
 }
 
+bool Editor::HandleLiveEditorRequest(const EditorSnapshotIpc::Request &request,
+                                     SceneSession::AuthoredSnapshot &snapshot, std::string &error)
+{
+    using Kind = EditorSnapshotIpc::Request::Kind;
+    SceneSession::AuthoredSnapshot current;
+    if (!TryGetAuthoredSceneSnapshot(current, error))
+    {
+        return false;
+    }
+    if (request.kind == Kind::Snapshot)
+    {
+        snapshot = std::move(current);
+        return true;
+    }
+    if (request.documentIdentity != current.documentIdentity)
+    {
+        error = "The Editor has a different scene open; inspect it again before editing.";
+        return false;
+    }
+    if (request.expectedRevision != current.revision)
+    {
+        error = "Scene revision conflict: the Editor scene is at revision " + std::to_string(current.revision) +
+                "; inspect it again before editing.";
+        return false;
+    }
+    if (request.kind == Kind::SetPosition)
+    {
+        if (!m_sceneSession.SetPosition(request.object, request.expectedRevision, request.x, request.y, request.z))
+        {
+            error = m_sceneSession.GetError();
+            return false;
+        }
+        SyncAuthoredPosition(request.object);
+    }
+    else if (!StepSceneHistory(request.kind == Kind::Redo))
+    {
+        error = m_sceneSession.GetError().empty() ? "The Editor could not step its history." : m_sceneSession.GetError();
+        return false;
+    }
+    if (m_reactiveUI && m_reactiveUI->GetLuaState())
+    {
+        m_reactiveUI->GetLuaState()->MarkDirty();
+    }
+    return TryGetAuthoredSceneSnapshot(snapshot, error);
+}
+
+void Editor::SyncAuthoredPosition(const std::string &name)
+{
+    EntityID entity = ENTITY_NULL;
+    for (const auto &[id, authoredName] : m_authoredEntities)
+    {
+        if (authoredName == name)
+        {
+            entity = id;
+            break;
+        }
+    }
+    if (entity != ENTITY_NULL && m_registry && m_registry->HasComponent<Transform>(entity))
+    {
+        const char *axes[] = {"x", "y", "z"};
+        auto &transform = m_registry->GetComponent<Transform>(entity);
+        for (const auto &object : m_sceneSession.Snapshot()["scene"]["objects"])
+        {
+            if (object["name"].as<std::string>() != name)
+            {
+                continue;
+            }
+            for (int i = 0; i < 3; ++i)
+            {
+                transform.Pos[i] = object["transform"]["pos"][axes[i]].as<float>();
+            }
+        }
+    }
+    if (entity != ENTITY_NULL && entity == m_selectedEntityId)
+    {
+        // The inspector fields would otherwise keep showing the old position.
+        m_focusedInputField.clear();
+        if (m_reactiveUI && m_reactiveUI->GetLuaState())
+        {
+            m_reactiveUI->GetLuaState()->SetValue("data.focusedField", "");
+        }
+        UpdateInspector();
+    }
+    UpdateSceneStatus();
+}
+
 void Editor::Run()
 {
     if (!m_initialized)
@@ -527,9 +613,10 @@ void Editor::Run()
     {
         // CRITICAL: Poll input events first so window is responsive
         glfwPollEvents();
-        m_snapshotIpc.ProcessPending([this](SceneSession::AuthoredSnapshot &snapshot, std::string &error)
+        m_snapshotIpc.ProcessPendingRequests([this](const EditorSnapshotIpc::Request &request,
+                                                    SceneSession::AuthoredSnapshot &snapshot, std::string &error)
         {
-            return TryGetAuthoredSceneSnapshot(snapshot, error);
+            return HandleLiveEditorRequest(request, snapshot, error);
         });
         m_playSession.Poll();
         UpdatePlayStatus();
@@ -1989,11 +2076,11 @@ bool Editor::ApplySceneOperation(const std::function<bool(const SceneSession::Pr
     return opened;
 }
 
-void Editor::StepSceneHistory(bool redo)
+bool Editor::StepSceneHistory(bool redo)
 {
     if (!m_reactiveUI || !m_reactiveUI->GetLuaState())
     {
-        return;
+        return false;
     }
     // Keep the same object selected when it still exists after the step.
     const auto selected = m_authoredEntities.find(m_selectedEntityId);
@@ -2010,6 +2097,7 @@ void Editor::StepSceneHistory(bool redo)
         state->SetValue("data.focusedField", "");
         state->MarkDirty();
     }
+    return stepped;
 }
 
 void Editor::OpenSceneDocument(bool discardEdits)
