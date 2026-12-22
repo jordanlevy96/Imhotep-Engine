@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Editor polish**: restyled menu bar, tabs, buttons and inspector; sans UI font with monospace for paths and values; a clean outline for the selected object in place of the see-through wireframe. The HTML renderer now draws rounded corners, linear gradients and bold text
 - **Scene undo/redo** (#31): 100-step history for every scene edit, in the editor (shortcuts and buttons) and the MCP (`undo_scene_edit`, `redo_scene_edit`)
 - **Editor scene authoring** (#18): open, edit, create, and save authored YAML scenes
   - Guarded open/save, transform edits, scene creation, and assignment of existing resources

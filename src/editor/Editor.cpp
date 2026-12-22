@@ -674,6 +674,13 @@ void Editor::Render()
         // Convert from UI coords (top-left origin) to OpenGL framebuffer coords (bottom-left origin).
         int fbX = ix;
         int fbY = fbHeight - (iy + ih);
+        int windowWidth = 0;
+        int windowHeight = 0;
+        glfwGetWindowSize(m_windowManager->window, &windowWidth, &windowHeight);
+        if (windowWidth > 0)
+        {
+            m_viewport->SetPixelScale(static_cast<float>(fbWidth) / static_cast<float>(windowWidth));
+        }
         m_viewport->RenderToScreen(fbX, fbY, iw, ih);
 
         // Restore full-screen viewport for UI compositing.

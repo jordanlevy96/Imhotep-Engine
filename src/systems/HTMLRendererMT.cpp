@@ -27,6 +27,9 @@
 #include <chrono>
 #include <fstream>
 #include <unordered_set>
+#include <cctype>
+#include <cmath>
+#include FT_SYNTHESIS_H
 
 // stb_image for decoding PNGs from data URIs (implementation in Mesh.cpp)
 #include "stb_image.h"
@@ -56,6 +59,18 @@ namespace
         pixel[2] = BlendChannel(b, pixel[2], a);
         pixel[3] = std::max(pixel[3], a);
     }
+
+    /// Proportional (UI) font files to try, in order (first one that exists wins).
+    const char *const kSansFontCandidates[] = {
+        "/System/Library/Fonts/SFNS.ttf",                             // macOS (San Francisco)
+        "/System/Library/Fonts/Helvetica.ttc",                        // macOS
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",            // Debian/Ubuntu
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",                        // Arch
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",          // Fedora
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "C:/Windows/Fonts/segoeui.ttf",                               // Windows
+        "C:/Windows/Fonts/arial.ttf",
+    };
 
     /// Monospace font files to try, in order (first one that exists wins).
     const char *const kFontCandidates[] = {
@@ -136,9 +151,12 @@ public:
     {
         // Destroy the document first: its destructor calls delete_font().
         m_document.reset();
-        if (m_face)
+        for (FaceSlot &slot : m_faces)
         {
-            FT_Done_Face(m_face);
+            if (slot.face)
+            {
+                FT_Done_Face(slot.face);
+            }
         }
         if (m_ft_library)
         {
@@ -423,46 +441,73 @@ public:
     void draw_solid_fill(litehtml::uint_ptr hdc, const litehtml::background_layer &layer,
                          const litehtml::web_color &color) override
     {
-        DrawRect(layer.border_box.x, layer.border_box.y,
-                 layer.border_box.width, layer.border_box.height, color);
+        const CornerRadii radii = CornerRadii::From(layer.border_radius);
+        if (radii.IsZero())
+        {
+            DrawRect(layer.border_box.x, layer.border_box.y,
+                     layer.border_box.width, layer.border_box.height, color);
+            return;
+        }
+        FillRoundedRect(layer.border_box, radii, [&](float, float) { return color; });
     }
 
     void draw_linear_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer &layer,
                               const litehtml::background_layer::linear_gradient &gradient) override
     {
-        if (!gradient.color_points.empty())
-        {
-            DrawRect(layer.border_box.x, layer.border_box.y,
-                     layer.border_box.width, layer.border_box.height,
-                     gradient.color_points[0].color);
-        }
+        if (gradient.color_points.empty())
+            return;
+
+        // Gradient line in buffer coordinates (litehtml gives it relative to the origin box).
+        const float x0 = static_cast<float>(layer.origin_box.x) + gradient.start.x;
+        const float y0 = static_cast<float>(layer.origin_box.y) + gradient.start.y;
+        const float dx = gradient.end.x - gradient.start.x;
+        const float dy = gradient.end.y - gradient.start.y;
+        const float lenSq = dx * dx + dy * dy;
+
+        FillRoundedRect(layer.border_box, CornerRadii::From(layer.border_radius), [&](float px, float py)
+                        {
+                            const float t = lenSq > 0.0f ? ((px - x0) * dx + (py - y0) * dy) / lenSq : 0.0f;
+                            return SampleGradient(gradient.color_points, t);
+                        });
     }
 
     void draw_radial_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer &layer,
                               const litehtml::background_layer::radial_gradient &gradient) override
     {
+        // Not drawn as a gradient yet: fill with the first stop.
         if (!gradient.color_points.empty())
         {
-            DrawRect(layer.border_box.x, layer.border_box.y,
-                     layer.border_box.width, layer.border_box.height,
-                     gradient.color_points[0].color);
+            const litehtml::web_color color = gradient.color_points[0].color;
+            FillRoundedRect(layer.border_box, CornerRadii::From(layer.border_radius),
+                            [&](float, float) { return color; });
         }
     }
 
     void draw_conic_gradient(litehtml::uint_ptr hdc, const litehtml::background_layer &layer,
                              const litehtml::background_layer::conic_gradient &gradient) override
     {
+        // Not drawn as a gradient yet: fill with the first stop.
         if (!gradient.color_points.empty())
         {
-            DrawRect(layer.border_box.x, layer.border_box.y,
-                     layer.border_box.width, layer.border_box.height,
-                     gradient.color_points[0].color);
+            const litehtml::web_color color = gradient.color_points[0].color;
+            FillRoundedRect(layer.border_box, CornerRadii::From(layer.border_radius),
+                            [&](float, float) { return color; });
         }
     }
 
     void draw_borders(litehtml::uint_ptr hdc, const litehtml::borders &borders,
                       const litehtml::position &draw_pos, bool root) override
     {
+        // Rounded corners with the same border on every side: draw one anti-aliased ring.
+        const CornerRadii radii = CornerRadii::From(borders.radius);
+        if (!radii.IsZero() && SameBorder(borders.top, borders.right) &&
+            SameBorder(borders.top, borders.bottom) && SameBorder(borders.top, borders.left) &&
+            borders.top.width > 0 && borders.top.color.alpha > 0)
+        {
+            DrawRoundedBorder(draw_pos, radii, static_cast<float>(borders.top.width), borders.top.color);
+            return;
+        }
+
         if (borders.top.width > 0)
             DrawBorder(draw_pos, borders.top, 0);
         if (borders.right.width > 0)
@@ -558,28 +603,70 @@ private:
         return it == m_fonts.end() ? nullptr : it->second.get();
     }
 
-    /// Open the first available monospace font file (once per renderer).
-    FT_Face GetFace()
+    enum class FaceKind
     {
-        if (m_face || m_faceLookupDone || !m_ft_library)
-        {
-            return m_face;
-        }
-        m_faceLookupDone = true;
+        Sans = 0,
+        Mono = 1,
+    };
 
-        for (const char *path : kFontCandidates)
+    /// CSS families that ask for a fixed-width face; anything else uses the UI sans face.
+    static FaceKind FaceKindForFamily(const std::string &family)
+    {
+        std::string lower(family);
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        static const char *const kMonoHints[] = {"mono", "consolas", "courier", "menlo", "monaco"};
+        for (const char *hint : kMonoHints)
+        {
+            if (lower.find(hint) != std::string::npos)
+                return FaceKind::Mono;
+        }
+        return FaceKind::Sans;
+    }
+
+    /// Open the first available font file of a kind (once per renderer).
+    /// The sans face falls back to the mono face, so text draws if any font exists.
+    FT_Face GetFace(FaceKind kind)
+    {
+        FaceSlot &slot = m_faces[static_cast<int>(kind)];
+        if (slot.face)
+        {
+            return slot.face;
+        }
+        if (slot.lookupDone || !m_ft_library)
+        {
+            return kind == FaceKind::Sans ? GetFace(FaceKind::Mono) : nullptr;
+        }
+        slot.lookupDone = true;
+
+        auto tryOpen = [&](const char *path) -> bool
         {
             std::ifstream probe(path, std::ios::binary);
             if (!probe.good())
+                return false;
+            if (FT_New_Face(m_ft_library, path, 0, &slot.face) == 0)
             {
-                continue;
+                LOG_INFO("[SoftwareRenderer] Loaded {} font face: {}", kind == FaceKind::Mono ? "mono" : "UI", path);
+                return true;
             }
-            if (FT_New_Face(m_ft_library, path, 0, &m_face) == 0)
+            slot.face = nullptr;
+            return false;
+        };
+
+        if (kind == FaceKind::Sans)
+        {
+            for (const char *path : kSansFontCandidates)
             {
-                LOG_INFO("[SoftwareRenderer] Loaded font face: {}", path);
-                return m_face;
+                if (tryOpen(path))
+                    return slot.face;
             }
-            m_face = nullptr;
+            return GetFace(FaceKind::Mono);
+        }
+
+        for (const char *path : kFontCandidates)
+        {
+            if (tryOpen(path))
+                return slot.face;
         }
 
         LOG_ERROR("[SoftwareRenderer] No usable font found; UI text will not be drawn");
@@ -589,8 +676,11 @@ private:
     /// Fonts are cached across documents and shared (no glyph copies per document).
     FontPtr GetOrLoadFont(const std::string &family, int size, int weight)
     {
-        // A single face is used for every family/weight, so the pixel size is the key.
-        auto cached = m_fontCache.find(size);
+        // Fonts differ only by face kind, bold and pixel size, so those form the key.
+        const FaceKind kind = FaceKindForFamily(family);
+        const bool bold = weight >= 600;
+        const int cacheKey = ((static_cast<int>(kind) << 1) | (bold ? 1 : 0)) * 100000 + size;
+        auto cached = m_fontCache.find(cacheKey);
         if (cached != m_fontCache.end())
         {
             return cached->second;
@@ -601,7 +691,7 @@ private:
         font->size = size;
         font->weight = weight;
 
-        FT_Face face = GetFace();
+        FT_Face face = GetFace(kind);
         if (face && FT_Set_Pixel_Sizes(face, 0, size) == 0)
         {
             auto glyphLoadStart = std::chrono::high_resolution_clock::now();
@@ -612,7 +702,15 @@ private:
             for (int c = kFirstGlyph; c < kFirstGlyph + kGlyphCount; c++)
             {
                 // NO_HINTING avoids glyph corruption from aggressive hinting
-                if (FT_Load_Char(face, c, FT_LOAD_RENDER | FT_LOAD_NO_HINTING))
+                if (FT_Load_Char(face, c, FT_LOAD_NO_HINTING))
+                {
+                    continue;
+                }
+                if (bold)
+                {
+                    FT_GlyphSlot_Embolden(face->glyph); // synthetic bold; widens the advance too
+                }
+                if (FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL))
                 {
                     continue;
                 }
@@ -662,7 +760,7 @@ private:
             font->descent = size - font->ascent;
         }
 
-        m_fontCache[size] = font;
+        m_fontCache[cacheKey] = font;
         return font;
     }
 
@@ -728,6 +826,176 @@ private:
         }
     }
 
+    /// Circular corner radii in pixels (elliptical radii use the smaller axis).
+    struct CornerRadii
+    {
+        float tl = 0, tr = 0, br = 0, bl = 0;
+
+        static CornerRadii From(const litehtml::border_radiuses &r)
+        {
+            CornerRadii out;
+            out.tl = static_cast<float>(std::min(r.top_left_x, r.top_left_y));
+            out.tr = static_cast<float>(std::min(r.top_right_x, r.top_right_y));
+            out.br = static_cast<float>(std::min(r.bottom_right_x, r.bottom_right_y));
+            out.bl = static_cast<float>(std::min(r.bottom_left_x, r.bottom_left_y));
+            return out;
+        }
+
+        bool IsZero() const { return tl <= 0 && tr <= 0 && br <= 0 && bl <= 0; }
+
+        /// Radii no larger than half the box, and never negative.
+        CornerRadii Clamped(float w, float h) const
+        {
+            const float limit = std::max(0.0f, std::min(w, h) * 0.5f);
+            return {std::clamp(tl, 0.0f, limit), std::clamp(tr, 0.0f, limit),
+                    std::clamp(br, 0.0f, limit), std::clamp(bl, 0.0f, limit)};
+        }
+
+        CornerRadii Inset(float by) const
+        {
+            return {std::max(0.0f, tl - by), std::max(0.0f, tr - by),
+                    std::max(0.0f, br - by), std::max(0.0f, bl - by)};
+        }
+    };
+
+    static bool SameBorder(const litehtml::border &a, const litehtml::border &b)
+    {
+        return a.width == b.width && a.color == b.color && a.style == b.style;
+    }
+
+    /// Coverage (0..1) of the pixel centered at (x, y) by a rounded rectangle with edges l, t, r, b.
+    static float RoundedRectCoverage(float x, float y, float l, float t, float r, float b, const CornerRadii &rad)
+    {
+        if (r < l || b < t)
+            return 0.0f;
+
+        float cx, cy, radius;
+        if (x < l + rad.tl && y < t + rad.tl)
+        {
+            cx = l + rad.tl; cy = t + rad.tl; radius = rad.tl;
+        }
+        else if (x > r - rad.tr && y < t + rad.tr)
+        {
+            cx = r - rad.tr; cy = t + rad.tr; radius = rad.tr;
+        }
+        else if (x > r - rad.br && y > b - rad.br)
+        {
+            cx = r - rad.br; cy = b - rad.br; radius = rad.br;
+        }
+        else if (x < l + rad.bl && y > b - rad.bl)
+        {
+            cx = l + rad.bl; cy = b - rad.bl; radius = rad.bl;
+        }
+        else
+        {
+            const float cov = std::min({x - l + 0.5f, r - x + 0.5f, y - t + 0.5f, b - y + 0.5f});
+            return std::clamp(cov, 0.0f, 1.0f);
+        }
+
+        const float d = std::sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+        return std::clamp(radius - d + 0.5f, 0.0f, 1.0f);
+    }
+
+    /// Color at position t (clamped to the first/last stop) along a gradient.
+    static litehtml::web_color SampleGradient(const std::vector<litehtml::background_layer::color_point> &points, float t)
+    {
+        if (t <= points.front().offset)
+            return points.front().color;
+        if (t >= points.back().offset)
+            return points.back().color;
+
+        for (size_t i = 1; i < points.size(); ++i)
+        {
+            const auto &a = points[i - 1];
+            const auto &b = points[i];
+            if (t <= b.offset)
+            {
+                const float span = b.offset - a.offset;
+                const float f = span > 0.0f ? (t - a.offset) / span : 1.0f;
+                auto mix = [f](uint8_t ca, uint8_t cb)
+                { return static_cast<uint8_t>(std::lround(ca + (static_cast<float>(cb) - ca) * f)); };
+                return litehtml::web_color(mix(a.color.red, b.color.red), mix(a.color.green, b.color.green),
+                                           mix(a.color.blue, b.color.blue), mix(a.color.alpha, b.color.alpha));
+            }
+        }
+        return points.back().color;
+    }
+
+    /// Fill a (possibly rounded) box; colorAt(x, y) gives the color at each pixel center.
+    template <typename ColorAt>
+    void FillRoundedRect(const litehtml::position &box, const CornerRadii &radiiIn, ColorAt colorAt)
+    {
+        if (box.width <= 0 || box.height <= 0)
+            return;
+        const float l = static_cast<float>(box.x);
+        const float t = static_cast<float>(box.y);
+        const float r = l + static_cast<float>(box.width);
+        const float b = t + static_cast<float>(box.height);
+        const CornerRadii radii = radiiIn.Clamped(static_cast<float>(box.width), static_cast<float>(box.height));
+
+        const int bufW = static_cast<int>(m_buffer->width);
+        const int bufH = static_cast<int>(m_buffer->height);
+        const int x0 = std::max(0, static_cast<int>(std::floor(l)));
+        const int y0 = std::max(0, static_cast<int>(std::floor(t)));
+        const int x1 = std::min(bufW, static_cast<int>(std::ceil(r)));
+        const int y1 = std::min(bufH, static_cast<int>(std::ceil(b)));
+
+        for (int py = y0; py < y1; ++py)
+        {
+            uint8_t *row = &m_buffer->pixels[static_cast<size_t>(py) * bufW * 4];
+            const float cy = static_cast<float>(py) + 0.5f;
+            for (int px = x0; px < x1; ++px)
+            {
+                const float cx = static_cast<float>(px) + 0.5f;
+                const float coverage = RoundedRectCoverage(cx, cy, l, t, r, b, radii);
+                if (coverage <= 0.0f)
+                    continue;
+                const litehtml::web_color c = colorAt(cx, cy);
+                const uint8_t a = static_cast<uint8_t>(std::lround(c.alpha * coverage));
+                if (a > 0)
+                    BlendPixel(row + px * 4, c.red, c.green, c.blue, a);
+            }
+        }
+    }
+
+    /// Anti-aliased ring of the given width just inside a rounded border box.
+    void DrawRoundedBorder(const litehtml::position &box, const CornerRadii &radiiIn, float width, litehtml::web_color color)
+    {
+        if (box.width <= 0 || box.height <= 0)
+            return;
+        const float l = static_cast<float>(box.x);
+        const float t = static_cast<float>(box.y);
+        const float r = static_cast<float>(box.x + box.width);
+        const float b = static_cast<float>(box.y + box.height);
+        const CornerRadii outer = radiiIn.Clamped(static_cast<float>(box.width), static_cast<float>(box.height));
+        const CornerRadii inner = outer.Inset(width);
+
+        const int bufW = static_cast<int>(m_buffer->width);
+        const int bufH = static_cast<int>(m_buffer->height);
+        const int x0 = std::max(0, static_cast<int>(box.x));
+        const int y0 = std::max(0, static_cast<int>(box.y));
+        const int x1 = std::min(bufW, static_cast<int>(box.x + box.width));
+        const int y1 = std::min(bufH, static_cast<int>(box.y + box.height));
+
+        for (int py = y0; py < y1; ++py)
+        {
+            uint8_t *row = &m_buffer->pixels[static_cast<size_t>(py) * bufW * 4];
+            const float cy = static_cast<float>(py) + 0.5f;
+            for (int px = x0; px < x1; ++px)
+            {
+                const float cx = static_cast<float>(px) + 0.5f;
+                const float outerCov = RoundedRectCoverage(cx, cy, l, t, r, b, outer);
+                if (outerCov <= 0.0f)
+                    continue;
+                const float innerCov = RoundedRectCoverage(cx, cy, l + width, t + width, r - width, b - width, inner);
+                const float coverage = outerCov * (1.0f - innerCov);
+                const uint8_t a = static_cast<uint8_t>(std::lround(color.alpha * coverage));
+                if (a > 0)
+                    BlendPixel(row + px * 4, color.red, color.green, color.blue, a);
+            }
+        }
+    }
+
     void DrawRect(int x, int y, int width, int height, litehtml::web_color color)
     {
         if (color.alpha == 0)
@@ -781,10 +1049,14 @@ private:
 
     FrameBuffer *m_buffer;
     FT_Library m_ft_library = nullptr;
-    FT_Face m_face = nullptr;
-    bool m_faceLookupDone = false;
+    struct FaceSlot
+    {
+        FT_Face face = nullptr;
+        bool lookupDone = false;
+    };
+    std::array<FaceSlot, 2> m_faces; // indexed by FaceKind
     std::map<litehtml::uint_ptr, FontPtr> m_fonts;  // Live font handles for the current document
-    std::map<int, FontPtr> m_fontCache;             // Loaded fonts by pixel size
+    std::map<int, FontPtr> m_fontCache;             // Loaded fonts by face kind, bold and pixel size
     litehtml::uint_ptr m_next_font_id = 1;
 
     // Decoded images (data URIs), evicted when no longer referenced
