@@ -1,6 +1,6 @@
 # CLAUDE.md - AI Assistant Context for Imhotep
 
-> Last Updated: 2026-12-05
+> Last Updated: 2026-12-22
 > Version: 0.1.0
 
 ## Project Overview
@@ -27,6 +27,7 @@
 - Resource paths use `../res/` prefix from `build/` (e.g. `../res/shaders/Composite.shader`).
 - Commit messages follow Conventional Commits: `feat(vaporqube): ...`, `fix: ...`, `docs: ...`.
 - When adding a dependency: update **README.md** (install) and **REFERENCES.md** (license).
+- Pull requests: open every PR with the format in `.github/pull_request_template.md` (What changed, Why, Before / After, How to try it, Risk, Checks), filled in plainly and short enough to read on a phone. Put extra detail below the line.
 
 **Build** (from repository root):
 ```sh
