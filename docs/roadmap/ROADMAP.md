@@ -9,3 +9,4 @@
 ## Later
 
 - **2D rendering, frame timing and scale.** The ECS core already fits a "one 3D transform, 2D is a camera choice" model. Missing: an orthographic camera, sprites, a few frame-timing fixes, and draw batching. Details, file paths and suggested order: [Rendering and timing](RENDERING_AND_TIMING.md).
+- **ECS data layout.** Component storage already uses packed per-type arrays; the code that reads it adds copies and checked lookups per entity. Details and suggested changes: [ECS data layout](ECS_DATA_LAYOUT.md).
