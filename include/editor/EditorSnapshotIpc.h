@@ -1,9 +1,10 @@
-/** @file EditorSnapshotIpc.h Owner-thread Unix socket service for Editor snapshots. */
+/** @file EditorSnapshotIpc.h Owner-thread Unix socket service for Editor snapshots and live edits. */
 #pragma once
 
 #include "editor/SceneSession.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -11,10 +12,37 @@
 #include <string>
 #include <thread>
 
-/** Owns one listener thread and socket; queues at most eight requests of up to 64 bytes. */
+/** Owns one listener thread and socket; queues at most eight requests of up to MaxRequestBytes. */
 class EditorSnapshotIpc
 {
 public:
+    /// One parsed client request. Edits name the document and revision they expect, so a
+    /// stale client is rejected instead of overwriting newer Editor changes.
+    struct Request
+    {
+        enum class Kind
+        {
+            Snapshot,
+            SetPosition,
+            Undo,
+            Redo
+        };
+        Kind kind = Kind::Snapshot;
+        std::string documentIdentity;
+        uint64_t expectedRevision = 0;
+        std::string object;
+        double x = 0.0;
+        double y = 0.0;
+        double z = 0.0;
+    };
+
+    /// Parses one request line. Formats (each ends in a newline):
+    ///   snapshot
+    ///   edit/1 set_position <identity> <revision> <x> <y> <z> <object name to end of line>
+    ///   edit/1 undo <identity> <revision>
+    ///   edit/1 redo <identity> <revision>
+    static bool ParseRequest(const std::string &text, Request &request, std::string &error);
+
     struct Reply
     {
         bool success = false;
@@ -24,6 +52,9 @@ public:
 
     /// Invoked by ProcessPending() on the Editor owner thread.
     using SnapshotProvider = std::function<bool(SceneSession::AuthoredSnapshot &, std::string &)>;
+    /// Invoked by ProcessPendingRequests() on the Editor owner thread. On success it fills the
+    /// snapshot taken after the request was applied.
+    using RequestHandler = std::function<bool(const Request &, SceneSession::AuthoredSnapshot &, std::string &)>;
 
     EditorSnapshotIpc() = default;
     EditorSnapshotIpc(const EditorSnapshotIpc &) = delete;
@@ -35,13 +66,17 @@ public:
     bool Start(const std::string &endpoint, std::string &error);
 
     /// Call on the Editor owner thread; returns the number of completed requests.
+    /// Snapshot-only: edit requests are answered with an error.
     size_t ProcessPending(const SnapshotProvider &provider);
+    /// Call on the Editor owner thread; the handler answers snapshots and applies edits.
+    size_t ProcessPendingRequests(const RequestHandler &handler);
     /// Joins the listener and removes only the endpoint this instance owns.
     void Stop();
     bool IsRunning() const;
     size_t PendingRequestCount() const;
 
-    static constexpr size_t MaxRequestBytes = 64;
+    static constexpr size_t MaxRequestBytes = 512;
+    static constexpr size_t MaxObjectNameBytes = 256;
     static constexpr size_t MaxSceneBytes = 2 * 1024 * 1024;
     static constexpr size_t MaxPathBytes = 4096;
     static constexpr unsigned RequestTimeoutMs = 1500;

@@ -4,25 +4,26 @@ static Registry *registry = &Registry::GetInstance();
 
 void TweenSystem::Update(float delta)
 {
-    for (EntityID id : registry->GetComponentSet<Tween>().GetEntities())
+    registry->ForEach<Tween>([delta](EntityID id, Tween &tween)
     {
-        Tween tween = registry->GetComponent<Tween>(id);
         if (tween.isActive)
         {
-            UpdateTween(id, delta);
+            UpdateTween(id, tween, delta);
         }
-    }
+    });
 }
 
-void TweenSystem::UpdateTween(EntityID id, float delta)
+void TweenSystem::UpdateTween(EntityID id, Tween &tween, float delta)
 {
-    Tween &tween = registry->GetComponent<Tween>(id);
     tween.elapsed += delta;
 
     if (tween.elapsed >= tween.Duration)
     {
         tween.Func(id, tween.End);
-        tween.isActive = false;
+        // The callback may add tweens (growing the array), so re-fetch by ID.
+        // The component is still stored even if the callback destroyed the
+        // entity: removal waits until the ForEach loop ends.
+        registry->GetComponentSet<Tween>().GetComponent(id).isActive = false;
         return;
     }
 

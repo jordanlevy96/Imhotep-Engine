@@ -24,14 +24,7 @@ None of these are bugs; they are per-entity costs that grow with entity count.
 
 ## Suggested changes
 
-1. **Direct iteration** (small). Return the ID list by `const&` and expose the dense array so systems loop by index without checks or copies. Note: the current copy makes loops safe when an entity is destroyed mid-loop (for example from Lua during `ScriptSystem`), so deletes would need to be queued and applied after the loop.
-   ```cpp
-   auto &set = registry->GetComponentSet<Tween>();
-   auto &tweens = set.Dense();
-   for (size_t i = 0; i < tweens.size(); ++i)
-       if (tweens[i].isActive)
-           UpdateTween(set.Entities()[i], tweens[i], delta);
-   ```
+1. **Direct iteration** (done). `Registry::ForEach<T>` walks the dense array with no copies or checked lookups; `DestroyEntity` marks the entity dead at once and removes components when the loop ends. The script, tween, hierarchy and render passes use it. At 50k entities: tweens 34% faster, hierarchy 17%, scripts unchanged (Lua call cost dominates), whole tick 11%.
 2. **Plain-data components** (medium). Replace per-entity uniform maps and `std::function` callbacks with small handles or enums, and recompute world transforms only when they change.
 3. **Reusable IDs and registered component types** (medium). Recycle entity IDs with a generation counter, and look up component sets through a type-indexed table instead of fixed members.
 
@@ -39,7 +32,20 @@ None of these are bugs; they are per-entity costs that grow with entity count.
 
 Lessons from large simulation games (Factorio, Satisfactory), not yet checked against measurements here.
 
-- **Measure first.** Add a stress scene with thousands of entities and per-system timings. An MCP tool that runs it and returns the numbers fits the editor and MCP work.
+- **Measure first.** Done: see [Baseline](#baseline).
 - **Sleeping entities.** Give the ECS an active flag or active set so systems skip idle entities.
 - **Hot loops in C++.** Calling Lua `process` per entity per tick will be the first limit. Move bulk updates into C++ systems over packed arrays, with Lua setting rules and reacting to events.
 - **Batching.** Draw identical meshes together; see [Rendering and timing](RENDERING_AND_TIMING.md).
+
+## Baseline
+
+`imhotep-stress-bench` (MCP: `run_stress_benchmark`, see [MCP server](../guides/MCP_SERVER.md)) builds a seeded scene headless: one root per four children, 20% of entities with a Lua `process()`, 50% with an active tween. Mean ms per 60 Hz tick over 600 ticks, Release build on a 4-core Linux cloud container, December 2026. Render is not included.
+
+| Entities | Script (20%) | Tween (50%) | Hierarchy | Tick mean | Tick p95 |
+|---------:|------:|------:|------:|------:|------:|
+| 1,000 | 0.06 | 0.01 | 0.05 | 0.12 | 0.20 |
+| 5,000 | 0.26 | 0.06 | 0.23 | 0.56 | 0.60 |
+| 10,000 | 0.60 | 0.14 | 0.50 | 1.24 | 1.51 |
+| 50,000 | 2.80 | 0.70 | 2.49 | 6.00 | 6.59 |
+
+Costs grow linearly with entity count. Extrapolating, these CPU systems alone would fill a 16.7 ms tick at roughly 130,000 entities in this mix. Render (one draw call per entity, not measured here) is probably the earlier limit. Rerun after ECS changes and compare.

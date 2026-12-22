@@ -50,7 +50,17 @@ Registry::GetInstance().RegisterComponent<MyComponent>(entity, MyComponent{/* fi
 
 ## Add a system
 
-Systems are static update passes under `src/systems/`. Query component sets from `Registry`, skip non-live entities, and place the call deliberately in the frame: `Game::StepFrame` and `Game::Render` (`src/controllers/Game.cpp`) or `src/editor/Editor.cpp`. `HierarchySystem::Update` must run before anything reads `WorldTransform`.
+Systems are static update passes under `src/systems/`. Loop with `Registry::ForEach<T>`, which walks the packed array, skips dead entities, and lets callbacks destroy entities safely (removal waits until the loop ends). Place the call deliberately in the frame: `Game::StepFrame` and `Game::Render` (`src/controllers/Game.cpp`) or `src/editor/Editor.cpp`. `HierarchySystem::Update` must run before anything reads `WorldTransform`.
+
+```cpp
+registry->ForEach<Tween>([delta](EntityID id, Tween &tween)
+{
+    if (tween.isActive)
+        UpdateTween(id, tween, delta);
+});
+```
+
+The reference is valid until the callback adds a component of the same type; re-fetch by ID after a call that can.
 
 ## Add game-specific C++
 

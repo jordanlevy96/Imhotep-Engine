@@ -20,6 +20,19 @@ public:
 
     bool Create(const std::string &name);
     bool AddObject(const std::string &name);
+    /// Refuses while another object's Lighting component names this object as its light.
+    bool RemoveObject(const std::string &name);
+
+    /// Component types SetComponent can author: RenderComponent, LuaScript, Lighting.
+    static const std::vector<std::string> &AuthorableComponentTypes();
+    /// Adds a component of this type, or merges fields into the object's existing one. A null field
+    /// value removes that field; other values must be scalars. The merged component is validated
+    /// (shader/model/script paths exist under resourceRoot, a Lighting light is an earlier object),
+    /// and unknown authored fields are preserved.
+    bool SetComponent(const std::string &name, const std::string &resourceRoot,
+                      const std::string &type, const YAML::Node &fields);
+    /// Removes the object's single component of this type.
+    bool RemoveComponent(const std::string &name, const std::string &type);
 
     /// shader/model are relative to resourceRoot/shaders and /models; other component fields are preserved.
     bool AssignRenderComponent(const std::string &name, const std::string &resourceRoot,
@@ -58,7 +71,10 @@ public:
 
 private:
     bool SetTransformVector(const std::string &objectName, const std::string &group, double x, double y, double z);
+    /// Merges fields into the object's component of fields["type"]; a null value removes that field.
     bool AssignComponent(const std::string &name, const YAML::Node &fields);
+    bool ValidateComponent(const std::string &objectName, const std::string &resourceRoot,
+                           const YAML::Node &component);
     YAML::Node m_scene;
     bool m_loaded = false;
     bool m_dirty = false;

@@ -171,8 +171,8 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
     static bool logged = false;
     if (!logged)
     {
-        size_t renderCount = m_registry->GetComponentSet<RenderComponent>().GetEntities().size();
-        size_t lightingCount = m_registry->GetComponentSet<Lighting>().GetEntities().size();
+        size_t renderCount = m_registry->GetComponentSet<RenderComponent>().Size();
+        size_t lightingCount = m_registry->GetComponentSet<Lighting>().Size();
         LOG_INFO("SceneViewport rendering: {} RenderComponents, {} Lighting components", renderCount, lightingCount);
         LOG_INFO("Camera position: ({}, {}, {})", m_camera->transform.Pos.x, m_camera->transform.Pos.y, m_camera->transform.Pos.z);
         logged = true;
@@ -370,8 +370,7 @@ void SceneViewport::RenderPickingPass()
     m_pickShader->SetMat4("view", view);
     m_pickShader->SetMat4("projection", m_camera->Projection);
 
-    const auto &renderEntities = m_registry->GetComponentSet<RenderComponent>().GetEntities();
-    for (EntityID id : renderEntities)
+    for (EntityID id : m_registry->GetComponentSet<RenderComponent>().Entities())
     {
         if (!m_registry->HasComponent<WorldTransform>(id) || !m_registry->HasComponent<RenderComponent>(id))
         {

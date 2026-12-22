@@ -10,41 +10,63 @@
 #include "components/HierarchyComponent.h"
 #include "util/TransformUtils.h"
 
+#include <stdexcept>
+
 static Registry* registry = &Registry::GetInstance();
 
-void HierarchySystem::Update()
+namespace
 {
-    const glm::mat4 identity(1.0f);
-
-    // Find all root entities (Parent == -1) and process their subtrees
-    for (EntityID id : registry->GetComponentSet<HierarchyComponent>().GetEntities())
+    /// Component arrays the traversal reads, looked up once per Update.
+    struct HierarchyStorage
     {
-        HierarchyComponent& hc = registry->GetComponent<HierarchyComponent>(id);
+        SparseSet<Transform>& transforms;
+        SparseSet<WorldTransform>& worlds;
+        SparseSet<HierarchyComponent>& hierarchy;
+    };
 
-        // Root entities have Parent == -1 (wraps to size_t max value)
-        if (hc.Parent == static_cast<EntityID>(-1))
+    template <typename T>
+    T& RequireComponent(SparseSet<T>& set, EntityID entity)
+    {
+        if (!set.HasComponent(entity))
         {
-            UpdateEntity(id, identity);
+            throw std::out_of_range("Entity does not have the requested component");
+        }
+        return set.GetComponent(entity);
+    }
+
+    void UpdateSubtree(const HierarchyStorage& storage, EntityID entity, const glm::mat4& parentWorld)
+    {
+        const Transform& local = RequireComponent(storage.transforms, entity);
+        WorldTransform& world = RequireComponent(storage.worlds, entity);
+        const HierarchyComponent& hc = RequireComponent(storage.hierarchy, entity);
+
+        // Compute local matrix (T * R * S), then compose: World = ParentWorld * Local
+        world.matrix = parentWorld * TransformUtils::calculateMatrix(local);
+
+        // Recursively process children with our world matrix
+        for (EntityID child : hc.Children)
+        {
+            UpdateSubtree(storage, child, world.matrix);
         }
     }
 }
 
-void HierarchySystem::UpdateEntity(EntityID entity, const glm::mat4& parentWorld)
+void HierarchySystem::Update()
 {
-    // Get components
-    Transform& local = registry->GetComponent<Transform>(entity);
-    WorldTransform& world = registry->GetComponent<WorldTransform>(entity);
-    HierarchyComponent& hc = registry->GetComponent<HierarchyComponent>(entity);
+    const glm::mat4 identity(1.0f);
+    const HierarchyStorage storage{
+        registry->GetComponentSet<Transform>(),
+        registry->GetComponentSet<WorldTransform>(),
+        registry->GetComponentSet<HierarchyComponent>(),
+    };
 
-    // Compute local matrix (T * R * S)
-    glm::mat4 localMatrix = TransformUtils::calculateMatrix(local);
-
-    // Compose with parent: World = ParentWorld * Local
-    world.matrix = parentWorld * localMatrix;
-
-    // Recursively process children with our world matrix
-    for (EntityID child : hc.Children)
+    // Find all root entities (Parent == -1) and process their subtrees
+    registry->ForEach<HierarchyComponent>([&](EntityID id, HierarchyComponent& hc)
     {
-        UpdateEntity(child, world.matrix);
-    }
+        // Root entities have Parent == -1 (wraps to size_t max value)
+        if (hc.Parent == static_cast<EntityID>(-1))
+        {
+            UpdateSubtree(storage, id, identity);
+        }
+    });
 }
