@@ -12,8 +12,10 @@
 #include "editor/SelectionOutline.h"
 
 #include <glad/glad.h>
+#include <glm/glm.hpp>
 
 class Shader;
+class Mesh;
 
 /**
  * @brief Viewport that renders scene to texture for editor display
@@ -116,6 +118,17 @@ private:
      * @param fbX,fbY,fbWidth,fbHeight Viewport rectangle in framebuffer pixels
      */
     void RenderSelectionOutline(int fbX, int fbY, int fbWidth, int fbHeight);
+
+    /// Local-space bounds of a mesh's positions
+    struct MeshBounds
+    {
+        glm::vec3 min{0.0f};
+        glm::vec3 max{0.0f};
+        bool valid = false;
+    };
+
+    /// Bounds of a mesh's vertex positions
+    static MeshBounds ComputeMeshBounds(const Mesh &mesh);
 
     int m_width = 0;
     int m_height = 0;

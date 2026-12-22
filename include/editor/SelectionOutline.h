@@ -73,6 +73,14 @@ public:
     void AddMesh(GLuint vao, GLsizei indexCount, const glm::mat4 &model);
 
     /**
+     * @brief Add a mesh with its local-space bounds, so the outline pass only
+     *        shades pixels near it (the overload without bounds shades the whole rectangle)
+     * @param localMin,localMax Axis-aligned bounds of the mesh's vertex positions
+     */
+    void AddMesh(GLuint vao, GLsizei indexCount, const glm::mat4 &model,
+                 const glm::vec3 &localMin, const glm::vec3 &localMax);
+
+    /**
      * @brief Draw the outline into the framebuffer that was bound at Begin
      * @param style Color, width and optional fill
      */
@@ -82,6 +90,7 @@ public:
 
 private:
     bool EnsureMaskSize(int width, int height);
+    void GrowBounds(const glm::mat4 &model, const glm::vec3 &localMin, const glm::vec3 &localMax);
     void DeleteMask();
 
     bool m_initialized = false;
@@ -104,4 +113,11 @@ private:
     GLint m_prevDrawFbo = 0;
     GLint m_prevViewport[4] = {0, 0, 0, 0};
     int m_meshCount = 0;
+
+    // Screen-space bounds of the added meshes, in mask pixels
+    glm::mat4 m_viewProjection{1.0f};
+    bool m_boundsUnlimited = false; ///< A mesh had no bounds or crossed the camera plane
+    bool m_boundsEmpty = true;
+    glm::vec2 m_boundsMin{0.0f};
+    glm::vec2 m_boundsMax{0.0f};
 };

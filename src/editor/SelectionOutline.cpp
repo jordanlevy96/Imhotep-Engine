@@ -155,10 +155,57 @@ void SelectionOutline::Begin(int fbX, int fbY, int fbWidth, int fbHeight,
         glEnable(GL_SCISSOR_TEST);
     }
 
+    m_viewProjection = projection * view;
+    m_boundsUnlimited = false;
+    m_boundsEmpty = true;
+
     m_maskShader->Use();
     m_maskShader->SetMat4("view", view);
     m_maskShader->SetMat4("projection", projection);
     m_active = true;
+}
+
+void SelectionOutline::AddMesh(GLuint vao, GLsizei indexCount, const glm::mat4 &model,
+                               const glm::vec3 &localMin, const glm::vec3 &localMax)
+{
+    if (!m_active || vao == 0 || indexCount <= 0)
+    {
+        return;
+    }
+    GrowBounds(model, localMin, localMax);
+    const bool unlimited = m_boundsUnlimited;
+    AddMesh(vao, indexCount, model);
+    m_boundsUnlimited = unlimited;
+}
+
+void SelectionOutline::GrowBounds(const glm::mat4 &model, const glm::vec3 &localMin, const glm::vec3 &localMax)
+{
+    const glm::mat4 mvp = m_viewProjection * model;
+    for (int i = 0; i < 8; ++i)
+    {
+        const glm::vec4 corner((i & 1) ? localMax.x : localMin.x,
+                               (i & 2) ? localMax.y : localMin.y,
+                               (i & 4) ? localMax.z : localMin.z, 1.0f);
+        const glm::vec4 clip = mvp * corner;
+        if (clip.w <= 1e-4f)
+        {
+            m_boundsUnlimited = true; // behind or at the camera: projected box is unreliable
+            return;
+        }
+        const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+        const glm::vec2 px((ndc.x * 0.5f + 0.5f) * static_cast<float>(m_fbWidth),
+                           (ndc.y * 0.5f + 0.5f) * static_cast<float>(m_fbHeight));
+        if (m_boundsEmpty)
+        {
+            m_boundsMin = m_boundsMax = px;
+            m_boundsEmpty = false;
+        }
+        else
+        {
+            m_boundsMin = glm::min(m_boundsMin, px);
+            m_boundsMax = glm::max(m_boundsMax, px);
+        }
+    }
 }
 
 void SelectionOutline::AddMesh(GLuint vao, GLsizei indexCount, const glm::mat4 &model)
@@ -167,6 +214,8 @@ void SelectionOutline::AddMesh(GLuint vao, GLsizei indexCount, const glm::mat4 &
     {
         return;
     }
+    // Without bounds the outline pass must cover the whole rectangle.
+    m_boundsUnlimited = true;
 
     // The silhouette ignores depth so the full outline shows even when partly hidden.
     GLboolean prevDepth = glIsEnabled(GL_DEPTH_TEST);
@@ -227,8 +276,24 @@ void SelectionOutline::End(const SelectionOutlineStyle &style)
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    // Shade only pixels that can be within the outline width of a mesh.
+    const float width = std::clamp(style.widthPx, 0.0f, kMaxOutlineWidthPx);
+    int sx = 0, sy = 0, sw = m_fbWidth, sh = m_fbHeight;
+    if (!m_boundsUnlimited && !m_boundsEmpty)
+    {
+        const float pad = std::ceil(width) + 2.0f;
+        const int x0 = std::max(0, static_cast<int>(std::floor(m_boundsMin.x - pad)));
+        const int y0 = std::max(0, static_cast<int>(std::floor(m_boundsMin.y - pad)));
+        const int x1 = std::min(m_fbWidth, static_cast<int>(std::ceil(m_boundsMax.x + pad)));
+        const int y1 = std::min(m_fbHeight, static_cast<int>(std::ceil(m_boundsMax.y + pad)));
+        sx = x0;
+        sy = y0;
+        sw = std::max(0, x1 - x0);
+        sh = std::max(0, y1 - y0);
+    }
+
     glEnable(GL_SCISSOR_TEST);
-    glScissor(m_fbX, m_fbY, m_fbWidth, m_fbHeight);
+    glScissor(m_fbX + sx, m_fbY + sy, sw, sh);
     glViewport(m_fbX, m_fbY, m_fbWidth, m_fbHeight);
 
     m_compositeShader->Use();
@@ -237,7 +302,7 @@ void SelectionOutline::End(const SelectionOutlineStyle &style)
     m_compositeShader->SetInt("mask", 0);
     m_compositeShader->SetVec2("rectOrigin", static_cast<float>(m_fbX), static_cast<float>(m_fbY));
     m_compositeShader->SetVec4("outlineColor", style.color);
-    m_compositeShader->SetFloat("outlineWidth", std::clamp(style.widthPx, 0.0f, kMaxOutlineWidthPx));
+    m_compositeShader->SetFloat("outlineWidth", width);
     m_compositeShader->SetFloat("fillAlpha", std::clamp(style.fillAlpha, 0.0f, 1.0f));
 
     glBindVertexArray(m_emptyVao);

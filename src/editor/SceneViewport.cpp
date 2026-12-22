@@ -184,6 +184,29 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
     RenderSelectionOutline(fbX, fbY, fbWidth, fbHeight);
 }
 
+SceneViewport::MeshBounds SceneViewport::ComputeMeshBounds(const Mesh &mesh)
+{
+    // Positions are the first 3 of 6 floats per vertex (see Mesh.cpp). Recomputed each
+    // frame for the selected mesh only, so reloaded meshes can never leave stale bounds.
+    MeshBounds bounds;
+    constexpr size_t kStride = 6;
+    for (size_t i = 0; i + 2 < mesh.vertices.size(); i += kStride)
+    {
+        const glm::vec3 p(mesh.vertices[i], mesh.vertices[i + 1], mesh.vertices[i + 2]);
+        if (!bounds.valid)
+        {
+            bounds.min = bounds.max = p;
+            bounds.valid = true;
+        }
+        else
+        {
+            bounds.min = glm::min(bounds.min, p);
+            bounds.max = glm::max(bounds.max, p);
+        }
+    }
+    return bounds;
+}
+
 void SceneViewport::RenderSelectionOutline(int fbX, int fbY, int fbWidth, int fbHeight)
 {
     if (m_selectedEntityId == ENTITY_NULL ||
@@ -208,7 +231,16 @@ void SceneViewport::RenderSelectionOutline(int fbX, int fbY, int fbWidth, int fb
     style.widthPx *= m_pixelScale;
 
     m_selectionOutline.Begin(fbX, fbY, fbWidth, fbHeight, view, m_camera->Projection);
-    m_selectionOutline.AddMesh(rc.mesh->VAO, static_cast<GLsizei>(rc.mesh->indices.size()), wt.matrix);
+    const MeshBounds bounds = ComputeMeshBounds(*rc.mesh);
+    if (bounds.valid)
+    {
+        m_selectionOutline.AddMesh(rc.mesh->VAO, static_cast<GLsizei>(rc.mesh->indices.size()), wt.matrix,
+                                   bounds.min, bounds.max);
+    }
+    else
+    {
+        m_selectionOutline.AddMesh(rc.mesh->VAO, static_cast<GLsizei>(rc.mesh->indices.size()), wt.matrix);
+    }
     m_selectionOutline.End(style);
 }
 

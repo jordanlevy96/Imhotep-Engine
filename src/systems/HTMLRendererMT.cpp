@@ -457,9 +457,9 @@ public:
         if (gradient.color_points.empty())
             return;
 
-        // Gradient line in buffer coordinates (litehtml gives it relative to the origin box).
-        const float x0 = static_cast<float>(layer.origin_box.x) + gradient.start.x;
-        const float y0 = static_cast<float>(layer.origin_box.y) + gradient.start.y;
+        // litehtml gives the gradient line in buffer coordinates already.
+        const float x0 = gradient.start.x;
+        const float y0 = gradient.start.y;
         const float dx = gradient.end.x - gradient.start.x;
         const float dy = gradient.end.y - gradient.start.y;
         const float lenSq = dx * dx + dy * dy;
