@@ -47,6 +47,12 @@ public:
     /// Owner-thread only; false if no scene is open or called from another thread.
     bool TryGetAuthoredSceneSnapshot(SceneSession::AuthoredSnapshot &snapshot, std::string &error) const;
 
+    /// Owner-thread only. Answers a snapshot, or applies a live edit (from MCP) to the open scene
+    /// through the shared undo history and refreshes the viewport and inspector. Edits must name the
+    /// current document identity and revision. On success, snapshot holds the state after the request.
+    bool HandleLiveEditorRequest(const EditorSnapshotIpc::Request &request,
+                                 SceneSession::AuthoredSnapshot &snapshot, std::string &error);
+
 
 private:
     Editor() = default;
@@ -77,7 +83,9 @@ private:
     bool ApplySceneOperation(const std::function<bool(const SceneSession::PreparePreview &)> &operation,
                              const std::string &selectedName = "");
     /// Undoes (or redoes) one authored scene edit and rebuilds the preview entities.
-    void StepSceneHistory(bool redo);
+    bool StepSceneHistory(bool redo);
+    /// Copies an object's authored position into its preview entity after an outside edit.
+    void SyncAuthoredPosition(const std::string &name);
     void SaveSceneDocument(bool saveAs = false);
     void UpdateSceneStatus();
     // Negative index adds; otherwise direction is -1/0/+1 for move up/remove/move down.

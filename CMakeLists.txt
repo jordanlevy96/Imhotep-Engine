@@ -364,6 +364,15 @@ add_executable(imhotep-scene-inspect
 target_include_directories(imhotep-scene-inspect PRIVATE include ${core_INCLUDE_DIRS})
 target_link_libraries(imhotep-scene-inspect PRIVATE yaml-cpp::yaml-cpp)
 
+# Headless stress scene with per-system timings, used by the MCP run_stress_benchmark tool.
+add_executable(imhotep-stress-bench
+    "src/perf/StressBenchmarkMain.cpp"
+    "src/perf/StressBenchmark.cpp"
+    "src/perf/StressScene.cpp"
+    "src/perf/SystemTimings.cpp"
+)
+target_link_libraries(imhotep-stress-bench PRIVATE core)
+
 # ============================================================================
 # Automated Tests
 # ============================================================================
@@ -376,6 +385,19 @@ if(IMHOTEP_BUILD_TESTS)
     if(Python3_Interpreter_FOUND)
         add_test(NAME mcp.scene-inspect-boundaries
             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/SceneInspectTests.py" "$<TARGET_FILE:imhotep-scene-inspect>")
+    endif()
+
+    add_executable(imhotep-stress-bench-tests
+        "tests/StressBenchmarkTests.cpp"
+        "src/perf/StressBenchmark.cpp"
+        "src/perf/StressScene.cpp"
+        "src/perf/SystemTimings.cpp"
+    )
+    target_link_libraries(imhotep-stress-bench-tests PRIVATE core)
+    add_test(NAME perf.stress-benchmark COMMAND imhotep-stress-bench-tests)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME perf.stress-bench-cli
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/StressBenchCliTests.py" "$<TARGET_FILE:imhotep-stress-bench>")
     endif()
 
     add_executable(imhotep-game-tests

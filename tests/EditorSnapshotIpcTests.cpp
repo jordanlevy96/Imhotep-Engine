@@ -108,6 +108,102 @@ namespace
         return reply.rfind("IMHOTEP_SNAPSHOT/1 ERROR ", 0) == 0;
     }
 
+    void TestEditRequestParsing()
+    {
+        using Kind = EditorSnapshotIpc::Request::Kind;
+        EditorSnapshotIpc::Request request;
+        std::string error;
+        Require(EditorSnapshotIpc::ParseRequest("snapshot\n", request, error) && request.kind == Kind::Snapshot,
+                "snapshot request did not parse");
+        Require(EditorSnapshotIpc::ParseRequest("edit/1 set_position 3:7 12 1.5 -2 3e2 Big Rock\n", request, error),
+                "set_position did not parse: " + error);
+        Require(request.kind == Kind::SetPosition && request.documentIdentity == "3:7" &&
+                request.expectedRevision == 12 && request.x == 1.5 && request.y == -2 && request.z == 300 &&
+                request.object == "Big Rock", "set_position fields parsed incorrectly");
+        Require(EditorSnapshotIpc::ParseRequest("edit/1 undo 3:7 4\n", request, error) && request.kind == Kind::Undo &&
+                request.expectedRevision == 4, "undo did not parse");
+        Require(EditorSnapshotIpc::ParseRequest("edit/1 redo 3:7 0\n", request, error) && request.kind == Kind::Redo,
+                "redo did not parse");
+        const char *rejected[] = {
+            "snapshot",                                            // no newline
+            "run-lua\n",                                           // unknown request
+            "edit/2 undo 3:7 4\n",                                 // unknown version
+            "edit/1 delete 3:7 4\n",                               // unknown operation
+            "edit/1 undo 3:7\n",                                   // missing revision
+            "edit/1 undo 3:7 -1\n",                                // negative revision
+            "edit/1 undo 3:7 4 extra\n",                           // trailing argument
+            "edit/1 set_position 3:7 4 1 2 3\n",                   // missing object name
+            "edit/1 set_position 3:7 4 1 2 nan crate\n",           // non-finite coordinate
+            "edit/1 set_position 3:7 4 1 2 3x crate\n",            // trailing characters
+            "edit/1 set_position 3:7 4 1 2 3 cr\tate\n",           // control character
+            "edit/1 set_position 3:7 4 1 2 3 a\nb\n",              // second line
+        };
+        for (const char *text : rejected)
+        {
+            Require(!EditorSnapshotIpc::ParseRequest(text, request, error) && !error.empty(),
+                    std::string("malformed request accepted: ") + text);
+        }
+        const std::string longName(EditorSnapshotIpc::MaxObjectNameBytes + 1, 'n');
+        Require(!EditorSnapshotIpc::ParseRequest("edit/1 set_position 3:7 4 1 2 3 " + longName + "\n", request, error),
+                "oversized object name accepted");
+    }
+
+    void TestEditHandoff()
+    {
+        TemporaryDirectory directory;
+        const auto endpoint = directory.path / "editor.sock";
+        EditorSnapshotIpc bridge;
+        std::string error;
+        Require(bridge.Start(endpoint.string(), error), "bridge start failed: " + error);
+
+        // The snapshot-only entry point refuses edits.
+        auto refused = std::async(std::launch::async, [&]() { return Request(endpoint, "edit/1 undo 1:1 3\n"); });
+        while (refused.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready)
+        {
+            bridge.ProcessPending([](SceneSession::AuthoredSnapshot &, std::string &) { return true; });
+        }
+        Require(HasError(refused.get()), "snapshot-only processing applied an edit");
+
+        auto call = std::async(std::launch::async, [&]()
+        {
+            return Request(endpoint, "edit/1 set_position 1:1 3 4 5 6 crate\n");
+        });
+        EditorSnapshotIpc::Request seen;
+        while (call.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready)
+        {
+            bridge.ProcessPendingRequests([&](const EditorSnapshotIpc::Request &request,
+                                              SceneSession::AuthoredSnapshot &snapshot, std::string &)
+            {
+                seen = request;
+                snapshot.documentIdentity = "1:1";
+                snapshot.path = "/p.yaml";
+                snapshot.revision = 4;
+                snapshot.dirty = true;
+                snapshot.scene = YAML::Load("name: Edited\n");
+                return true;
+            });
+        }
+        const std::string reply = call.get();
+        Require(seen.kind == EditorSnapshotIpc::Request::Kind::SetPosition && seen.object == "crate" &&
+                seen.expectedRevision == 3 && seen.z == 6, "edit handler did not receive the parsed request");
+        Require(reply.rfind("IMHOTEP_SNAPSHOT/1 OK 3 4 1 ", 0) == 0, "edit reply did not carry the new revision");
+
+        auto rejected = std::async(std::launch::async, [&]() { return Request(endpoint, "edit/1 redo 1:1 2\n"); });
+        while (rejected.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready)
+        {
+            bridge.ProcessPendingRequests([](const EditorSnapshotIpc::Request &, SceneSession::AuthoredSnapshot &,
+                                             std::string &message)
+            {
+                message = "Scene revision conflict";
+                return false;
+            });
+        }
+        const std::string rejection = rejected.get();
+        Require(HasError(rejection) && rejection.find("revision conflict") != std::string::npos,
+                "handler rejection was not reported");
+        bridge.Stop();
+    }
+
     void TestMainThreadHandoff()
     {
         TemporaryDirectory directory;
@@ -180,7 +276,7 @@ namespace
         Require(bridge.Start(endpoint.string(), error), "bridge start failed: " + error);
         auto timeout = std::async(std::launch::async, [&]() { return Request(endpoint, "snapshot\n"); });
         Require(HasError(timeout.get()), "request without owner-loop dispatch did not time out");
-        auto oversized = std::async(std::launch::async, [&]() { return Request(endpoint, std::string(80, 'x')); });
+        auto oversized = std::async(std::launch::async, [&]() { return Request(endpoint, std::string(EditorSnapshotIpc::MaxRequestBytes + 16, 'x')); });
         Require(HasError(oversized.get()), "oversized request was not rejected");
         bridge.Stop();
     }
@@ -240,7 +336,9 @@ int main(int argc, char *argv[])
             std::cout << "Editor snapshot IPC endpoint validation tests passed\n";
             return 0;
         }
+        TestEditRequestParsing();
         TestMainThreadHandoff();
+        TestEditHandoff();
         TestInvalidAndStoppedRequests();
         TestTimeoutAndOversized();
         TestInvalidEndpointPaths();
