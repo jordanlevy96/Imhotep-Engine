@@ -23,7 +23,15 @@ uv run --project tools/mcp python tools/mcp/imhotep_server.py \
 
 Omit `--read-only` and add `--session-module-dir "$PWD/build"` to also expose headless, revision-checked, in-memory scene edit sessions. This needs the Python-enabled build and the `imhotep_scene_session` module built against the same Python ABI as the MCP environment. Find that interpreter with `uv python find --project tools/mcp` and configure CMake with `-DPython3_EXECUTABLE=<it>` if needed.
 
-Session tools: `open_edit_session`, `inspect_edit_session`, `set_scene_position`, `undo_scene_edit`, `redo_scene_edit`, `undo_scene_position` (older, position only) and `close_edit_session`. Changes take the current `expected_revision`. Nothing is written to disk.
+Session tools:
+
+- `open_edit_session` (saved scene) or `create_edit_session` (new, unsaved scene); `inspect_edit_session`; `close_edit_session`
+- `add_scene_object`, `delete_scene_object`, `set_scene_position`
+- `set_scene_component` adds a `RenderComponent`, `LuaScript` or `Lighting`, or changes fields on the existing one; a `null` field value removes that field. Resource paths and Lighting lights are validated. `remove_scene_component` removes one.
+- `undo_scene_edit`, `redo_scene_edit` (every edit above), `undo_scene_position` (older, position only)
+- `save_edit_session` writes the scene: to its own file, or to `scene_path` (a `.yaml` under the project root whose folder exists). Replacing a different existing file needs `overwrite: true`. Undo history survives a save.
+
+Every edit and save takes the current `expected_revision`; object tools take the session's opaque object handle. Edits go through the same `SceneSession` as the Editor and stay in memory until saved. A deleted object that is restored by undo gets a new handle.
 
 ## Stress benchmark
 

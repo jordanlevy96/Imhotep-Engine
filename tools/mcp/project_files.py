@@ -30,6 +30,31 @@ def contained_path(root: Path, relative: str) -> Path:
     return resolved
 
 
+def contained_target(root: Path, relative: str) -> Path:
+    """Resolve a file path under a root that may not exist yet; its parent directory must.
+
+    Args:
+        root: Existing root directory.
+        relative: Relative path to resolve.
+
+    Returns:
+        The canonical contained path, which may name a file that does not exist.
+
+    Raises:
+        ValueError: If the parent is missing or the path is absolute or escapes the root.
+    """
+    candidate = Path(relative) if relative else Path()
+    if not relative or candidate.is_absolute() or candidate.name in {"", ".", ".."}:
+        raise ValueError("path must be a nonempty file path relative to its configured root")
+    parent = contained_path(root, str(candidate.parent))
+    if not parent.is_dir():
+        raise ValueError("the parent directory must exist")
+    target = parent / candidate.name
+    if target.exists() or target.is_symlink():
+        return contained_path(root, relative)
+    return target
+
+
 def list_resources(resource_root: Path, limit: int = 5000) -> str:
     """Return project resource paths as JSON, omitting hidden and escaping symlinks.
 

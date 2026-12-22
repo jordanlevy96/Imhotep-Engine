@@ -10,6 +10,65 @@
 
 namespace py = pybind11;
 
+namespace
+{
+    /// Raises RuntimeError with the session's error when an operation fails.
+    void Require(const SceneSession &session, bool succeeded)
+    {
+        if (!succeeded)
+        {
+            throw std::runtime_error(session.GetError());
+        }
+    }
+
+    std::string RequireName(SceneSession &session, const AuthoredObjectHandle &handle, uint64_t revision)
+    {
+        const auto name = session.ResolveForEdit(handle, revision);
+        Require(session, name.has_value());
+        return *name;
+    }
+
+    /// Converts a {str: str|int|float|bool|None} dict to a YAML map; None becomes null (field removal).
+    YAML::Node ToComponentFields(const py::dict &fields)
+    {
+        YAML::Node node(YAML::NodeType::Map);
+        for (const auto &item : fields)
+        {
+            if (!py::isinstance<py::str>(item.first))
+            {
+                throw std::invalid_argument("component field names must be strings");
+            }
+            const auto key = item.first.cast<std::string>();
+            const py::handle value = item.second;
+            if (value.is_none())
+            {
+                node[key] = YAML::Node();
+            }
+            else if (py::isinstance<py::bool_>(value))
+            {
+                node[key] = value.cast<bool>();
+            }
+            else if (py::isinstance<py::int_>(value))
+            {
+                node[key] = value.cast<long long>();
+            }
+            else if (py::isinstance<py::float_>(value))
+            {
+                node[key] = value.cast<double>();
+            }
+            else if (py::isinstance<py::str>(value))
+            {
+                node[key] = value.cast<std::string>();
+            }
+            else
+            {
+                throw std::invalid_argument("component field '" + key + "' must be a string, number, boolean or null");
+            }
+        }
+        return node;
+    }
+}
+
 PYBIND11_MODULE(imhotep_scene_session, module)
 {
     module.doc() = "Thin Python bindings for Imhotep's authored SceneSession";
@@ -26,6 +85,43 @@ PYBIND11_MODULE(imhotep_scene_session, module)
                 throw std::runtime_error(session.GetError());
             }
         }, py::arg("path"), "Open a saved scene. Raises RuntimeError if loading fails.")
+        .def("create", [](SceneSession &session, const std::string &name)
+        {
+            Require(session, session.Create(name));
+        }, py::arg("name"), "Start a new unsaved scene. Raises RuntimeError on an invalid name.")
+        .def_property_readonly("path", [](const SceneSession &session) { return session.GetPath(); },
+                               "Scene file path, or empty for a scene that was never saved.")
+        .def_property_readonly("dirty", &SceneSession::IsDirty, "True when there are unsaved edits.")
+        .def("add_object", [](SceneSession &session, uint64_t revision, const std::string &name)
+        {
+            Require(session, session.CheckRevision(revision) && session.AddObject(name));
+        }, py::arg("expected_revision"), py::arg("name"),
+           "Add an empty object at the origin; raises RuntimeError on a stale revision or invalid name.")
+        .def("remove_object", [](SceneSession &session, const AuthoredObjectHandle &handle, uint64_t revision)
+        {
+            Require(session, session.RemoveObject(RequireName(session, handle, revision)));
+        }, py::arg("handle"), py::arg("expected_revision"),
+           "Delete an object; raises RuntimeError on a stale handle/revision or when another object depends on it.")
+        .def("set_component", [](SceneSession &session, const AuthoredObjectHandle &handle, uint64_t revision,
+                                 const std::string &resourceRoot, const std::string &type, const py::dict &fields)
+        {
+            const auto componentFields = ToComponentFields(fields);
+            Require(session, session.SetComponent(RequireName(session, handle, revision), resourceRoot, type,
+                                                  componentFields));
+        }, py::arg("handle"), py::arg("expected_revision"), py::arg("resource_root"), py::arg("component_type"),
+           py::arg("fields"),
+           "Add a component or merge fields into it (None removes a field); raises RuntimeError when invalid.")
+        .def("remove_component", [](SceneSession &session, const AuthoredObjectHandle &handle, uint64_t revision,
+                                    const std::string &type)
+        {
+            Require(session, session.RemoveComponent(RequireName(session, handle, revision), type));
+        }, py::arg("handle"), py::arg("expected_revision"), py::arg("component_type"),
+           "Remove the object's component of this type; raises RuntimeError when absent or ambiguous.")
+        .def("save", [](SceneSession &session, uint64_t revision, const std::string &path)
+        {
+            Require(session, session.CheckRevision(revision) && session.Save(path));
+        }, py::arg("expected_revision"), py::arg("path") = std::string(),
+           "Write the scene (empty path: its current file). Undo history is kept. Raises RuntimeError on failure.")
         .def_property_readonly("revision", &SceneSession::GetRevision,
                                "Current document revision for optimistic edit checks.")
         .def_property_readonly("error", [](const SceneSession &session) { return session.GetError(); },

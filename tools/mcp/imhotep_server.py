@@ -13,7 +13,7 @@ import uuid
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
-from project_files import contained_path, list_resources as enumerate_resources
+from project_files import contained_path, contained_target, list_resources as enumerate_resources
 from editor_snapshot_client import (SnapshotError, inspect_editor_scene as fetch_editor_snapshot,
                                     set_editor_position as send_editor_position,
                                     step_editor_history)
@@ -41,6 +41,8 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
     read_only = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
     in_memory = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
     close_session = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
+    writes_file = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False)
+    scene_suffixes = {".yaml", ".yml"}
 
     def check_revision(expected_revision) -> None:
         if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0:
@@ -59,8 +61,39 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
             "revision": session.revision,
             "undo_depth": session.undo_depth,
             "redo_depth": session.redo_depth,
+            "dirty": session.dirty,
+            "scene_path": relative_scene_path(session),
             "objects": [{"name": name, "handle": token} for token, (name, _) in handles.items()],
         }
+
+    def relative_scene_path(session):
+        """The session's file relative to the project root, or None before its first save."""
+        if not session.path:
+            return None
+        path = Path(session.path)
+        return path.relative_to(project_root).as_posix() if path.is_relative_to(project_root) else str(path)
+
+    def add_session(session) -> dict:
+        """Register a new session, enforcing the open-session limit. Caller holds sessions_lock."""
+        if len(sessions) >= 16:
+            raise ValueError("editing session limit reached; close an unused session")
+        session_id = uuid.uuid4().hex
+        sessions[session_id] = {"session": session, "handles": {}}
+        return session_state(session_id, sessions[session_id])
+
+    def lookup_object(entry, object_handle: str):
+        target = entry["handles"].get(object_handle)
+        if target is None:
+            raise ValueError("object handle is invalid for this session; handles are session-local")
+        return target[1]
+
+    def object_edit(session_id: str, object_handle: str, expected_revision: int, edit) -> str:
+        """Run one revision-checked edit on an object and return the refreshed session state."""
+        check_revision(expected_revision)
+        with sessions_lock:
+            entry = lookup_session(session_id)
+            edit(entry["session"], lookup_object(entry, object_handle))
+            return json.dumps(session_state(session_id, entry), indent=2)
 
     def lookup_session(session_id: str):
         entry = sessions.get(session_id)
@@ -151,23 +184,21 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
         if not scene.is_file() or scene.suffix.lower() not in {".yaml", ".yml"}:
             raise ValueError("scene path must be a regular YAML scene file")
         with sessions_lock:
-            if len(sessions) >= 16:
-                raise ValueError("editing session limit reached; close an unused session")
             session = session_module.SceneSession()
             session.open(str(scene))
-            session_id = uuid.uuid4().hex
-            handles = {
-                uuid.uuid4().hex: (name, handle)
-                for name, handle in session.object_handles()
-            }
-            sessions[session_id] = {"session": session, "handles": handles}
-            return json.dumps({
-                "session_id": session_id,
-                "revision": session.revision,
-                "scene_path": scene.relative_to(project_root).as_posix(),
-                "objects": [{"name": name, "handle": token} for token, (name, _) in handles.items()],
-                "persistence": "in-memory only; close or server restart discards edits",
-            }, indent=2)
+            state = add_session(session)
+            state["persistence"] = "in memory until save_edit_session; close or server restart discards unsaved edits"
+            return json.dumps(state, indent=2)
+
+    @register_session_tool(annotations=in_memory)
+    def create_edit_session(scene_name: str) -> str:
+        """Start a new, empty, unsaved scene in a headless editing session. Use save_edit_session with scene_path to write it."""
+        with sessions_lock:
+            session = session_module.SceneSession()
+            session.create(scene_name)
+            state = add_session(session)
+            state["persistence"] = "in memory until save_edit_session; close or server restart discards unsaved edits"
+            return json.dumps(state, indent=2)
 
     @register_session_tool(annotations=read_only)
     def inspect_edit_session(session_id: str) -> str:
@@ -175,14 +206,9 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
         with sessions_lock:
             entry = lookup_session(session_id)
             session = entry["session"]
-            return json.dumps({
-                "session_id": session_id,
-                "revision": session.revision,
-                "undo_depth": session.undo_depth,
-                "redo_depth": session.redo_depth,
-                "objects": [{"name": name, "handle": token} for token, (name, _) in entry["handles"].items()],
-                "scene_yaml": session.scene_yaml(),
-            }, indent=2)
+            state = session_state(session_id, entry)
+            state["scene_yaml"] = session.scene_yaml()
+            return json.dumps(state, indent=2)
 
     @register_session_tool(annotations=in_memory)
     def set_scene_position(session_id: str, object_handle: str, expected_revision: int,
@@ -232,6 +258,64 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
         with sessions_lock:
             entry = lookup_session(session_id)
             entry["session"].redo(expected_revision)
+            return json.dumps(session_state(session_id, entry), indent=2)
+
+    @register_session_tool(annotations=in_memory)
+    def add_scene_object(session_id: str, expected_revision: int, name: str) -> str:
+        """Add an empty object at the origin. Names start with a letter or underscore and use letters, digits or underscores. Undoable; no disk write occurs."""
+        check_revision(expected_revision)
+        with sessions_lock:
+            entry = lookup_session(session_id)
+            entry["session"].add_object(expected_revision, name)
+            return json.dumps(session_state(session_id, entry), indent=2)
+
+    @register_session_tool(annotations=in_memory)
+    def delete_scene_object(session_id: str, object_handle: str, expected_revision: int) -> str:
+        """Delete an object and its components. Refused while another object uses it as its Lighting light. Undoable (the restored object gets a new handle); no disk write occurs."""
+        return object_edit(session_id, object_handle, expected_revision,
+                           lambda session, handle: session.remove_object(handle, expected_revision))
+
+    @register_session_tool(annotations=in_memory)
+    def set_scene_component(session_id: str, object_handle: str, expected_revision: int,
+                            component_type: str, fields: dict[str, str | int | float | bool | None]) -> str:
+        """Add a component, or change fields on the object's existing one of that type. Types: RenderComponent (shader, model), LuaScript (script, optional shader/model, any other scalar settings), Lighting (shader, model, light = an earlier object's name). shader/model/script are paths under the resource root's shaders/, models/ and root. A null value removes a field. Undoable; no disk write occurs."""
+        if not isinstance(fields, dict):
+            raise ValueError("fields must be an object of field names to scalar values")
+        return object_edit(session_id, object_handle, expected_revision,
+                           lambda session, handle: session.set_component(
+                               handle, expected_revision, str(resource_root), component_type, fields))
+
+    @register_session_tool(annotations=in_memory)
+    def remove_scene_component(session_id: str, object_handle: str, expected_revision: int,
+                               component_type: str) -> str:
+        """Remove the object's component of this type. Undoable; no disk write occurs."""
+        return object_edit(session_id, object_handle, expected_revision,
+                           lambda session, handle: session.remove_component(handle, expected_revision, component_type))
+
+    @register_session_tool(annotations=writes_file)
+    def save_edit_session(session_id: str, expected_revision: int, scene_path: str | None = None,
+                          overwrite: bool = False) -> str:
+        """Write the session's scene to disk. Without scene_path it saves to the file it came from; a new scene needs scene_path (a .yaml path under the project root whose folder exists). Replacing a different existing file needs overwrite=true. Undo history is kept."""
+        check_revision(expected_revision)
+        if not isinstance(overwrite, bool):
+            raise ValueError("overwrite must be a boolean")
+        with sessions_lock:
+            entry = lookup_session(session_id)
+            session = entry["session"]
+            current = Path(session.path) if session.path else None
+            if scene_path is None:
+                if current is None:
+                    raise ValueError("this scene has never been saved; give scene_path")
+                target = current
+            else:
+                target = contained_target(project_root, scene_path)
+                if target.suffix.lower() not in scene_suffixes:
+                    raise ValueError("scene_path must end in .yaml or .yml")
+                if target.exists() and not target.is_file():
+                    raise ValueError("scene_path must be a regular file")
+                if target.exists() and target != current and not overwrite:
+                    raise ValueError("another file already exists at scene_path; pass overwrite=true to replace it")
+            session.save(expected_revision, str(target))
             return json.dumps(session_state(session_id, entry), indent=2)
 
     @register_session_tool(annotations=close_session)
