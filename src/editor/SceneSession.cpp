@@ -576,3 +576,51 @@ bool SceneSession::SetFlyingPropsProperty(const std::string &name, const std::st
 {
     return Edit([&](SceneDocument &document) { return document.SetFlyingPropsProperty(name, root, property, value); }, {});
 }
+
+bool SceneSession::CheckRevision(uint64_t expectedRevision)
+{
+    if (expectedRevision != m_revision)
+    {
+        m_error = "Scene revision conflict";
+        return false;
+    }
+    if (!m_invalidTransforms.empty())
+    {
+        m_error = "Fix the invalid transform before editing the scene.";
+        return false;
+    }
+    return true;
+}
+
+std::optional<std::string> SceneSession::ResolveForEdit(const AuthoredObjectHandle &handle, uint64_t expectedRevision)
+{
+    if (!CheckRevision(expectedRevision))
+    {
+        return std::nullopt;
+    }
+    auto name = ResolveObjectHandle(handle);
+    if (!name)
+    {
+        m_error = "Authored object handle is stale or belongs to another session.";
+    }
+    return name;
+}
+
+bool SceneSession::RemoveObject(const std::string &name, const PreparePreview &prepare)
+{
+    return Edit([&](SceneDocument &document) { return document.RemoveObject(name); }, prepare);
+}
+
+bool SceneSession::SetComponent(const std::string &name, const std::string &resourceRoot, const std::string &type,
+                                const YAML::Node &fields, const PreparePreview &prepare)
+{
+    return Edit([&](SceneDocument &document)
+    {
+        return document.SetComponent(name, resourceRoot, type, fields);
+    }, prepare);
+}
+
+bool SceneSession::RemoveComponent(const std::string &name, const std::string &type, const PreparePreview &prepare)
+{
+    return Edit([&](SceneDocument &document) { return document.RemoveComponent(name, type); }, prepare);
+}

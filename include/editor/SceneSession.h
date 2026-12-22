@@ -47,6 +47,11 @@ public:
     bool Open(const std::string &path, bool discardEdits = false, const PreparePreview &prepare = {});
     bool Create(const std::string &name, bool discardEdits = false, const PreparePreview &prepare = {});
     bool AddObject(const std::string &name, const PreparePreview &prepare = {});
+    bool RemoveObject(const std::string &name, const PreparePreview &prepare = {});
+    /// See SceneDocument::SetComponent; a null field value removes that field.
+    bool SetComponent(const std::string &name, const std::string &resourceRoot, const std::string &type,
+                      const YAML::Node &fields, const PreparePreview &prepare = {});
+    bool RemoveComponent(const std::string &name, const std::string &type, const PreparePreview &prepare = {});
     /// shader/model are relative to resourceRoot/shaders and /models.
     bool AssignRenderComponent(const std::string &name, const std::string &resourceRoot,
                                const std::string &shader, const std::string &model, const PreparePreview &prepare = {});
@@ -77,6 +82,12 @@ public:
 
     /// Returns names paired with current-document handles.
     std::vector<std::pair<std::string, AuthoredObjectHandle>> GetObjectHandles() const;
+
+    /// For external clients: returns the object's name when expectedRevision is current, no invalid
+    /// transform draft is pending, and the handle belongs to this document; otherwise sets GetError().
+    std::optional<std::string> ResolveForEdit(const AuthoredObjectHandle &handle, uint64_t expectedRevision);
+    /// Same revision and draft checks, for edits that do not target one object (e.g. AddObject, Save).
+    bool CheckRevision(uint64_t expectedRevision);
 
     /// Rejects stale handles/revisions and invalid coordinates; failure sets GetError().
     bool SetPosition(const AuthoredObjectHandle &handle, uint64_t expectedRevision,

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **MCP scene authoring**: create scenes, add/delete objects, add/edit/remove components and save, all undoable (`create_edit_session`, `add_scene_object`, `delete_scene_object`, `set_scene_component`, `remove_scene_component`, `save_edit_session`)
 - **Scene undo/redo** (#31): 100-step history for every scene edit, in the editor (shortcuts and buttons) and the MCP (`undo_scene_edit`, `redo_scene_edit`)
 - **Editor scene authoring** (#18): open, edit, create, and save authored YAML scenes
   - Guarded open/save, transform edits, scene creation, and assignment of existing resources

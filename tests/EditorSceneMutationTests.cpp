@@ -229,6 +229,73 @@ int main()
         Require(history.Open(scenePath.string(), true), "reopen failed");
         Require(!history.CanUndo() && !history.CanRedo(), "opening a document kept old history");
         Require(Read(scenePath) == diskBefore, "history steps wrote to the original scene");
+
+        // Authoring: components and object deletion go through the session and undo as one step each.
+        const auto resources = root / "res";
+        fs::create_directories(resources / "shaders");
+        fs::create_directories(resources / "models");
+        fs::create_directories(resources / "scripts");
+        for (const auto &file : {resources / "shaders/Basic.shader", resources / "models/cube.obj",
+                                 resources / "scripts/crate.lua"})
+        {
+            std::ofstream(file) << "-- fixture\n";
+        }
+        const std::string res = resources.string();
+        SceneSession authoring;
+        Require(authoring.Create("Authored"), "authoring scene create failed");
+        Require(authoring.AddObject("lamp") && authoring.AddObject("crate"), "authoring objects not added");
+        YAML::Node render;
+        render["shader"] = "./Basic.shader";
+        render["model"] = "cube.obj";
+        Require(authoring.SetComponent("crate", res, "RenderComponent", render), "render component rejected");
+        const auto crate = [&]() { return authoring.Snapshot()["scene"]["objects"][1]; };
+        Require(crate()["components"][0]["shader"].as<std::string>() == "Basic.shader", "shader path not normalized");
+        YAML::Node missingModel;
+        missingModel["model"] = "missing.obj";
+        const uint64_t beforeAuthoringReject = authoring.GetRevision();
+        Require(!authoring.SetComponent("crate", res, "RenderComponent", missingModel), "missing model accepted");
+        Require(authoring.GetRevision() == beforeAuthoringReject, "rejected component edit advanced revision");
+        Require(!authoring.SetComponent("crate", res, "Unknown", render), "unknown component type accepted");
+        YAML::Node lighting;
+        lighting["shader"] = "Basic.shader";
+        lighting["model"] = "cube.obj";
+        lighting["light"] = "lamp";
+        Require(!authoring.SetComponent("crate", res, "Lighting", lighting), "Lighting added beside RenderComponent");
+        Require(authoring.RemoveComponent("crate", "RenderComponent"), "render component removal failed");
+        Require(!crate()["components"], "empty components sequence left behind");
+        Require(!authoring.RemoveComponent("crate", "RenderComponent"), "removing an absent component succeeded");
+        Require(authoring.SetComponent("crate", res, "Lighting", lighting), "Lighting rejected");
+        lighting["light"] = "crate";
+        Require(!authoring.SetComponent("crate", res, "Lighting", lighting), "object accepted as its own light");
+        Require(!authoring.RemoveObject("lamp"), "deleted an object another object lights from");
+        YAML::Node script;
+        script["script"] = "scripts/crate.lua";
+        script["speed"] = 2.5;
+        Require(authoring.SetComponent("crate", res, "LuaScript", script), "Lua script rejected");
+        YAML::Node clearSpeed;
+        clearSpeed["speed"] = YAML::Node();
+        Require(authoring.SetComponent("crate", res, "LuaScript", clearSpeed), "field removal rejected");
+        Require(!crate()["components"][1]["speed"] && crate()["components"][1]["script"],
+                "null field did not remove only that field");
+        Require(!authoring.SetComponent("lamp", res, "LuaScript", script), "script name mismatch accepted");
+        Require(authoring.RemoveComponent("crate", "Lighting"), "Lighting removal failed");
+        const std::string beforeDelete = YAML::Dump(authoring.Snapshot());
+        Require(authoring.RemoveObject("lamp") && !authoring.GetObjectHandle("lamp"), "object delete failed");
+        Require(authoring.Undo() && YAML::Dump(authoring.Snapshot()) == beforeDelete &&
+                authoring.GetObjectHandle("lamp"), "undo did not restore the deleted object");
+
+        // Revision- and handle-checked access for external clients.
+        const auto lamp = authoring.GetObjectHandle("lamp");
+        Require(!authoring.ResolveForEdit(*lamp, authoring.GetRevision() - 1), "stale revision resolved");
+        Require(authoring.ResolveForEdit(*lamp, authoring.GetRevision()) == std::optional<std::string>("lamp"),
+                "current handle did not resolve");
+        Require(authoring.RemoveObject("lamp") && !authoring.ResolveForEdit(*lamp, authoring.GetRevision()),
+                "deleted object's handle still resolves");
+        const auto authoredPath = root / "authored-new.yaml";
+        Require(authoring.CheckRevision(authoring.GetRevision()) && authoring.Save(authoredPath.string()),
+                "authored scene save failed");
+        SceneDocument reloaded;
+        Require(reloaded.Load(authoredPath.string()), "saved authored scene does not load");
     }
     catch (const std::exception &error)
     {

@@ -4,7 +4,7 @@
 
 Goal: an AI agent builds and edits games through the MCP, in the same editor a person uses, and every change can be undone.
 
-Today the editor and MCP share `SceneSession`. MCP sessions are headless, only move objects and can't save; the live editor is read-only over the snapshot socket.
+Today the editor and MCP share `SceneSession`. MCP sessions are headless but can now create, edit and save scenes; the live editor is read-only over the snapshot socket.
 
 | # | Step | Size | Notes |
 |---|------|------|-------|
