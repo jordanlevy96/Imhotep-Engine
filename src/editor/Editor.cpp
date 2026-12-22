@@ -12,14 +12,17 @@
 #include "controllers/Game.h"
 #include "controllers/ScriptManager.h"
 #include "util/FileIO.h"
+#include "util/FrameCapture.h"
 
 #include <sol/sol.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include <chrono>
 #include <cstdlib>
 #include <iomanip>
+#include <iostream>
 #include <fstream>
 #include <filesystem>
 #include <sstream>
@@ -651,6 +654,69 @@ void Editor::Run()
     }
 
     LOG_INFO("Editor main loop ended");
+}
+
+bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &selectName, int frames)
+{
+    if (!m_initialized || !m_windowManager || !m_windowManager->window || frames < 1)
+    {
+        std::cerr << "[RenderCapture] FAIL: editor is not initialized\n";
+        return false;
+    }
+
+    if (!selectName.empty())
+    {
+        EntityID match = ENTITY_NULL;
+        for (const auto &[id, name] : m_authoredEntities)
+        {
+            if (name == selectName)
+            {
+                match = id;
+                break;
+            }
+        }
+        if (match == ENTITY_NULL)
+        {
+            std::cerr << "[RenderCapture] FAIL: no authored object named '" << selectName << "'\n";
+            return false;
+        }
+        SelectEntity(match);
+    }
+
+    // Fixed steps and no vsync, so every run draws the same frames.
+    glfwSwapInterval(0);
+    constexpr double fixedDelta = 1.0 / 60.0;
+    for (int frame = 0; frame < frames && !glfwWindowShouldClose(m_windowManager->window); ++frame)
+    {
+        glfwPollEvents();
+        UpdateSystems(fixedDelta);
+        Render();
+        glfwSwapBuffers(m_windowManager->window);
+    }
+
+    // The UI rasterizes on its own thread; wait until it has drawn the latest state before the final frame.
+    const std::uint64_t revision = m_htmlRenderer->LoadHTMLAndGetRevision(m_reactiveUI->GetRenderedHTML());
+    if (!m_htmlRenderer->WaitForHTMLRevision(revision, std::chrono::milliseconds(5000)))
+    {
+        std::cerr << "[RenderCapture] FAIL: UI did not finish rendering within 5 s\n";
+        return false;
+    }
+    Render();
+
+    int width = 0;
+    int height = 0;
+    glfwGetFramebufferSize(m_windowManager->window, &width, &height);
+    std::vector<std::uint8_t> pixels;
+    std::string error;
+    if (!FrameCapture::ReadBackBuffer(width, height, pixels, error) ||
+        !FrameCapture::WritePPM(outputPath, width, height, pixels, error))
+    {
+        std::cerr << "[RenderCapture] FAIL: " << error << '\n';
+        return false;
+    }
+    glfwSwapBuffers(m_windowManager->window);
+    std::cout << "[RenderCapture] wrote " << outputPath << " (" << width << "x" << height << ")\n";
+    return true;
 }
 
 void Editor::Shutdown()

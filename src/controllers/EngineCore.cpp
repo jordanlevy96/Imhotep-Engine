@@ -398,6 +398,16 @@ bool EngineCore::InitializeScriptManager()
 {
     m_scriptManager = &ScriptManager::GetInstance();
     m_scriptManager->Initialize();
+    if (m_luaRandomSeed)
+    {
+        sol::protected_function randomSeed = m_scriptManager->GetLuaState()["math"]["randomseed"];
+        if (!randomSeed.valid() || !randomSeed(static_cast<lua_Integer>(*m_luaRandomSeed)).valid())
+        {
+            LOG_ERROR("Could not seed Lua math.random with {}", *m_luaRandomSeed);
+            return false;
+        }
+        LOG_INFO("Seeded Lua math.random with {}", *m_luaRandomSeed);
+    }
     return true;
 }
 

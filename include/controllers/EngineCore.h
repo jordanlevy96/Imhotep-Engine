@@ -16,8 +16,10 @@
 #include "systems/ReactiveUI.h"
 #include "systems/LuaUIState.h"
 #include "util/Config.h"
+#include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 
 extern "C" void stbi_set_flip_vertically_on_load(int flag);
@@ -180,6 +182,12 @@ public:
      */
     void DismissSplash();
 
+    /**
+     * @brief Seed Lua's math.random before the scene's scripts run (call before Initialize)
+     * @note Used by seeded test runs so scene setup, such as randomly placed props, is repeatable.
+     */
+    void SetLuaRandomSeed(std::uint32_t seed) { m_luaRandomSeed = seed; }
+
     // Accessor methods for subsystems
     WindowManager *GetWindowManager() const { return m_windowManager; }
     HTMLRendererMT *GetHTMLRenderer() const { return m_htmlRenderer; }
@@ -221,6 +229,7 @@ private:
     bool m_windowInitialized = false;
     bool m_htmlRendererInitialized = false;
     bool m_isShutdown = false;
+    std::optional<std::uint32_t> m_luaRandomSeed;
 
     // Input handler ID for UI click forwarding
     size_t m_uiClickHandlerId = std::numeric_limits<size_t>::max();

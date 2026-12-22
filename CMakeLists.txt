@@ -61,6 +61,7 @@ add_library(core SHARED
     "src/util/CrashHandler.cpp"
     "src/util/FileIO.cpp"
     "src/util/PathResolver.cpp"
+    "src/util/FrameCapture.cpp"
     "src/util/FrameTiming.cpp"
     "src/util/Logger.cpp"
     "src/util/Mesh.cpp"
@@ -607,6 +608,31 @@ if(IMHOTEP_BUILD_TESTS)
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     )
     set_tests_properties(engine.click PROPERTIES TIMEOUT 30)
+
+    # Golden-image render tests (label "render"; need a display). See docs/architecture/TESTING.md.
+    add_library(imhotep_image_compare STATIC "src/util/ImageCompare.cpp")
+    target_include_directories(imhotep_image_compare PUBLIC include external/headers)
+
+    add_executable(imhotep-render-compare "src/tools/RenderCompare.cpp")
+    target_link_libraries(imhotep-render-compare PRIVATE imhotep_image_compare)
+
+    add_executable(imhotep-image-compare-tests "tests/ImageCompareTests.cpp")
+    target_link_libraries(imhotep-image-compare-tests PRIVATE imhotep_image_compare)
+    add_test(NAME engine.image-compare COMMAND imhotep-image-compare-tests)
+
+    include(cmake/RenderTests.cmake)
+
+    # VaporQube mid-game: seeded scenario after start, move, rotate and drop (fixed tick 4).
+    imhotep_add_render_test(vaporqube-scenario
+        TARGET imhotep
+        ARGS --scenario-test --scenario-seed 1 --scenario-capture-dir @OUT_DIR@ --scenario-capture-tick 4
+        CAPTURE_FILE scenario-seed-1-tick-4.ppm)
+
+    # Editor with the default test scene open and Cube1 selected.
+    imhotep_add_render_test(editor-selection
+        TARGET imhotep-editor
+        ARGS --render-capture @OUT_DIR@/editor.ppm --render-capture-select Cube1
+        CAPTURE_FILE editor.ppm)
 endif()
 
 # ============================================================================

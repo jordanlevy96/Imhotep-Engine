@@ -41,7 +41,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libfreetype6-dev libgl-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev
+          sudo apt-get install -y xvfb libgl1-mesa-dri libfreetype6-dev libgl-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev
 
       - name: Configure
         run: >-
@@ -61,6 +61,23 @@ jobs:
           --output-on-failure
           --timeout 30
           -E '^(engine\.smoke|engine\.click)$'
+          -LE render
+
+      # Golden-image render tests: Mesa software OpenGL under a virtual display.
+      - name: Test rendering against reference images
+        run: >-
+          xvfb-run -a -s "-screen 0 1920x1200x24"
+          ctest --test-dir build
+          --output-on-failure
+          -L render
+
+      - name: Upload render diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-test-diffs
+          path: build/render-tests/
+          if-no-files-found: ignore
 
       - name: Test MCP stdio and live Editor protocols
         run: |

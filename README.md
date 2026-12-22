@@ -62,6 +62,7 @@ cd build
 | `--scenario-test [--scenario-seed <n>]` | game | Run the seeded VaporQube input scenario |
 | `--scenario-capture-dir <dir>` with `--scenario-capture-tick <1..5>` (up to 4) or `--scenario-capture-video-frames <1..300>` | game | Save scenario frames as JPEGs to an existing directory |
 | `--mcp-snapshot-socket <path>` | editor | Serve live scene snapshots to the [MCP server](docs/guides/MCP_SERVER.md) |
+| `--render-capture <file.ppm>` [`--render-capture-select <name>`] [`--render-capture-frames <n>`] | editor | Draw fixed frames, save the last one and exit (render tests) |
 
 On a crash, both executables print a stack trace to stderr and the log; see [Logging](docs/guides/CODE_CONVENTIONS.md#logging).
 
@@ -72,6 +73,13 @@ ctest --test-dir build --output-on-failure
 ```
 
 `engine.smoke` and `engine.click` need a display; on headless Linux use `xvfb-run -a ctest --test-dir build`. CI runs everything else on Ubuntu 24.04 for pull requests. See [Testing](docs/architecture/TESTING.md).
+
+Render tests compare a VaporQube frame and the editor against reference images:
+
+```sh
+scripts/render-tests.sh            # compare (headless Linux needs xvfb); diffs land in build/render-tests/<test>/compare.png
+scripts/render-tests.sh --update   # accept an intended visual change, then commit the new images
+```
 
 ## Package
 

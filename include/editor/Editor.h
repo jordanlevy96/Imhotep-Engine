@@ -38,6 +38,12 @@ public:
 
     void Shutdown();
 
+    /**
+     * Render-test mode: optionally select the authored object named @p selectName, run @p frames fixed-step
+     * frames, wait for the UI to catch up, and save the final frame as a PPM at @p outputPath.
+     */
+    bool RunRenderCapture(const std::string &outputPath, const std::string &selectName, int frames);
+
     /// Owner-thread only; false if no scene is open or called from another thread.
     bool TryGetAuthoredSceneSnapshot(SceneSession::AuthoredSnapshot &snapshot, std::string &error) const;
 
