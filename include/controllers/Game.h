@@ -169,6 +169,17 @@ public:
     void SetRandomSeed(std::uint32_t seed) { m_core.SetLuaRandomSeed(seed); }
 
     /**
+     * @brief Load this scene (relative to res/) instead of the config's scenePath (call before Initialize)
+     */
+    void SetSceneOverride(const std::string &scenePath) { m_core.SetSceneOverride(scenePath); }
+
+    /**
+     * @brief Run @p frames fixed-step frames, then save the next frame as a PNG (screenshots for tools)
+     * @return false with a message on stderr if the frame could not be read or written
+     */
+    bool CaptureFrame(const std::string &outputPath, int frames);
+
+    /**
      * @brief Set simulation speed multiplier
      * @param speed Desired simulation speed
      * @note Only affects VARIABLE game mode

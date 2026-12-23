@@ -188,6 +188,11 @@ public:
      */
     void SetLuaRandomSeed(std::uint32_t seed) { m_luaRandomSeed = seed; }
 
+    /**
+     * @brief Load this scene (relative to res/) instead of the config's scenePath (call before Initialize)
+     */
+    void SetSceneOverride(const std::string &scenePath) { m_sceneOverride = scenePath; }
+
     // Accessor methods for subsystems
     WindowManager *GetWindowManager() const { return m_windowManager; }
     HTMLRendererMT *GetHTMLRenderer() const { return m_htmlRenderer; }
@@ -230,6 +235,7 @@ private:
     bool m_htmlRendererInitialized = false;
     bool m_isShutdown = false;
     std::optional<std::uint32_t> m_luaRandomSeed;
+    std::string m_sceneOverride;
 
     // Input handler ID for UI click forwarding
     size_t m_uiClickHandlerId = std::numeric_limits<size_t>::max();

@@ -13,6 +13,8 @@
 #include "util/Logger.h"
 #include "util/ConfigLoader.h"
 #include "util/FrameTiming.h"
+#include "util/FrameCapture.h"
+#include <vector>
 #include <chrono>
 #include <iostream>
 #include <thread>
@@ -126,6 +128,31 @@ void Game::RunFrames(int count)
     }
 
     LOG_INFO("Smoke test complete ({} frames)", count);
+}
+
+bool Game::CaptureFrame(const std::string &outputPath, int frames)
+{
+    RunFrames(frames);
+    if (m_core.ShouldClose())
+    {
+        std::cerr << "[FrameCapture] FAIL: window closed before the capture\n";
+        return false;
+    }
+    Render();
+    int width = 0;
+    int height = 0;
+    glfwGetFramebufferSize(windowManager->window, &width, &height);
+    std::vector<std::uint8_t> pixels;
+    std::string error;
+    if (!FrameCapture::ReadBackBuffer(width, height, pixels, error) ||
+        !FrameCapture::WritePNG(outputPath, width, height, pixels, error))
+    {
+        std::cerr << "[FrameCapture] FAIL: " << error << '\n';
+        return false;
+    }
+    m_core.EndFrame();
+    std::cout << "[FrameCapture] wrote " << outputPath << " (" << width << "x" << height << ")\n";
+    return true;
 }
 
 void Game::StepFrame(FrameTiming &timing)

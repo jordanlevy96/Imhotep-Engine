@@ -1,5 +1,6 @@
-"""Bounded client for the Editor-owned Unix socket: snapshots and live edits."""
+"""Bounded client for the Editor-owned Unix socket: snapshots, live edits, screenshots and timings."""
 
+import json
 import os
 from pathlib import Path
 import re
@@ -12,7 +13,11 @@ MAX_ERROR_BYTES = 512
 MAX_IDENTITY_BYTES = 64
 MAX_PATH_BYTES = 4096
 MAX_SCENE_BYTES = 2 * 1024 * 1024
+MAX_DATA_BYTES = 32 * 1024 * 1024
 REQUEST_TIMEOUT_SECONDS = 4.0
+# Drawing a frame and encoding a large window as PNG takes longer than a snapshot.
+CAPTURE_TIMEOUT_SECONDS = 15.0
+CAPTURE_REGIONS = ("viewport", "window")
 MAX_REQUEST_BYTES = 512
 MAX_OBJECT_NAME_BYTES = 256
 
@@ -99,7 +104,65 @@ def inspect_editor_scene(endpoint: Path) -> dict:
     Raises:
         SnapshotError: If the endpoint is unsafe, unavailable, times out, or returns an invalid response.
     """
-    return _request(endpoint, b"snapshot\n")
+    return _snapshot_only(_request(endpoint, b"snapshot\n"))
+
+
+def _snapshot_only(reply: dict) -> dict:
+    if "data_type" in reply:
+        raise SnapshotError("Live Editor answered a snapshot request with data.")
+    return reply
+
+
+def png_size(png: bytes) -> tuple[int, int]:
+    """Width and height from a PNG's IHDR chunk.
+
+    Raises:
+        ValueError: If the bytes are not a PNG.
+    """
+    if len(png) < 24 or not png.startswith(b"\x89PNG\r\n\x1a\n") or png[12:16] != b"IHDR":
+        raise ValueError("not a PNG image")
+    return int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
+
+
+def capture_editor_frame(endpoint: Path, region: str = "viewport") -> bytes:
+    """Ask the live Editor to draw a frame and return it as PNG bytes.
+
+    Args:
+        endpoint: Absolute normalized path to the owner-only Editor socket.
+        region: "viewport" for the 3D scene view only, or "window" for the whole Editor window.
+
+    Raises:
+        SnapshotError: If the region is unknown, the scene view is hidden, or the request fails.
+    """
+    if region not in CAPTURE_REGIONS:
+        raise SnapshotError("region must be 'viewport' or 'window'.")
+    data = _request_data(endpoint, f"capture/1 {region}\n".encode("ascii"), "png", CAPTURE_TIMEOUT_SECONDS)
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise SnapshotError("Live Editor returned image data that is not a PNG.")
+    return data
+
+
+def read_editor_timing(endpoint: Path) -> dict:
+    """Read the live Editor's recent per-system frame timings (a rolling window of frames).
+
+    Raises:
+        SnapshotError: If the request fails or the Editor returns invalid JSON.
+    """
+    data = _request_data(endpoint, b"timing/1\n", "json", REQUEST_TIMEOUT_SECONDS)
+    try:
+        timing = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise SnapshotError("Live Editor returned timing data that is not valid JSON.") from exc
+    if not isinstance(timing, dict):
+        raise SnapshotError("Live Editor returned timing data that is not a JSON object.")
+    return timing
+
+
+def _request_data(endpoint: Path, command: bytes, expected_type: str, timeout: float) -> bytes:
+    reply = _request(endpoint, command, timeout)
+    if reply.get("data_type") != expected_type:
+        raise SnapshotError(f"Live Editor did not answer with {expected_type} data; it may be an older build.")
+    return reply["data"]
 
 
 def _edit_prefix(operation: str, document_identity: str, expected_revision: int) -> str:
@@ -148,7 +211,7 @@ def step_editor_history(endpoint: Path, document_identity: str, expected_revisio
 
 def _edit_request(endpoint: Path, command: bytes) -> dict:
     try:
-        return _request(endpoint, command)
+        return _snapshot_only(_request(endpoint, command))
     except SnapshotError as exc:
         if "timed out" in str(exc):
             # The Editor may have claimed the edit and still be applying it.
@@ -157,13 +220,13 @@ def _edit_request(endpoint: Path, command: bytes) -> dict:
         raise
 
 
-def _request(endpoint: Path, command: bytes) -> dict:
+def _request(endpoint: Path, command: bytes, timeout: float = REQUEST_TIMEOUT_SECONDS) -> dict:
     if len(command) > MAX_REQUEST_BYTES:
         raise SnapshotError("Live Editor request is too long.")
     if not hasattr(socket, "AF_UNIX") or not hasattr(os, "geteuid"):
         raise SnapshotError("Live Editor snapshots require Unix-domain socket support.")
     _validate_endpoint(endpoint)
-    deadline = time.monotonic() + REQUEST_TIMEOUT_SECONDS
+    deadline = time.monotonic() + timeout
     try:
         connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     except OSError as exc:
@@ -196,6 +259,17 @@ def _request(endpoint: Path, command: bytes) -> dict:
             except UnicodeDecodeError as exc:
                 raise SnapshotError("Live Editor snapshot bridge returned non-UTF-8 error text.") from exc
             raise SnapshotError(f"Live Editor could not complete the request: {error}")
+
+        if header.startswith("IMHOTEP_SNAPSHOT/1 DATA "):
+            match = re.fullmatch(r"IMHOTEP_SNAPSHOT/1 DATA (png|json) (\d+)", header)
+            if not match:
+                raise SnapshotError("Live Editor snapshot bridge returned a malformed data header.")
+            data_length = int(match.group(2))
+            if data_length < 1 or data_length > MAX_DATA_BYTES:
+                raise SnapshotError("Live Editor snapshot bridge response exceeds configured size limits.")
+            data = _recv_exact(connection, data_length, deadline)
+            _expect_eof(connection, deadline)
+            return {"data_type": match.group(1), "data": data}
 
         match = re.fullmatch(r"IMHOTEP_SNAPSHOT/1 OK (\d+) (\d+) ([01]) (\d+) (\d+)", header)
         if not match:

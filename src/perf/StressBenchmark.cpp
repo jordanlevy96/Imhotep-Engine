@@ -36,9 +36,7 @@ namespace imhotep::perf
 
         void WriteSummary(std::ostringstream &out, const SystemTimingSummary &summary)
         {
-            out << "\"ms_per_tick\": {\"mean\": " << summary.meanMs << ", \"p50\": " << summary.p50Ms
-                << ", \"p95\": " << summary.p95Ms << ", \"max\": " << summary.maxMs << "}, \"total_ms\": "
-                << summary.totalMs << ", \"samples\": " << summary.samples;
+            SystemTimings::WriteSummaryJsonFields(out, summary, "ms_per_tick");
         }
     }
 

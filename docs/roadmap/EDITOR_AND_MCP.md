@@ -11,7 +11,7 @@ Today the editor and MCP share `SceneSession`. MCP sessions are headless but can
 | 1 | Undo/redo | Small | Done (#31). |
 | 2 | MCP authoring | Small–medium | Bind the editor's existing `SceneSession` edits; add save. |
 | 3 | Live editor edits | Medium | Started: position, undo and redo over the editor socket. Other edits follow step 2. |
-| 4 | Feedback tools | Medium | Validate, play headless with logs, screenshot (reuse scenario capture). |
+| 4 | Feedback tools | Medium | Started: editor and game screenshots, editor frame timing. Scene validation and headless play logs follow. |
 | 5 | Object edits | Small each | Delete, rename, duplicate, rotation, parenting. |
 | 6 | Lua script files | Medium | Create and edit scripts under the resource root. |
 | 7 | Windows socket | Medium | Snapshot socket is Unix-only. |

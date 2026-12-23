@@ -24,4 +24,20 @@ namespace FrameCapture
     /** @brief Write top-to-bottom RGB pixels as a binary PPM (P6), replacing any existing file. */
     bool WritePPM(const std::string &path, int width, int height, const std::vector<std::uint8_t> &rgb,
                   std::string &error);
+
+    /**
+     * @brief Copy a rectangle out of top-to-bottom RGB pixels
+     * @param x,y Top-left corner of the rectangle, in pixels from the image's top-left
+     * @return false with @p error set if the rectangle is empty or falls outside the image
+     */
+    bool CropRGB(int width, int height, const std::vector<std::uint8_t> &rgb, int x, int y, int cropWidth,
+                 int cropHeight, std::vector<std::uint8_t> &cropped, std::string &error);
+
+    /** @brief Encode top-to-bottom RGB pixels as PNG bytes in memory. */
+    bool EncodePNG(int width, int height, const std::vector<std::uint8_t> &rgb, std::string &png,
+                   std::string &error);
+
+    /** @brief Write top-to-bottom RGB pixels as a PNG file, replacing any existing file. */
+    bool WritePNG(const std::string &path, int width, int height, const std::vector<std::uint8_t> &rgb,
+                  std::string &error);
 }
