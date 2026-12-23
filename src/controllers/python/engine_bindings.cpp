@@ -63,12 +63,46 @@ PYBIND11_MODULE(engine, m)
     // Registry - for accessing entities and components
     // ========================================================================
 
-    py::class_<Registry>(m, "Registry")
+    // Registry is a process-lifetime singleton: Python never owns or deletes it.
+    //
+    // GetTransform returns a handle that stores the entity ID and looks the
+    // Transform up on every access. A plain Transform& would point into the
+    // Registry's packed component array, which moves whenever an entity is
+    // added and drops the slot when one is destroyed, so a reference held in
+    // Python could outlive the Transform it pointed to. Fields are copied in
+    // and out: write `t.Pos = engine.vec3(...)`, not `t.Pos.x = ...`.
+    // Access after the entity is destroyed raises IndexError.
+    struct TransformHandle
+    {
+        EntityID id;
+        Transform &Get() const { return Registry::GetInstance().GetComponent<Transform>(id); }
+    };
+
+    py::class_<TransformHandle>(m, "TransformHandle")
+        .def_readonly("entity", &TransformHandle::id)
+        .def_property("Pos",
+            [](const TransformHandle &h) { return h.Get().Pos; },
+            [](const TransformHandle &h, const decltype(Transform::Pos) &v) { h.Get().Pos = v; })
+        .def_property("Color",
+            [](const TransformHandle &h) { return h.Get().Color; },
+            [](const TransformHandle &h, const decltype(Transform::Color) &v) { h.Get().Color = v; })
+        .def_property("Scale",
+            [](const TransformHandle &h) { return h.Get().Scale; },
+            [](const TransformHandle &h, const decltype(Transform::Scale) &v) { h.Get().Scale = v; })
+        .def_property("Rotation",
+            [](const TransformHandle &h) { return h.Get().Rotation; },
+            [](const TransformHandle &h, const decltype(Transform::Rotation) &v) { h.Get().Rotation = v; })
+        .def("Get", [](const TransformHandle &h) { return h.Get(); },
+             "Copy of the current Transform");
+
+    py::class_<Registry, std::unique_ptr<Registry, py::nodelete>>(m, "Registry")
         .def_static("GetInstance", &Registry::GetInstance, py::return_value_policy::reference)
         .def("GetEntityByName", &Registry::GetEntityByName)
-        .def("GetTransform", [](Registry &self, EntityID id) -> Transform& {
-            return self.GetComponent<Transform>(id);
-        }, py::return_value_policy::reference);
+        .def("IsEntityAlive", &Registry::IsEntityAlive)
+        .def("GetTransform", [](Registry &self, EntityID id) {
+            (void)self.GetComponent<Transform>(id); // raise now for a dead or unknown entity
+            return TransformHandle{id};
+        });
 
     // ========================================================================
     // Path and Environment Utilities

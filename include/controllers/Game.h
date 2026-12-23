@@ -11,6 +11,7 @@
 #include "controllers/EngineCore.h"
 #include "systems/HTMLRendererMT.h"
 #include "util/Config.h"
+#include <limits>
 #include <memory>
 #include <string>
 #ifdef USE_PYTHON_SCRIPTING
@@ -79,12 +80,10 @@ public:
     /**
      * @brief Get singleton instance
      * @return Reference to Game singleton
+     * @note Defined in Game.cpp so every module (including the Python
+     *       `engine` extension) shares the one instance that lives in core.
      */
-    static Game &GetInstance()
-    {
-        static Game instance;
-        return instance;
-    }
+    static Game &GetInstance();
 
 #ifdef USE_PYTHON_SCRIPTING
     /**
@@ -223,6 +222,9 @@ private:
     SimulationSpeed m_simSpeed = SimulationSpeed::NORMAL; ///< Current sim speed
     GameMode m_gameMode = GameMode::FIXED;                ///< Current loop mode
     bool m_testMode = false;                              ///< Skip splash delay in test mode
+
+    /// Keeps the camera's aspect ratio in step with the window
+    size_t m_resizeHandlerId = std::numeric_limits<size_t>::max();
 
     /// FPS tracking
     int m_frameCount = 0;                                           ///< Frames since last FPS update

@@ -69,6 +69,20 @@ int main()
     }, "component registration on a destroyed entity must fail safely");
 
     registry.DestroyEntity(replacement);
+
+    // Shutdown starts the next session from a clean slate.
+    EntityID parent = registry.RegisterEntity("parent");
+    registry.RegisterEntity("child", parent);
+    registry.Shutdown();
+    Require(registry.GetEntityCount() == 0, "shutdown destroys every entity");
+    Require(registry.entityNames.empty(), "shutdown clears the name table");
+    Require(registry.GetComponentSet<Transform>().Size() == 0, "shutdown removes every component");
+    EntityID fresh = registry.RegisterEntity("fresh");
+    Require(fresh == 0, "entity IDs start from 0 after shutdown");
+    Require(registry.GetEntityByName("reusable-name") == ENTITY_NULL, "old names are gone after shutdown");
+    Require(registry.GetAllEntities() == std::vector<EntityID>{fresh}, "only the new entity is enumerated");
+    registry.Shutdown();
+
     std::cout << "Registry liveness regression tests passed" << std::endl;
     return 0;
 }

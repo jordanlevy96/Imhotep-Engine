@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Game` frame API (`StepFrame`, `Render`, `EndFrame`, `ShouldClose`, `IsTestMode`) and `Registry::AttachLighting` (#23)
 
 ### Changed
+- `SparseSet` moved from `Registry.h` to `util/SparseSet.h`, with its own tests (`engine.sparse-set`)
 - VaporQube click and scenario tests moved from `Game` to `src/games/vaporqube/`, linked only into the game executable; `Game::Initialize` has no VaporQube default config (#23)
 - `CreateCube` takes the light entity name; a missing light logs a warning instead of attaching `ENTITY_NULL` (#23)
 - `{{ }}` output and static text are HTML-escaped; use `v-html` for trusted markup. The `v-for` index is the 1-based Lua index (#26)
@@ -52,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Segfault on every exit: the Lua VM now closes before the GL context is destroyed (#24)
 - `Logger::Shutdown()` runs on every exit path of both executables (#25)
 - UI: render-thread shutdown hang, clicks hit-tested against another frame's handlers, unstable z-order between equal z-index elements, hidden elements receiving clicks, and 0x0 resizes when minimized (#26)
+- Python `engine` module now shares the engine's Registry and Game instead of getting empty copies of its own; `Registry.GetTransform` returns a handle looked up by entity ID, so it no longer dangles when entities are added or destroyed (April architecture review)
+- Window resize no longer casts the window's user pointer to `Game`; the game updates its camera from a resize handler (April architecture review)
+- `Registry::Shutdown()` clears names and liveness and restarts entity IDs at 0 (April architecture review)
 
 ### Documentation
 - Documentation overhaul (#17): shorter index and guides, four architecture diagrams, obsolete docs removed

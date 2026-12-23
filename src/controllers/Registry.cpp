@@ -25,12 +25,36 @@
 
 #include <iostream>
 
+Registry &Registry::GetInstance()
+{
+    static Registry instance;
+    return instance;
+}
+
 void Registry::Shutdown()
 {
-    for (size_t id = 0; id < entityNames.size(); id++)
     {
-        DestroyEntity(id);
+        // One scope for the whole teardown: components go once, at the end.
+        IterationScope scope(*this);
+        for (size_t id = 0; id < entityNames.size(); id++)
+        {
+            DestroyEntity(id);
+        }
     }
+
+    // Called from inside a system loop, components stay queued until that
+    // loop ends, so the ID slots must stay too.
+    if (m_iterationDepth > 0)
+    {
+        LOG_WARNING("[Registry] Shutdown inside an iteration scope; entity IDs not reset");
+        return;
+    }
+
+    // Start the next session (engine restart, test, benchmark run) from ID 0
+    // instead of growing the name and liveness tables forever.
+    entityNames.clear();
+    entityAlive.clear();
+    i = 0;
 }
 
 EntityID Registry::RegisterEntity(EntityID parent)
