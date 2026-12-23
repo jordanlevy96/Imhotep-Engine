@@ -133,6 +133,15 @@ public:
     void StepFrame(FrameTiming &timing);
 
     /**
+     * @brief Advance one frame with given times: input, @p fixedSteps script ticks, tweens, hierarchy, render, swap
+     * @param deltaMs Frame time for tweens, in milliseconds
+     * @param fixedSteps Number of fixed-step script updates to run
+     * @param fixedDeltaMs Fixed step, in milliseconds
+     * @note Does not poll events; StepFrame and CaptureFrame do that first.
+     */
+    void AdvanceFrame(double deltaMs, int fixedSteps, double fixedDeltaMs);
+
+    /**
      * @brief Render the current frame (sky, background, scene, UI) without swapping buffers
      */
     void Render();
@@ -174,7 +183,7 @@ public:
     void SetSceneOverride(const std::string &scenePath) { m_core.SetSceneOverride(scenePath); }
 
     /**
-     * @brief Run @p frames fixed-step frames, then save the next frame as a PNG (screenshots for tools)
+     * @brief Run @p frames frames of one fixed simulation tick each, then save the next frame as a PNG
      * @return false with a message on stderr if the frame could not be read or written
      */
     bool CaptureFrame(const std::string &outputPath, int frames);

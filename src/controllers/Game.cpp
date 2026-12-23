@@ -132,7 +132,14 @@ void Game::RunFrames(int count)
 
 bool Game::CaptureFrame(const std::string &outputPath, int frames)
 {
-    RunFrames(frames);
+    // Exactly one simulation tick per frame, so the capture shows the same game time on any machine.
+    glfwSwapInterval(0);
+    const double tickMs = 1000.0 / conf.targetFPS;
+    for (int i = 0; i < frames && !m_core.ShouldClose(); ++i)
+    {
+        glfwPollEvents();
+        AdvanceFrame(tickMs, 1, tickMs);
+    }
     if (m_core.ShouldClose())
     {
         std::cerr << "[FrameCapture] FAIL: window closed before the capture\n";
@@ -159,13 +166,23 @@ void Game::StepFrame(FrameTiming &timing)
 {
     glfwPollEvents();
     timing.Update();
-    delta = timing.GetDelta();
+    int fixedSteps = 0;
+    while (timing.ShouldUpdateFixedStep())
+    {
+        ++fixedSteps;
+    }
+    AdvanceFrame(timing.GetDelta(), fixedSteps, timing.GetFixedDelta());
+}
+
+void Game::AdvanceFrame(double deltaMs, int fixedSteps, double fixedDeltaMs)
+{
+    delta = deltaMs;
 
     scriptManager->ProcessInput();
 
-    while (timing.ShouldUpdateFixedStep())
+    for (int step = 0; step < fixedSteps; ++step)
     {
-        ScriptSystem::Update(timing.GetFixedDelta());
+        ScriptSystem::Update(fixedDeltaMs);
     }
 
     TweenSystem::Update(delta);
