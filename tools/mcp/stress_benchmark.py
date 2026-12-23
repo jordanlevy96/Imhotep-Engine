@@ -1,4 +1,4 @@
-"""MCP tool that runs the headless stress scene and returns per-system timings."""
+"""MCP tool that runs the stress scene and returns per-system timings (rendering optional)."""
 
 import json
 from pathlib import Path
@@ -33,12 +33,15 @@ def register_stress_benchmark_tool(server: FastMCP, helper: Path) -> None:
     @server.tool(annotations=annotations)
     def run_stress_benchmark(entities: int = 5000, ticks: int = 300, warmup_ticks: int = 10,
                              scripted_percent: int = 20, tweened_percent: int = 50,
-                             children_per_root: int = 4, seed: int = 1) -> str:
-        """Build a procedural stress scene headless and run it for N fixed ticks (60 Hz).
+                             children_per_root: int = 4, seed: int = 1, render: bool = False) -> str:
+        """Build a procedural stress scene and run it for N fixed ticks (60 Hz).
 
         Returns JSON with ms per tick (mean, p50, p95, max) and entity counts for ScriptSystem,
         TweenSystem and HierarchySystem, plus the whole tick. Runs in a separate process; it does
-        not touch the Editor, saved scenes or any file. RenderSystem is not measured (needs GL).
+        not touch the Editor, saved scenes or any file. Headless by default. With render=true it
+        opens a window (needs a display), draws every entity as a lit cube each tick, and adds
+        RenderSystem (CPU draw calls) and GpuFinish (waiting for the GPU) timings plus the GL
+        renderer name, so numbers from software GL (llvmpipe) are easy to spot.
         """
         values = {
             "entities": entities, "ticks": ticks, "warmup_ticks": warmup_ticks,
@@ -49,12 +52,16 @@ def register_stress_benchmark_tool(server: FastMCP, helper: Path) -> None:
             low, high = LIMITS[name]
             if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
                 raise ValueError(f"{name} must be a whole number from {low} to {high}")
+        if not isinstance(render, bool):
+            raise ValueError("render must be true or false")
         arguments = [
             str(helper),
             "--entities", str(entities), "--ticks", str(ticks), "--warmup", str(warmup_ticks),
             "--scripted-percent", str(scripted_percent), "--tweened-percent", str(tweened_percent),
             "--children-per-root", str(children_per_root), "--seed", str(seed),
         ]
+        if render:
+            arguments.append("--render")
         try:
             result = subprocess.run(arguments, check=False, capture_output=True, text=True,
                                     timeout=TIMEOUT_SECONDS)

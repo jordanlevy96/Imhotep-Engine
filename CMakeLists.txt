@@ -365,10 +365,12 @@ add_executable(imhotep-scene-inspect
 target_include_directories(imhotep-scene-inspect PRIVATE include ${core_INCLUDE_DIRS})
 target_link_libraries(imhotep-scene-inspect PRIVATE yaml-cpp::yaml-cpp)
 
-# Headless stress scene with per-system timings, used by the MCP run_stress_benchmark tool.
+# Stress scene with per-system timings, used by the MCP run_stress_benchmark tool.
+# Headless by default; --render also times drawing (needs a display).
 add_executable(imhotep-stress-bench
     "src/perf/StressBenchmarkMain.cpp"
     "src/perf/StressBenchmark.cpp"
+    "src/perf/StressRender.cpp"
     "src/perf/StressScene.cpp"
     "src/perf/SystemTimings.cpp"
 )
@@ -391,6 +393,7 @@ if(IMHOTEP_BUILD_TESTS)
     add_executable(imhotep-stress-bench-tests
         "tests/StressBenchmarkTests.cpp"
         "src/perf/StressBenchmark.cpp"
+        "src/perf/StressRender.cpp"
         "src/perf/StressScene.cpp"
         "src/perf/SystemTimings.cpp"
     )
@@ -399,6 +402,17 @@ if(IMHOTEP_BUILD_TESTS)
     if(Python3_Interpreter_FOUND)
         add_test(NAME perf.stress-bench-cli
             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/StressBenchCliTests.py" "$<TARGET_FILE:imhotep-stress-bench>")
+        # --render opens a window, so it runs with the render tests (a display or xvfb-run).
+        add_test(NAME perf.stress-bench-render
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/StressBenchRenderTests.py" "$<TARGET_FILE:imhotep-stress-bench>")
+        set_tests_properties(perf.stress-bench-render PROPERTIES
+            LABELS render
+            TIMEOUT 90
+            SKIP_REGULAR_EXPRESSION "RENDER_TEST_SKIPPED")
+        if(NOT APPLE AND NOT WIN32)
+            set_tests_properties(perf.stress-bench-render PROPERTIES
+                ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+        endif()
     endif()
 
     add_executable(imhotep-game-tests

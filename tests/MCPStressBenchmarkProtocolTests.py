@@ -48,9 +48,11 @@ async def main():
                 assert [system["name"] for system in report["systems"]] == [
                     "ScriptSystem", "TweenSystem", "HierarchySystem"]
                 assert all(system["samples"] == 10 for system in report["systems"])
+                assert report["config"]["render"] is False
+                assert "render" in tools["run_stress_benchmark"].inputSchema["properties"]
 
                 for bad in ({"entities": 0}, {"entities": 200_001}, {"ticks": 1.5},
-                            {"scripted_percent": 101}, {"entities": "many"}):
+                            {"scripted_percent": 101}, {"entities": "many"}, {"render": 3}):
                     rejected = await client.call_tool("run_stress_benchmark", bad)
                     assert rejected.isError, bad
 

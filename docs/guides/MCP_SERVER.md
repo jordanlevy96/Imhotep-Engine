@@ -35,9 +35,9 @@ Every edit and save takes the current `expected_revision`; object tools take the
 
 ## Stress benchmark
 
-Add `--stress-bench "$PWD/build/imhotep-stress-bench"` (any mode) to expose `run_stress_benchmark`. It builds a seeded scene of thousands of entities headless, runs it for N fixed 60 Hz ticks, and returns JSON with ms per tick (mean, p50, p95, max) and entity counts for `ScriptSystem`, `TweenSystem` and `HierarchySystem`, plus the whole tick. It runs in its own process and writes no files. `RenderSystem` is not measured (it needs a GL context).
+Add `--stress-bench "$PWD/build/imhotep-stress-bench"` (any mode) to expose `run_stress_benchmark`. It builds a seeded scene of thousands of entities headless, runs it for N fixed 60 Hz ticks, and returns JSON with ms per tick (mean, p50, p95, max) and entity counts for `ScriptSystem`, `TweenSystem` and `HierarchySystem`, plus the whole tick. It runs in its own process and writes no files. With `render: true` it opens a window (needs a display; on headless Linux, `xvfb-run`), draws every entity as a lit cube each tick, and adds `RenderSystem` (CPU time issuing draw calls) and `GpuFinish` (waiting for the GPU) plus a `render` block naming the GL renderer.
 
-Arguments (all optional): `entities` (default 5000, up to 200000), `ticks` (300), `warmup_ticks` (10), `scripted_percent` (20), `tweened_percent` (50), `children_per_root` (4), `seed` (1). The same numbers work as flags on the executable, e.g. `./build/imhotep-stress-bench --entities 20000 --ticks 600`.
+Arguments (all optional): `entities` (default 5000, up to 200000), `ticks` (300), `warmup_ticks` (10), `scripted_percent` (20), `tweened_percent` (50), `children_per_root` (4), `seed` (1), `render` (false). The same numbers work as flags on the executable, e.g. `./build/imhotep-stress-bench --entities 20000 --ticks 600`, or `--render [--width N] [--height N]` (default 1280x720). Engine and driver messages go to stderr, so stdout stays JSON; note that `xvfb-run` merges stderr into stdout, so redirect inside it: `xvfb-run -a sh -c './imhotep-stress-bench --render 2>/dev/null'`.
 
 ## Live Editor
 
@@ -86,4 +86,4 @@ uv run --project tools/mcp python tests/MCPActiveEditorProtocolTests.py build/im
 uv run --project tools/mcp python tests/MCPStressBenchmarkProtocolTests.py build/imhotep-scene-inspect build/imhotep-stress-bench
 ```
 
-These cover initialization, tool discovery, saved-scene and resource calls, malformed input, missing or invalid scenes, path boundaries, the live Editor snapshot and edit tools, and the stress benchmark. CI runs the last three. The CTest suite also includes `mcp.scene-inspect-boundaries`, `perf.stress-benchmark`, `perf.stress-bench-cli`, `editor.snapshot-ipc` (binds a real owner-only socket and fails if it can't), and `editor.snapshot-ipc-paths` (path validation only, no socket).
+These cover initialization, tool discovery, saved-scene and resource calls, malformed input, missing or invalid scenes, path boundaries, the live Editor snapshot and edit tools, and the stress benchmark. CI runs the last three. The CTest suite also includes `mcp.scene-inspect-boundaries`, `perf.stress-benchmark`, `perf.stress-bench-cli`, `perf.stress-bench-render` (render label, needs a display), `editor.snapshot-ipc` (binds a real owner-only socket and fails if it can't), and `editor.snapshot-ipc-paths` (path validation only, no socket).
