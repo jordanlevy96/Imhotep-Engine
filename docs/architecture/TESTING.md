@@ -10,6 +10,23 @@ xvfb-run -a ctest --test-dir build --output-on-failure                          
 
 `engine.smoke` and `engine.click` open a real window and OpenGL context, so they need a display (or Xvfb on Linux). Everything else is headless. `engine.crash-handler` is POSIX-only.
 
+## C++ tests
+
+`tests/*.cpp` use [doctest](https://github.com/doctest/doctest). A failure prints the file, line, both values and the message, and later checks still run. Each file builds into its own executable, because many tests share engine singletons. Run one directly to pick test cases:
+
+```sh
+cd build
+./imhotep-engine-tests -ltc                       # list test cases
+./imhotep-engine-tests -tc="ExpressionCache*"     # run some of them
+```
+
+- `CHECK` for what a test verifies; `REQUIRE` for a step the rest of the test case needs. Add `_MESSAGE` when the expression doesn't explain itself.
+- Split `a && b` into two checks, so the failure shows which half broke.
+- Pass message parts separated by commas (`"loop ", i`), and wrap a `const char *` variable in `std::string(...)`, or it prints as `1`.
+- `tests/support/` has the shared pieces: a default `main()`, `RunLoggedTests()` for code that logs, `RegistryFixture`, `TemporaryDirectory`, `ReadFile`/`WriteFile` and glm printing.
+
+Not doctest: `engine.smoke`, `engine.click` and the render tests are modes of the real programs, and the `*.py` tests drive executables and the MCP server from outside.
+
 ## Render tests
 
 Golden-image tests (CTest label `render`) draw a fixed frame and compare it with a checked-in reference image:
@@ -42,6 +59,7 @@ On Linux without a display the script uses `xvfb-run`. A failure leaves `actual.
 
 ## Adding tests
 
+- Add a `TEST_CASE` to the file that covers the area. For a new file, copy a small one such as `tests/ScenarioInputTests.cpp` and link its executable to `imhotep_test_support`.
 - Prefer a headless target. Use a display test only when a real window, OpenGL context, or rendered HTML is required, and add it to the `-E` exclusion in CI.
 - Game-specific test code goes in `src/games/<game>/`, which is linked into the game executable, not `core`.
 - Register targets in `CMakeLists.txt`.

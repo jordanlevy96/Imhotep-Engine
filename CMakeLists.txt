@@ -384,6 +384,22 @@ option(IMHOTEP_BUILD_TESTS "Build automated tests (CTests)" ON)
 if(IMHOTEP_BUILD_TESTS)
     enable_testing()
 
+    # C++ test framework, plus the runner and helpers every test executable shares (tests/support).
+    set(DOCTEST_NO_INSTALL ON CACHE BOOL "Keep doctest out of install packages" FORCE)
+    set(DOCTEST_WITH_MAIN_IN_STATIC_LIB OFF CACHE BOOL "tests/support provides main()" FORCE)
+    FetchContent_Declare(
+        doctest
+        GIT_REPOSITORY https://github.com/doctest/doctest.git
+        GIT_TAG        v2.5.3
+    )
+    FetchContent_MakeAvailable(doctest)
+    add_library(imhotep_test_support STATIC
+        "tests/support/DoctestImpl.cpp"
+        "tests/support/DoctestMain.cpp"
+    )
+    target_include_directories(imhotep_test_support PUBLIC tests)
+    target_link_libraries(imhotep_test_support PUBLIC doctest::doctest)
+
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
         add_test(NAME mcp.scene-inspect-boundaries
@@ -396,7 +412,7 @@ if(IMHOTEP_BUILD_TESTS)
         "src/perf/StressRender.cpp"
         "src/perf/StressScene.cpp"
     )
-    target_link_libraries(imhotep-stress-bench-tests PRIVATE core)
+    target_link_libraries(imhotep-stress-bench-tests PRIVATE imhotep_test_support core)
     add_test(NAME perf.stress-benchmark COMMAND imhotep-stress-bench-tests)
     if(Python3_Interpreter_FOUND)
         add_test(NAME perf.stress-bench-cli
@@ -422,6 +438,7 @@ if(IMHOTEP_BUILD_TESTS)
         external/lua-cmake/upstream
     )
     target_link_libraries(imhotep-game-tests PRIVATE
+        imhotep_test_support
         lua
         sol2
     )
@@ -452,6 +469,7 @@ if(IMHOTEP_BUILD_TESTS)
         external/lua-cmake/upstream
     )
     target_link_libraries(imhotep-engine-tests PRIVATE
+        imhotep_test_support
         lua
         sol2
         quill::quill
@@ -468,7 +486,7 @@ if(IMHOTEP_BUILD_TESTS)
 
     if(UNIX)
         add_executable(imhotep-crash-handler-tests "tests/CrashHandlerTests.cpp")
-        target_link_libraries(imhotep-crash-handler-tests PRIVATE core)
+        target_link_libraries(imhotep-crash-handler-tests PRIVATE imhotep_test_support core)
         set_target_properties(imhotep-crash-handler-tests PROPERTIES ENABLE_EXPORTS ON)
         add_test(NAME engine.crash-handler COMMAND imhotep-crash-handler-tests
                  WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
@@ -476,13 +494,13 @@ if(IMHOTEP_BUILD_TESTS)
     endif()
 
     add_executable(imhotep-scenario-input-tests "tests/ScenarioInputTests.cpp")
-    target_link_libraries(imhotep-scenario-input-tests PRIVATE core)
+    target_link_libraries(imhotep-scenario-input-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.scenario-input COMMAND imhotep-scenario-input-tests)
 
     add_executable(imhotep-registry-liveness-tests
         "tests/RegistryLivenessTests.cpp"
     )
-    target_link_libraries(imhotep-registry-liveness-tests PRIVATE core)
+    target_link_libraries(imhotep-registry-liveness-tests PRIVATE imhotep_test_support core)
 
     add_test(
         NAME engine.registry-liveness
@@ -491,11 +509,12 @@ if(IMHOTEP_BUILD_TESTS)
 
     add_executable(imhotep-sparse-set-tests "tests/SparseSetTests.cpp")
     target_include_directories(imhotep-sparse-set-tests PRIVATE include)
+    target_link_libraries(imhotep-sparse-set-tests PRIVATE imhotep_test_support)
     add_test(NAME engine.sparse-set COMMAND imhotep-sparse-set-tests)
 
     if(IMHOTEP_ENABLE_PYTHON)
         add_executable(imhotep-python-bindings-tests "tests/PythonBindingsTests.cpp")
-        target_link_libraries(imhotep-python-bindings-tests PRIVATE core)
+        target_link_libraries(imhotep-python-bindings-tests PRIVATE imhotep_test_support core)
         target_compile_definitions(imhotep-python-bindings-tests PRIVATE
             IMHOTEP_ENGINE_MODULE_DIR="$<TARGET_FILE_DIR:engine>")
         add_dependencies(imhotep-python-bindings-tests engine)
@@ -503,17 +522,17 @@ if(IMHOTEP_BUILD_TESTS)
     endif()
 
     add_executable(imhotep-registry-iteration-tests "tests/RegistryIterationTests.cpp")
-    target_link_libraries(imhotep-registry-iteration-tests PRIVATE core)
+    target_link_libraries(imhotep-registry-iteration-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.registry-iteration COMMAND imhotep-registry-iteration-tests)
 
     add_executable(imhotep-script-manager-shutdown-tests
         "tests/ScriptManagerShutdownTests.cpp"
     )
-    target_link_libraries(imhotep-script-manager-shutdown-tests PRIVATE core)
+    target_link_libraries(imhotep-script-manager-shutdown-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.script-manager-shutdown COMMAND imhotep-script-manager-shutdown-tests)
 
     add_executable(imhotep-registry-lighting-tests "tests/RegistryLightingTests.cpp")
-    target_link_libraries(imhotep-registry-lighting-tests PRIVATE core)
+    target_link_libraries(imhotep-registry-lighting-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.registry-lighting COMMAND imhotep-registry-lighting-tests)
 
     add_executable(imhotep-editor-template-tests
@@ -523,7 +542,7 @@ if(IMHOTEP_BUILD_TESTS)
         "src/util/Logger.cpp"
     )
     target_include_directories(imhotep-editor-template-tests PRIVATE include)
-    target_link_libraries(imhotep-editor-template-tests PRIVATE quill::quill)
+    target_link_libraries(imhotep-editor-template-tests PRIVATE imhotep_test_support quill::quill)
     add_test(NAME editor.templates COMMAND imhotep-editor-template-tests)
 
     add_executable(imhotep-editor-scene-tests
@@ -532,7 +551,7 @@ if(IMHOTEP_BUILD_TESTS)
         "src/editor/SceneSession.cpp"
     )
     target_include_directories(imhotep-editor-scene-tests PRIVATE include)
-    target_link_libraries(imhotep-editor-scene-tests PRIVATE yaml-cpp::yaml-cpp)
+    target_link_libraries(imhotep-editor-scene-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     target_compile_definitions(imhotep-editor-scene-tests PRIVATE
         IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
     )
@@ -544,7 +563,7 @@ if(IMHOTEP_BUILD_TESTS)
         "src/editor/SceneSession.cpp"
     )
     target_include_directories(imhotep-editor-scene-mutation-tests PRIVATE include)
-    target_link_libraries(imhotep-editor-scene-mutation-tests PRIVATE yaml-cpp::yaml-cpp)
+    target_link_libraries(imhotep-editor-scene-mutation-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     add_test(NAME editor.scene-session-mutation COMMAND imhotep-editor-scene-mutation-tests)
 
     add_executable(imhotep-editor-snapshot-tests
@@ -559,7 +578,7 @@ if(IMHOTEP_BUILD_TESTS)
         "src/editor/EditorSnapshotIpc.cpp"
     )
     target_include_directories(imhotep-editor-snapshot-tests PRIVATE ${core_INCLUDE_DIRS})
-    target_link_libraries(imhotep-editor-snapshot-tests PRIVATE core)
+    target_link_libraries(imhotep-editor-snapshot-tests PRIVATE imhotep_test_support core)
     target_compile_definitions(imhotep-editor-snapshot-tests PRIVATE
         IMHOTEP_PLAY_EXECUTABLE="$<TARGET_FILE:imhotep>")
     add_dependencies(imhotep-editor-snapshot-tests imhotep)
@@ -570,9 +589,11 @@ if(IMHOTEP_BUILD_TESTS)
         "src/editor/EditorSnapshotIpc.cpp"
     )
     target_include_directories(imhotep-editor-snapshot-ipc-tests PRIVATE include)
-    target_link_libraries(imhotep-editor-snapshot-ipc-tests PRIVATE yaml-cpp::yaml-cpp)
+    target_link_libraries(imhotep-editor-snapshot-ipc-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     add_test(NAME editor.snapshot-ipc COMMAND imhotep-editor-snapshot-ipc-tests)
-    add_test(NAME editor.snapshot-ipc-paths COMMAND imhotep-editor-snapshot-ipc-tests --paths)
+    add_test(NAME editor.snapshot-ipc-paths COMMAND imhotep-editor-snapshot-ipc-tests "--test-case=*endpoint path*")
+    # A filter that matches nothing would pass, so require the one matching case.
+    set_tests_properties(editor.snapshot-ipc-paths PROPERTIES PASS_REGULAR_EXPRESSION "test cases: +1 [|] +1 passed")
 
     add_executable(imhotep-editor-play-tests
         "tests/EditorPlayTests.cpp"
@@ -581,26 +602,26 @@ if(IMHOTEP_BUILD_TESTS)
         "src/editor/SceneSession.cpp"
     )
     target_include_directories(imhotep-editor-play-tests PRIVATE include)
-    target_link_libraries(imhotep-editor-play-tests PRIVATE yaml-cpp::yaml-cpp)
+    target_link_libraries(imhotep-editor-play-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     target_compile_definitions(imhotep-editor-play-tests PRIVATE
         IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
     )
     add_test(NAME editor.play-session COMMAND imhotep-editor-play-tests)
 
     add_executable(imhotep-editor-ui-state-tests "tests/EditorUIStateTests.cpp")
-    target_link_libraries(imhotep-editor-ui-state-tests PRIVATE core)
+    target_link_libraries(imhotep-editor-ui-state-tests PRIVATE imhotep_test_support core)
     target_compile_definitions(imhotep-editor-ui-state-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME editor.ui-state COMMAND imhotep-editor-ui-state-tests)
 
     add_executable(imhotep-ui-template-tests "tests/UITemplateTests.cpp")
-    target_link_libraries(imhotep-ui-template-tests PRIVATE core)
+    target_link_libraries(imhotep-ui-template-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.ui-templates COMMAND imhotep-ui-template-tests)
 
     add_executable(imhotep-editor-runtime-contract-tests
         "tests/EditorRuntimeContractTests.cpp"
         "src/editor/PlaySession.cpp"
         "src/editor/SceneDocument.cpp")
-    target_link_libraries(imhotep-editor-runtime-contract-tests PRIVATE core)
+    target_link_libraries(imhotep-editor-runtime-contract-tests PRIVATE imhotep_test_support core)
     target_compile_definitions(imhotep-editor-runtime-contract-tests PRIVATE
         IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
         IMHOTEP_PLAY_EXECUTABLE="$<TARGET_FILE:imhotep>")
@@ -616,7 +637,7 @@ if(IMHOTEP_BUILD_TESTS)
         "src/editor/SceneDocument.cpp"
         "src/editor/SceneSession.cpp"
     )
-    target_link_libraries(imhotep-editor-preview-asset-tests PRIVATE core)
+    target_link_libraries(imhotep-editor-preview-asset-tests PRIVATE imhotep_test_support core)
     add_test(NAME editor.preview-assets COMMAND imhotep-editor-preview-asset-tests)
 
     # Engine smoke test: boots full engine, runs 10 frames, exits
@@ -643,12 +664,12 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-render-compare PRIVATE imhotep_image_compare)
 
     add_executable(imhotep-image-compare-tests "tests/ImageCompareTests.cpp")
-    target_link_libraries(imhotep-image-compare-tests PRIVATE imhotep_image_compare)
+    target_link_libraries(imhotep-image-compare-tests PRIVATE imhotep_test_support imhotep_image_compare)
     add_test(NAME engine.image-compare COMMAND imhotep-image-compare-tests)
 
     # Building blocks of the MCP screenshot and timing tools.
     add_executable(imhotep-feedback-tools-tests "tests/FeedbackToolsTests.cpp")
-    target_link_libraries(imhotep-feedback-tools-tests PRIVATE core imhotep_image_compare)
+    target_link_libraries(imhotep-feedback-tools-tests PRIVATE imhotep_test_support core imhotep_image_compare)
     add_test(NAME mcp.feedback-tools COMMAND imhotep-feedback-tools-tests)
 
     include(cmake/RenderTests.cmake)
