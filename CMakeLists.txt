@@ -489,6 +489,19 @@ if(IMHOTEP_BUILD_TESTS)
         COMMAND imhotep-registry-liveness-tests
     )
 
+    add_executable(imhotep-sparse-set-tests "tests/SparseSetTests.cpp")
+    target_include_directories(imhotep-sparse-set-tests PRIVATE include)
+    add_test(NAME engine.sparse-set COMMAND imhotep-sparse-set-tests)
+
+    if(IMHOTEP_ENABLE_PYTHON)
+        add_executable(imhotep-python-bindings-tests "tests/PythonBindingsTests.cpp")
+        target_link_libraries(imhotep-python-bindings-tests PRIVATE core)
+        target_compile_definitions(imhotep-python-bindings-tests PRIVATE
+            IMHOTEP_ENGINE_MODULE_DIR="$<TARGET_FILE_DIR:engine>")
+        add_dependencies(imhotep-python-bindings-tests engine)
+        add_test(NAME engine.python-bindings COMMAND imhotep-python-bindings-tests)
+    endif()
+
     add_executable(imhotep-registry-iteration-tests "tests/RegistryIterationTests.cpp")
     target_link_libraries(imhotep-registry-iteration-tests PRIVATE core)
     add_test(NAME engine.registry-iteration COMMAND imhotep-registry-iteration-tests)

@@ -8,7 +8,7 @@ Each component type lives in its own tightly packed array, so systems can update
 
 ## What matches
 
-`SparseSet<T>` in `include/controllers/Registry.h` stores each type in a contiguous `dense` vector, with a `sparse` vector mapping `EntityID` to its dense index and a parallel `entities` vector. Add, lookup and remove are O(1), and remove uses swap-and-pop to keep the array packed.
+`SparseSet<T>` in `include/util/SparseSet.h` stores each type in a contiguous `dense` vector, with a `sparse` vector mapping `EntityID` to its dense index and a parallel `entities` vector. Add, lookup and remove are O(1), and remove uses swap-and-pop to keep the array packed.
 
 ## Where access drifts from the intent
 

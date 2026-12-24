@@ -19,6 +19,12 @@
 #include <iostream>
 #include <thread>
 
+Game &Game::GetInstance()
+{
+    static Game instance;
+    return instance;
+}
+
 bool Game::Initialize(const std::string& configPath)
 {
     std::cout << "[Game] Starting initialization..." << std::endl;
@@ -71,8 +77,27 @@ bool Game::Initialize(const std::string& configPath)
     // Initialize FPS tracking
     m_fpsUpdateTime = std::chrono::high_resolution_clock::now();
 
-    // Store Game instance in GLFW user pointer for resize callback
-    glfwSetWindowUserPointer(windowManager->window, this);
+    // Keep the camera's aspect ratio in step with the window. The editor sizes
+    // its camera to the scene viewport instead, so this lives in Game.
+    if (m_resizeHandlerId == std::numeric_limits<size_t>::max())
+    {
+        m_resizeHandlerId = windowManager->RegisterInputHandler([this](const InputEvent &event)
+        {
+            if (event.type != InputTypes::Resize || cam == nullptr)
+            {
+                return false;
+            }
+            // Aspect ratio uses the window size, not the framebuffer size in the event.
+            int windowWidth = 0;
+            int windowHeight = 0;
+            glfwGetWindowSize(windowManager->window, &windowWidth, &windowHeight);
+            if (windowWidth > 0 && windowHeight > 0)
+            {
+                cam->SetPerspective(cam->fov, windowWidth, windowHeight);
+            }
+            return false; // other handlers need the event too
+        });
+    }
 
     LOG_INFO("Game initialization complete");
     return true;
@@ -416,6 +441,12 @@ void Game::CloseWindow()
 void Game::Shutdown()
 {
     LOG_INFO("[Game] Shutting down");
+
+    if (m_resizeHandlerId != std::numeric_limits<size_t>::max() && windowManager && windowManager->window != nullptr)
+    {
+        windowManager->UnregisterInputHandler(m_resizeHandlerId);
+    }
+    m_resizeHandlerId = std::numeric_limits<size_t>::max();
 
     m_core.Shutdown();
     LOG_INFO("[Game] Shutdown complete");
