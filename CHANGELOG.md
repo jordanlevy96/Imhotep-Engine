@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **MCP feedback tools**: `capture_editor_view` (PNG of the live editor's viewport or window), `read_editor_timing` (FPS and per-system ms per frame over the last 600 frames) and `capture_game_frame` (runs the game, optionally on a chosen scene, and returns a frame). The game gains `--scene` and `--capture-frame`
 - **Render tests** (#38): golden-image checks of a VaporQube frame and the editor with a selection; `scripts/render-tests.sh` runs them (`--update` refreshes references), writing a reference | actual | diff image on failure. CI runs them with software OpenGL under Xvfb. Seeded scenario runs now seed Lua before the scene loads, so their frames repeat exactly
 - **Editor polish**: restyled menu bar, tabs, buttons and inspector; sans UI font with monospace for paths and values; a clean outline for the selected object in place of the see-through wireframe. The HTML renderer now draws rounded corners, linear gradients and bold text
 - **MCP scene authoring**: create scenes, add/delete objects, add/edit/remove components and save, all undoable (`create_edit_session`, `add_scene_object`, `delete_scene_object`, `set_scene_component`, `remove_scene_component`, `save_edit_session`)

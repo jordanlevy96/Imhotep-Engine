@@ -204,6 +204,82 @@ namespace
         bridge.Stop();
     }
 
+    void TestCaptureAndTimingRequests()
+    {
+        using Kind = EditorSnapshotIpc::Request::Kind;
+        using Region = EditorSnapshotIpc::Request::Region;
+        EditorSnapshotIpc::Request request;
+        std::string error;
+        Require(EditorSnapshotIpc::ParseRequest("capture/1 viewport\n", request, error) &&
+                    request.kind == Kind::Capture && request.region == Region::Viewport,
+                "capture/1 viewport did not parse: " + error);
+        Require(EditorSnapshotIpc::ParseRequest("capture/1 window\n", request, error) &&
+                    request.kind == Kind::Capture && request.region == Region::Window,
+                "capture/1 window did not parse: " + error);
+        Require(EditorSnapshotIpc::ParseRequest("timing/1\n", request, error) && request.kind == Kind::Timing,
+                "timing/1 did not parse: " + error);
+        Require(!EditorSnapshotIpc::ParseRequest("capture/1 desktop\n", request, error), "unknown region parsed");
+        Require(!EditorSnapshotIpc::ParseRequest("capture/1\n", request, error), "capture without region parsed");
+        Require(!EditorSnapshotIpc::ParseRequest("timing/1 extra\n", request, error), "timing with arguments parsed");
+
+        TemporaryDirectory directory;
+        const auto endpoint = directory.path / "editor.sock";
+        EditorSnapshotIpc bridge;
+        Require(bridge.Start(endpoint.string(), error), "bridge start failed: " + error);
+
+        // Older handlers (snapshot and edit only) refuse data requests instead of sending a snapshot.
+        auto refused = std::async(std::launch::async, [&]() { return Request(endpoint, "capture/1 window\n"); });
+        while (refused.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready)
+        {
+            bridge.ProcessPendingRequests([](const EditorSnapshotIpc::Request &, SceneSession::AuthoredSnapshot &,
+                                             std::string &) { return true; });
+        }
+        Require(HasError(refused.get()), "snapshot handler answered a capture request");
+
+        const std::string png("\x89PNG\r\n\x1a\nfake", 12);
+        auto capture = std::async(std::launch::async, [&]() { return Request(endpoint, "capture/1 viewport\n"); });
+        Region seenRegion = Region::Window;
+        while (capture.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready)
+        {
+            bridge.ProcessPendingReplies([&](const EditorSnapshotIpc::Request &seen, EditorSnapshotIpc::Reply &reply)
+            {
+                seenRegion = seen.region;
+                reply.dataType = "png";
+                reply.data = png;
+                return true;
+            });
+        }
+        Require(seenRegion == Region::Viewport, "capture handler did not get the region");
+        Require(capture.get() == "IMHOTEP_SNAPSHOT/1 DATA png 12\n" + png, "capture reply was not a png data frame");
+
+        auto timing = std::async(std::launch::async, [&]() { return Request(endpoint, "timing/1\n"); });
+        while (timing.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready)
+        {
+            bridge.ProcessPendingReplies([](const EditorSnapshotIpc::Request &, EditorSnapshotIpc::Reply &reply)
+            {
+                reply.dataType = "json";
+                reply.data = "{}";
+                return true;
+            });
+        }
+        Require(timing.get() == "IMHOTEP_SNAPSHOT/1 DATA json 2\n{}", "timing reply was not a json data frame");
+
+        auto failed = std::async(std::launch::async, [&]() { return Request(endpoint, "capture/1 viewport\n"); });
+        while (failed.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready)
+        {
+            bridge.ProcessPendingReplies([](const EditorSnapshotIpc::Request &, EditorSnapshotIpc::Reply &reply)
+            {
+                reply.dataType = "png";
+                reply.error = "The scene viewport is not showing";
+                return false;
+            });
+        }
+        const std::string failure = failed.get();
+        Require(HasError(failure) && failure.find("not showing") != std::string::npos,
+                "capture failure was not reported as an error");
+        bridge.Stop();
+    }
+
     void TestMainThreadHandoff()
     {
         TemporaryDirectory directory;
@@ -339,6 +415,7 @@ int main(int argc, char *argv[])
         TestEditRequestParsing();
         TestMainThreadHandoff();
         TestEditHandoff();
+        TestCaptureAndTimingRequests();
         TestInvalidAndStoppedRequests();
         TestTimeoutAndOversized();
         TestInvalidEndpointPaths();

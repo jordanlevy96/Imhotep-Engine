@@ -62,6 +62,7 @@ add_library(core SHARED
     "src/util/FileIO.cpp"
     "src/util/PathResolver.cpp"
     "src/util/FrameCapture.cpp"
+    "src/perf/SystemTimings.cpp"
     "src/util/FrameTiming.cpp"
     "src/util/Logger.cpp"
     "src/util/Mesh.cpp"
@@ -370,7 +371,6 @@ add_executable(imhotep-stress-bench
     "src/perf/StressBenchmarkMain.cpp"
     "src/perf/StressBenchmark.cpp"
     "src/perf/StressScene.cpp"
-    "src/perf/SystemTimings.cpp"
 )
 target_link_libraries(imhotep-stress-bench PRIVATE core)
 
@@ -392,7 +392,6 @@ if(IMHOTEP_BUILD_TESTS)
         "tests/StressBenchmarkTests.cpp"
         "src/perf/StressBenchmark.cpp"
         "src/perf/StressScene.cpp"
-        "src/perf/SystemTimings.cpp"
     )
     target_link_libraries(imhotep-stress-bench-tests PRIVATE core)
     add_test(NAME perf.stress-benchmark COMMAND imhotep-stress-bench-tests)
@@ -620,6 +619,11 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-image-compare-tests PRIVATE imhotep_image_compare)
     add_test(NAME engine.image-compare COMMAND imhotep-image-compare-tests)
 
+    # Building blocks of the MCP screenshot and timing tools.
+    add_executable(imhotep-feedback-tools-tests "tests/FeedbackToolsTests.cpp")
+    target_link_libraries(imhotep-feedback-tools-tests PRIVATE core imhotep_image_compare)
+    add_test(NAME mcp.feedback-tools COMMAND imhotep-feedback-tools-tests)
+
     include(cmake/RenderTests.cmake)
 
     # VaporQube mid-game: seeded scenario after start, move, rotate and drop (fixed tick 4).
@@ -633,6 +637,19 @@ if(IMHOTEP_BUILD_TESTS)
         TARGET imhotep-editor
         ARGS --render-capture @OUT_DIR@/editor.ppm --render-capture-select Cube1
         CAPTURE_FILE editor.ppm)
+
+    # MCP feedback tools end to end: game --capture-frame, and live Editor screenshots and timings
+    # over its socket. Checks shapes, not pixels, so it needs no reference images.
+    if(NOT WIN32)
+        add_test(NAME render.feedback-tools-live
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/FeedbackCaptureLiveTests.py"
+                "$<TARGET_FILE:imhotep>" "$<TARGET_FILE:imhotep-editor>" "${CMAKE_BINARY_DIR}")
+        set_tests_properties(render.feedback-tools-live PROPERTIES LABELS render TIMEOUT 180)
+        if(NOT APPLE)
+            set_tests_properties(render.feedback-tools-live PROPERTIES
+                ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+        endif()
+    endif()
 endif()
 
 # ============================================================================

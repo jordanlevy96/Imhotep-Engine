@@ -85,6 +85,10 @@ bool EngineCore::Initialize(const std::string &configPath, Config &conf, Camera 
 
     // Override paths with PathResolver (handles dev, bundle, and installed modes)
     conf.ResourcePath = PathResolver::GetResourcePath();
+    if (!m_sceneOverride.empty())
+    {
+        conf.ScenePath = m_sceneOverride;
+    }
 
     // Resolve log path: extract filename from config LogPath, combine with resolved log directory
     std::string logFilename = std::filesystem::path(conf.LogPath).filename().string();

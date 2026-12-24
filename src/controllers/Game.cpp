@@ -13,6 +13,8 @@
 #include "util/Logger.h"
 #include "util/ConfigLoader.h"
 #include "util/FrameTiming.h"
+#include "util/FrameCapture.h"
+#include <vector>
 #include <chrono>
 #include <iostream>
 #include <thread>
@@ -128,17 +130,59 @@ void Game::RunFrames(int count)
     LOG_INFO("Smoke test complete ({} frames)", count);
 }
 
+bool Game::CaptureFrame(const std::string &outputPath, int frames)
+{
+    // Exactly one simulation tick per frame, so the capture shows the same game time on any machine.
+    glfwSwapInterval(0);
+    const double tickMs = 1000.0 / conf.targetFPS;
+    for (int i = 0; i < frames && !m_core.ShouldClose(); ++i)
+    {
+        glfwPollEvents();
+        AdvanceFrame(tickMs, 1, tickMs);
+    }
+    if (m_core.ShouldClose())
+    {
+        std::cerr << "[FrameCapture] FAIL: window closed before the capture\n";
+        return false;
+    }
+    Render();
+    int width = 0;
+    int height = 0;
+    glfwGetFramebufferSize(windowManager->window, &width, &height);
+    std::vector<std::uint8_t> pixels;
+    std::string error;
+    if (!FrameCapture::ReadBackBuffer(width, height, pixels, error) ||
+        !FrameCapture::WritePNG(outputPath, width, height, pixels, error))
+    {
+        std::cerr << "[FrameCapture] FAIL: " << error << '\n';
+        return false;
+    }
+    m_core.EndFrame();
+    std::cout << "[FrameCapture] wrote " << outputPath << " (" << width << "x" << height << ")\n";
+    return true;
+}
+
 void Game::StepFrame(FrameTiming &timing)
 {
     glfwPollEvents();
     timing.Update();
-    delta = timing.GetDelta();
+    int fixedSteps = 0;
+    while (timing.ShouldUpdateFixedStep())
+    {
+        ++fixedSteps;
+    }
+    AdvanceFrame(timing.GetDelta(), fixedSteps, timing.GetFixedDelta());
+}
+
+void Game::AdvanceFrame(double deltaMs, int fixedSteps, double fixedDeltaMs)
+{
+    delta = deltaMs;
 
     scriptManager->ProcessInput();
 
-    while (timing.ShouldUpdateFixedStep())
+    for (int step = 0; step < fixedSteps; ++step)
     {
-        ScriptSystem::Update(timing.GetFixedDelta());
+        ScriptSystem::Update(fixedDeltaMs);
     }
 
     TweenSystem::Update(delta);

@@ -11,6 +11,7 @@
 #include "editor/SceneSession.h"
 #include "editor/PlaySession.h"
 #include "editor/EditorSnapshotIpc.h"
+#include "perf/SystemTimings.h"
 #include <unordered_map>
 #include "util/Config.h"
 #include <chrono>
@@ -52,6 +53,19 @@ public:
     /// current document identity and revision. On success, snapshot holds the state after the request.
     bool HandleLiveEditorRequest(const EditorSnapshotIpc::Request &request,
                                  SceneSession::AuthoredSnapshot &snapshot, std::string &error);
+
+    /// Owner-thread only. Answers every socket request: captures and timings as data replies,
+    /// everything else through HandleLiveEditorRequest.
+    bool HandleLiveEditorReply(const EditorSnapshotIpc::Request &request, EditorSnapshotIpc::Reply &reply);
+
+    /// Owner-thread only. Draws a frame and encodes the whole window, or only the scene viewport, as PNG.
+    bool CaptureFramePNG(bool viewportOnly, std::string &png, std::string &error);
+
+    /// Recent per-system frame timings (rolling window of FrameTimingWindow frames) as JSON.
+    std::string FrameTimingsJson() const;
+
+    /// Frames kept for FrameTimingsJson (about ten seconds at 60 FPS).
+    static constexpr size_t FrameTimingWindow = 600;
 
 
 private:
@@ -145,4 +159,8 @@ private:
     int m_viewportRectY = 0;
     int m_viewportRectW = 0;
     int m_viewportRectH = 0;
+    bool m_viewportDrawn = false; ///< Whether the last Render() drew the scene viewport
+
+    // Rolling per-system timings for the MCP read_editor_timing tool.
+    imhotep::perf::SystemTimings m_frameTimings;
 };
