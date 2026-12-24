@@ -39,7 +39,7 @@ Lessons from large simulation games (Factorio, Satisfactory), not yet checked ag
 
 ## Baseline
 
-`imhotep-stress-bench` (MCP: `run_stress_benchmark`, see [MCP server](../guides/MCP_SERVER.md)) builds a seeded scene headless: one root per four children, 20% of entities with a Lua `process()`, 50% with an active tween. Mean ms per 60 Hz tick over 600 ticks, Release build on a 4-core Linux cloud container, December 2026. Render is not included.
+`imhotep-stress-bench` (MCP: `run_stress_benchmark`, see [MCP server](../guides/MCP_SERVER.md)) builds a seeded scene headless: one root per four children, 20% of entities with a Lua `process()`, 50% with an active tween. Mean ms per 60 Hz tick over 600 ticks, Release build on a 4-core Linux cloud container, December 2026, before the dense ECS loops (#36). ECS only; drawing is in the next table.
 
 | Entities | Script (20%) | Tween (50%) | Hierarchy | Tick mean | Tick p95 |
 |---------:|------:|------:|------:|------:|------:|
@@ -48,4 +48,16 @@ Lessons from large simulation games (Factorio, Satisfactory), not yet checked ag
 | 10,000 | 0.60 | 0.14 | 0.50 | 1.24 | 1.51 |
 | 50,000 | 2.80 | 0.70 | 2.49 | 6.00 | 6.59 |
 
-Costs grow linearly with entity count. Extrapolating, these CPU systems alone would fill a 16.7 ms tick at roughly 130,000 entities in this mix. Render (one draw call per entity, not measured here) is probably the earlier limit. Rerun after ECS changes and compare.
+Costs grow linearly with entity count. Extrapolating, these CPU systems alone would fill a 16.7 ms tick at roughly 130,000 entities in this mix. Rerun after ECS changes and compare.
+
+### With rendering
+
+`imhotep-stress-bench --render` also draws every entity as a lit cube through `RenderSystem` each tick (one draw call each, 1280x720, vsync off). `RenderSystem` is the CPU time to issue the draw calls; `GPU wait` is `glFinish` afterwards. Same container, software OpenGL (Mesa llvmpipe under Xvfb), develop after #36, mean ms per tick.
+
+| Entities | ECS systems | RenderSystem | GPU wait | Tick mean | Tick p95 |
+|---------:|------:|------:|------:|------:|------:|
+| 1,000 | 0.11 | 6.4 | 0.5 | 7.0 | 7.6 |
+| 10,000 | 1.07 | 91 | 0.3 | 93 | 106 |
+| 50,000 | 4.86 | 347 | 0.5 | 352 | 376 |
+
+Drawing is the limit, not the ECS: about 9 µs per entity here, so a 60 Hz tick holds roughly 1,700 cubes. The cost is per draw call, not per pixel (a 64x64 window costs the same), so batching or instancing identical meshes is the lever. Software GL does its drawing inside the draw calls, which is why `GPU wait` is near zero; on a real GPU (the Mac) expect much lower `RenderSystem` numbers and a real `GPU wait`. Compare only runs with the same `render.gl_renderer` in the JSON.
