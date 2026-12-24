@@ -19,7 +19,35 @@ namespace imhotep::perf
             m_order.push_back(system);
             it = m_samples.emplace(system, std::vector<double>()).first;
         }
-        it->second.push_back(ms);
+        std::vector<double> &samples = it->second;
+        samples.push_back(ms);
+        if (m_sampleLimit > 0 && samples.size() > m_sampleLimit)
+        {
+            samples.erase(samples.begin(), samples.begin() + static_cast<std::ptrdiff_t>(samples.size() - m_sampleLimit));
+        }
+    }
+
+    void SystemTimings::SetSampleLimit(size_t limit)
+    {
+        m_sampleLimit = limit;
+        if (limit == 0)
+        {
+            return;
+        }
+        for (auto &[name, samples] : m_samples)
+        {
+            if (samples.size() > limit)
+            {
+                samples.erase(samples.begin(), samples.begin() + static_cast<std::ptrdiff_t>(samples.size() - limit));
+            }
+        }
+    }
+
+    void SystemTimings::WriteSummaryJsonFields(std::ostream &out, const SystemTimingSummary &summary, const char *unit)
+    {
+        out << "\"" << unit << "\": {\"mean\": " << summary.meanMs << ", \"p50\": " << summary.p50Ms
+            << ", \"p95\": " << summary.p95Ms << ", \"max\": " << summary.maxMs << "}, \"total_ms\": "
+            << summary.totalMs << ", \"samples\": " << summary.samples;
     }
 
     void SystemTimings::Clear()

@@ -39,6 +39,10 @@ Add `--stress-bench "$PWD/build/imhotep-stress-bench"` (any mode) to expose `run
 
 Arguments (all optional): `entities` (default 5000, up to 200000), `ticks` (300), `warmup_ticks` (10), `scripted_percent` (20), `tweened_percent` (50), `children_per_root` (4), `seed` (1). The same numbers work as flags on the executable, e.g. `./build/imhotep-stress-bench --entities 20000 --ticks 600`.
 
+## Game frame
+
+Add `--game-binary "$PWD/build/imhotep"` (any mode) to expose `capture_game_frame`. It runs the game in its own process from that binary's folder, plays `frames` fixed 60 Hz frames (default 30, up to 600) and returns the next frame as a PNG image. `scene_path` (optional) is a saved scene YAML under the resource root; without it the game's start scene runs. Like Play, it uses saved files only and writes no project files. On Linux with no display it runs under `xvfb-run` with software OpenGL. The same capture works by hand: `./imhotep [--scene scenes/EditorTest.yaml] --capture-frame shot.png [--capture-frames 30]` from `build/`.
+
 ## Live Editor
 
 The Editor can answer snapshot requests for its currently authored (possibly unsaved) scene, and apply edits to it, over a same-user Unix-domain socket. It is off unless started with `--mcp-snapshot-socket`; Windows is not supported. The socket path must be absolute, inside an existing directory owned by the current user with mode `0700`, and its parent must not traverse a symlink. The Editor removes the socket on shutdown.
@@ -57,6 +61,8 @@ Once a scene is open, start the server in session mode with `--editor-snapshot-s
 - `inspect_editor_scene`: the open scene's YAML, `document_identity` and `revision`, labeled as live and possibly unsaved.
 - `set_editor_position`: moves an object in the open scene. It shows in the viewport and inspector at once.
 - `undo_editor_edit`, `redo_editor_edit`: step the Editor's own history, whoever made the edit.
+- `capture_editor_view`: a PNG screenshot of the scene viewport (`region: "viewport"`, default) or the whole Editor window (`"window"`), including unsaved edits. An agent can move something and look at the result.
+- `read_editor_timing`: FPS and ms per frame (mean, p50, p95, max) over the last 600 frames for the whole frame and `TweenSystem`, `HierarchySystem`, `SceneViewport`, `EditorUI`, `UIEditorPreview` and `SwapBuffers`. These are CPU times on the Editor thread; render entries measure GL submission, not GPU time.
 
 Edits take the `document_identity` and `expected_revision` from the last inspect or edit, and are refused if the person changed the scene or opened another one since. Each MCP edit is one step in the Editor's undo history, so Ctrl/Cmd+Z undoes it. Nothing is saved.
 
@@ -71,9 +77,11 @@ snapshot
 edit/1 set_position <identity> <revision> <x> <y> <z> <object name to end of line>
 edit/1 undo <identity> <revision>
 edit/1 redo <identity> <revision>
+capture/1 <viewport|window>
+timing/1
 ```
 
-The reply to every request is the scene after it starts with `IMHOTEP_SNAPSHOT/1 OK` plus byte lengths for the document identity, path, and YAML body (revision and dirty flag included), or `IMHOTEP_SNAPSHOT/1 ERROR` plus an error-body length. The Editor's main thread services requests; one not serviced within 1.5 seconds times out.
+The reply to every request is the scene after it starts with `IMHOTEP_SNAPSHOT/1 OK` plus byte lengths for the document identity, path, and YAML body (revision and dirty flag included), or `IMHOTEP_SNAPSHOT/1 ERROR` plus an error-body length. `capture/1` and `timing/1` answer `IMHOTEP_SNAPSHOT/1 DATA <png|json> <length>` followed by that many bytes (32 MiB at most). The Editor's main thread services requests; one not serviced within 1.5 seconds times out.
 
 ## Tests
 
@@ -84,6 +92,7 @@ uv run --project tools/mcp python tests/MCPReadOnlyProtocolTests.py build/imhote
 uv run --project tools/mcp python tests/MCPProtocolTests.py build/imhotep-scene-inspect
 uv run --project tools/mcp python tests/MCPActiveEditorProtocolTests.py build/imhotep-scene-inspect
 uv run --project tools/mcp python tests/MCPStressBenchmarkProtocolTests.py build/imhotep-scene-inspect build/imhotep-stress-bench
+uv run --project tools/mcp python tests/MCPFeedbackToolsProtocolTests.py build/imhotep-scene-inspect
 ```
 
-These cover initialization, tool discovery, saved-scene and resource calls, malformed input, missing or invalid scenes, path boundaries, the live Editor snapshot and edit tools, and the stress benchmark. CI runs the last three. The CTest suite also includes `mcp.scene-inspect-boundaries`, `perf.stress-benchmark`, `perf.stress-bench-cli`, `editor.snapshot-ipc` (binds a real owner-only socket and fails if it can't), and `editor.snapshot-ipc-paths` (path validation only, no socket).
+These cover initialization, tool discovery, saved-scene and resource calls, malformed input, missing or invalid scenes, path boundaries, the live Editor snapshot and edit tools, the stress benchmark, and the screenshot and timing tools (against stand-ins, so no display is needed). CI runs the last four. The CTest suite also includes `mcp.scene-inspect-boundaries`, `perf.stress-benchmark`, `perf.stress-bench-cli`, `editor.snapshot-ipc` (binds a real owner-only socket and fails if it can't), `editor.snapshot-ipc-paths` (path validation only, no socket) and `mcp.feedback-tools` (crop, PNG, rolling timings). `render.feedback-tools-live` (render label, needs a display) runs the real game capture and asks a real Editor for screenshots and timings; its images stay in `build/feedback-captures/`.

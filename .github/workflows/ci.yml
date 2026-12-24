@@ -85,3 +85,4 @@ jobs:
           uv run --project tools/mcp --locked --python "$MCP_PYTHON" python tests/MCPProtocolTests.py build/imhotep-scene-inspect
           uv run --project tools/mcp --locked --python "$MCP_PYTHON" python tests/MCPActiveEditorProtocolTests.py build/imhotep-scene-inspect
           uv run --project tools/mcp --locked --python "$MCP_PYTHON" python tests/MCPStressBenchmarkProtocolTests.py build/imhotep-scene-inspect build/imhotep-stress-bench
+          uv run --project tools/mcp --locked --python "$MCP_PYTHON" python tests/MCPFeedbackToolsProtocolTests.py build/imhotep-scene-inspect

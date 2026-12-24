@@ -10,6 +10,7 @@
 #pragma once
 
 #include <chrono>
+#include <ostream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -48,6 +49,13 @@ namespace imhotep::perf
         /// Drop all samples (for example after warmup ticks)
         void Clear();
 
+        /**
+         * @brief Keep only the newest @p limit samples per system (0, the default, keeps all)
+         *
+         * Use it for a rolling window in a long-running loop such as the Editor's.
+         */
+        void SetSampleLimit(size_t limit);
+
         /// Summaries for every recorded system, in first-recorded order
         std::vector<SystemTimingSummary> Summarize() const;
 
@@ -58,7 +66,16 @@ namespace imhotep::perf
          */
         static SystemTimingSummary SummarizeSamples(const std::string &name, std::vector<double> samplesMs);
 
+        /**
+         * @brief Write a summary's figures as JSON object members (no surrounding braces)
+         * @param unit Key for the per-call figures, for example "ms_per_frame"
+         *
+         * Writes: "<unit>": {"mean", "p50", "p95", "max"}, "total_ms", "samples".
+         */
+        static void WriteSummaryJsonFields(std::ostream &out, const SystemTimingSummary &summary, const char *unit);
+
     private:
+        size_t m_sampleLimit = 0;                                     ///< 0 keeps every sample
         std::vector<std::string> m_order;                             ///< First-recorded order
         std::unordered_map<std::string, std::vector<double>> m_samples; ///< Name -> samples (ms)
     };

@@ -25,7 +25,15 @@ public:
             Snapshot,
             SetPosition,
             Undo,
-            Redo
+            Redo,
+            Capture, ///< Screenshot of the Editor window or its scene viewport (PNG reply)
+            Timing   ///< Recent per-system frame timings (JSON reply)
+        };
+        /// What a Capture request covers.
+        enum class Region
+        {
+            Window,
+            Viewport
         };
         Kind kind = Kind::Snapshot;
         std::string documentIdentity;
@@ -34,6 +42,7 @@ public:
         double x = 0.0;
         double y = 0.0;
         double z = 0.0;
+        Region region = Region::Viewport;
     };
 
     /// Parses one request line. Formats (each ends in a newline):
@@ -41,12 +50,17 @@ public:
     ///   edit/1 set_position <identity> <revision> <x> <y> <z> <object name to end of line>
     ///   edit/1 undo <identity> <revision>
     ///   edit/1 redo <identity> <revision>
+    ///   capture/1 <window|viewport>
+    ///   timing/1
     static bool ParseRequest(const std::string &text, Request &request, std::string &error);
 
+    /// A successful reply carries either a snapshot or, when dataType is set, a data payload.
     struct Reply
     {
         bool success = false;
         SceneSession::AuthoredSnapshot snapshot;
+        std::string dataType; ///< "png" or "json"; empty for snapshot replies
+        std::string data;     ///< Payload bytes for dataType
         std::string error;
     };
 
@@ -55,6 +69,8 @@ public:
     /// Invoked by ProcessPendingRequests() on the Editor owner thread. On success it fills the
     /// snapshot taken after the request was applied.
     using RequestHandler = std::function<bool(const Request &, SceneSession::AuthoredSnapshot &, std::string &)>;
+    /// Like RequestHandler, but fills the whole reply, so it can answer with data (Capture, Timing).
+    using ReplyHandler = std::function<bool(const Request &, Reply &)>;
 
     EditorSnapshotIpc() = default;
     EditorSnapshotIpc(const EditorSnapshotIpc &) = delete;
@@ -70,6 +86,8 @@ public:
     size_t ProcessPending(const SnapshotProvider &provider);
     /// Call on the Editor owner thread; the handler answers snapshots and applies edits.
     size_t ProcessPendingRequests(const RequestHandler &handler);
+    /// Call on the Editor owner thread; the handler fills each reply, data replies included.
+    size_t ProcessPendingReplies(const ReplyHandler &handler);
     /// Joins the listener and removes only the endpoint this instance owns.
     void Stop();
     bool IsRunning() const;
@@ -79,6 +97,7 @@ public:
     static constexpr size_t MaxObjectNameBytes = 256;
     static constexpr size_t MaxSceneBytes = 2 * 1024 * 1024;
     static constexpr size_t MaxPathBytes = 4096;
+    static constexpr size_t MaxDataBytes = 32 * 1024 * 1024;
     static constexpr unsigned RequestTimeoutMs = 1500;
 
 private:

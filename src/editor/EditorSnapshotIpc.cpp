@@ -156,6 +156,17 @@ namespace
                << snapshot.path.size() << ' ' << yaml.size() << '\n';
         return SendAll(fd, header.str() + snapshot.documentIdentity + snapshot.path + yaml);
     }
+
+    /// Data replies: "IMHOTEP_SNAPSHOT/1 DATA <type> <length>\n" then the payload bytes.
+    bool SendData(int fd, const std::string &type, const std::string &data)
+    {
+        if ((type != "png" && type != "json") || data.empty() || data.size() > EditorSnapshotIpc::MaxDataBytes)
+        {
+            SendError(fd, "reply data exceeds local bridge limits");
+            return false;
+        }
+        return SendAll(fd, "IMHOTEP_SNAPSHOT/1 DATA " + type + " " + std::to_string(data.size()) + "\n" + data);
+    }
 #endif
 }
 
@@ -217,13 +228,34 @@ bool EditorSnapshotIpc::ParseRequest(const std::string &text, Request &request, 
         error.clear();
         return true;
     }
+    if (line == "timing/1")
+    {
+        parsed.kind = Request::Kind::Timing;
+        request = parsed;
+        error.clear();
+        return true;
+    }
+    if (line.rfind("capture/1 ", 0) == 0)
+    {
+        const std::string region = line.substr(10);
+        if (region != "window" && region != "viewport")
+        {
+            error = "capture/1 needs 'window' or 'viewport'";
+            return false;
+        }
+        parsed.kind = Request::Kind::Capture;
+        parsed.region = region == "window" ? Request::Region::Window : Request::Region::Viewport;
+        request = parsed;
+        error.clear();
+        return true;
+    }
     size_t pos = 0;
     std::string version;
     std::string operation;
     std::string revision;
     if (!NextToken(line, pos, version) || version != "edit/1")
     {
-        error = "expected 'snapshot' or an 'edit/1' request";
+        error = "expected 'snapshot', 'timing/1', 'capture/1' or an 'edit/1' request";
         return false;
     }
     if (!NextToken(line, pos, operation) || !NextToken(line, pos, parsed.documentIdentity) ||
@@ -437,6 +469,19 @@ size_t EditorSnapshotIpc::ProcessPending(const SnapshotProvider &provider)
 
 size_t EditorSnapshotIpc::ProcessPendingRequests(const RequestHandler &handler)
 {
+    return ProcessPendingReplies([&](const Request &request, Reply &reply)
+    {
+        if (request.kind == Request::Kind::Capture || request.kind == Request::Kind::Timing)
+        {
+            reply.error = "this Editor does not answer capture or timing requests";
+            return false;
+        }
+        return handler && handler(request, reply.snapshot, reply.error);
+    });
+}
+
+size_t EditorSnapshotIpc::ProcessPendingReplies(const ReplyHandler &handler)
+{
     std::deque<std::shared_ptr<PendingRequest>> requests;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -460,7 +505,7 @@ size_t EditorSnapshotIpc::ProcessPendingRequests(const RequestHandler &handler)
         Reply reply;
         try
         {
-            reply.success = handler && handler(request->request, reply.snapshot, reply.error);
+            reply.success = handler && handler(request->request, reply);
             if (!reply.success && reply.error.empty())
             {
                 reply.error = "Editor is stopped or no authored scene is open.";
@@ -616,6 +661,10 @@ void EditorSnapshotIpc::HandleClient(int clientFd)
     if (!reply.success)
     {
         SendError(clientFd, reply.error.empty() ? "snapshot request failed" : reply.error);
+    }
+    else if (!reply.dataType.empty())
+    {
+        SendData(clientFd, reply.dataType, reply.data);
     }
     else
     {
