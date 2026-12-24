@@ -13,6 +13,7 @@
 #include "controllers/ScriptManager.h"
 #include "util/FileIO.h"
 #include "util/FrameCapture.h"
+#include "perf/SystemTimings.h"
 
 #include <sol/sol.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -559,6 +560,96 @@ bool Editor::HandleLiveEditorRequest(const EditorSnapshotIpc::Request &request,
     return TryGetAuthoredSceneSnapshot(snapshot, error);
 }
 
+bool Editor::HandleLiveEditorReply(const EditorSnapshotIpc::Request &request, EditorSnapshotIpc::Reply &reply)
+{
+    using Kind = EditorSnapshotIpc::Request::Kind;
+    if (request.kind == Kind::Capture)
+    {
+        reply.dataType = "png";
+        return CaptureFramePNG(request.region == EditorSnapshotIpc::Request::Region::Viewport, reply.data,
+                               reply.error);
+    }
+    if (request.kind == Kind::Timing)
+    {
+        reply.dataType = "json";
+        reply.data = FrameTimingsJson();
+        return true;
+    }
+    return HandleLiveEditorRequest(request, reply.snapshot, reply.error);
+}
+
+bool Editor::CaptureFramePNG(bool viewportOnly, std::string &png, std::string &error)
+{
+    if (!m_initialized || !m_windowManager || !m_windowManager->window)
+    {
+        error = "Editor is stopped or not initialized.";
+        return false;
+    }
+    // Draw the current state (including edits applied this frame) into the back buffer, then read it.
+    // The main loop draws and swaps its own frame afterwards, so nothing on screen changes.
+    Render();
+    int width = 0;
+    int height = 0;
+    glfwGetFramebufferSize(m_windowManager->window, &width, &height);
+    std::vector<std::uint8_t> pixels;
+    if (!FrameCapture::ReadBackBuffer(width, height, pixels, error))
+    {
+        return false;
+    }
+    if (!viewportOnly)
+    {
+        return FrameCapture::EncodePNG(width, height, pixels, png, error);
+    }
+    if (!m_viewportDrawn)
+    {
+        error = "The scene viewport is not showing; switch the Editor to the Scene view, or capture the window.";
+        return false;
+    }
+    std::vector<std::uint8_t> viewport;
+    const int x = std::clamp(m_viewportRectX, 0, width - 1);
+    const int y = std::clamp(m_viewportRectY, 0, height - 1);
+    const int w = std::clamp(m_viewportRectW, 1, width - x);
+    const int h = std::clamp(m_viewportRectH, 1, height - y);
+    return FrameCapture::CropRGB(width, height, pixels, x, y, w, h, viewport, error) &&
+           FrameCapture::EncodePNG(w, h, viewport, png, error);
+}
+
+std::string Editor::FrameTimingsJson() const
+{
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(4);
+    imhotep::perf::SystemTimingSummary frame;
+    std::vector<imhotep::perf::SystemTimingSummary> systems;
+    for (auto &summary : m_frameTimings.Summarize())
+    {
+        if (summary.name == "frame")
+        {
+            frame = std::move(summary);
+        }
+        else
+        {
+            systems.push_back(std::move(summary));
+        }
+    }
+    out << "{\n  \"source\": \"live_editor\",\n  \"window_frames\": " << frame.samples
+        << ",\n  \"window_limit\": " << FrameTimingWindow << ",\n";
+    out << "  \"fps\": " << (frame.meanMs > 0.0 ? 1000.0 / frame.meanMs : 0.0) << ",\n";
+    out << "  \"frame\": {";
+    imhotep::perf::SystemTimings::WriteSummaryJsonFields(out, frame, "ms_per_frame");
+    out << "},\n  \"systems\": [\n";
+    for (size_t i = 0; i < systems.size(); ++i)
+    {
+        out << "    {\"name\": \"" << systems[i].name << "\", ";
+        imhotep::perf::SystemTimings::WriteSummaryJsonFields(out, systems[i], "ms_per_frame");
+        out << "}" << (i + 1 < systems.size() ? "," : "") << "\n";
+    }
+    out << "  ],\n";
+    out << "  \"notes\": \"CPU wall-clock time on the Editor thread. SceneViewport and EditorUI measure GL command "
+           "submission, not GPU time; SwapBuffers includes waiting for vsync. ScriptSystem does not run in the "
+           "Editor.\"\n}\n";
+    return out.str();
+}
+
 void Editor::SyncAuthoredPosition(const std::string &name)
 {
     EntityID entity = ENTITY_NULL;
@@ -611,15 +702,17 @@ void Editor::Run()
 
     // Initialize frame timing (SIMPLE mode: delta-only, no fixed timestep)
     FrameTiming timing(FrameTimingMode::SIMPLE, 60.0);
+    m_frameTimings.SetSampleLimit(FrameTimingWindow);
 
     while (!m_shouldClose)
     {
         // CRITICAL: Poll input events first so window is responsive
+        const auto frameStart = std::chrono::steady_clock::now();
         glfwPollEvents();
-        m_snapshotIpc.ProcessPendingRequests([this](const EditorSnapshotIpc::Request &request,
-                                                    SceneSession::AuthoredSnapshot &snapshot, std::string &error)
+        m_snapshotIpc.ProcessPendingReplies([this](const EditorSnapshotIpc::Request &request,
+                                                   EditorSnapshotIpc::Reply &reply)
         {
-            return HandleLiveEditorRequest(request, snapshot, error);
+            return HandleLiveEditorReply(request, reply);
         });
         m_playSession.Poll();
         UpdatePlayStatus();
@@ -644,13 +737,21 @@ void Editor::Run()
         UpdateSystems(m_delta);
 
         // Update UI Editor (handles debounced preview updates)
-        UpdateUIEditor(m_delta);
+        {
+            imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "UIEditorPreview");
+            UpdateUIEditor(m_delta);
+        }
 
         // Render editor frame (viewport + UI)
         Render();
 
         // Swap buffers
-        glfwSwapBuffers(m_windowManager->window);
+        {
+            imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "SwapBuffers");
+            glfwSwapBuffers(m_windowManager->window);
+        }
+        m_frameTimings.Record("frame", std::chrono::duration<double, std::milli>(
+                                           std::chrono::steady_clock::now() - frameStart).count());
     }
 
     LOG_INFO("Editor main loop ended");
@@ -805,7 +906,8 @@ void Editor::Render()
         }
     }
 
-    if (shouldRenderViewport && m_viewport && m_viewportRectValid)
+    m_viewportDrawn = shouldRenderViewport && m_viewport && m_viewportRectValid;
+    if (m_viewportDrawn)
     {
         int ix = m_viewportRectX;
         int iy = m_viewportRectY;
@@ -834,13 +936,17 @@ void Editor::Render()
         {
             m_viewport->SetPixelScale(static_cast<float>(fbWidth) / static_cast<float>(windowWidth));
         }
-        m_viewport->RenderToScreen(fbX, fbY, iw, ih);
+        {
+            imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "SceneViewport");
+            m_viewport->RenderToScreen(fbX, fbY, iw, ih);
+        }
 
         // Restore full-screen viewport for UI compositing.
         glViewport(0, 0, fbWidth, fbHeight);
     }
 
     // Update HTML only when the Lua UI state is dirty.
+    imhotep::perf::ScopedSystemTimer uiTimer(&m_frameTimings, "EditorUI");
     if (m_reactiveUI)
     {
         auto luaState = m_reactiveUI->GetLuaState();
@@ -947,10 +1053,16 @@ void Editor::UpdateSystems(double deltaTime)
     // game-specific Lua EventQueue setup. Scripts should be tested in the game runtime.
 
     // Update animation system (tweens)
-    TweenSystem::Update(deltaTime);
+    {
+        imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "TweenSystem");
+        TweenSystem::Update(deltaTime);
+    }
 
     // Update transform hierarchy (for parenting)
-    HierarchySystem::Update();
+    {
+        imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "HierarchySystem");
+        HierarchySystem::Update();
+    }
 }
 
 bool Editor::HandleTextInput(const InputEvent &event)

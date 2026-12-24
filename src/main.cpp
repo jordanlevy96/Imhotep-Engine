@@ -31,6 +31,9 @@ int main(int argc, char* argv[])
     std::vector<int> scenarioCaptureTicks;
     int scenarioVideoFrames = 0;
     std::string configPath;
+    std::string scenePath;
+    std::string captureFramePath;
+    int captureFrames = 30;
     for (int i = 1; i < argc; i++)
     {
         if (std::strcmp(argv[i], "--smoke-test") == 0)
@@ -125,6 +128,25 @@ int main(int argc, char* argv[])
         {
             configPath = argv[++i];
         }
+        else if (std::strcmp(argv[i], "--scene") == 0 && i + 1 < argc)
+        {
+            scenePath = argv[++i];
+        }
+        else if (std::strcmp(argv[i], "--capture-frame") == 0 && i + 1 < argc)
+        {
+            captureFramePath = argv[++i];
+        }
+        else if (std::strcmp(argv[i], "--capture-frames") == 0 && i + 1 < argc)
+        {
+            const std::string value = argv[++i];
+            const auto result = std::from_chars(value.data(), value.data() + value.size(), captureFrames);
+            if (result.ec != std::errc{} || result.ptr != value.data() + value.size() || captureFrames < 1 ||
+                captureFrames > 600)
+            {
+                std::cerr << "Usage: imhotep [--scene <res-relative scene>] --capture-frame <file.png> [--capture-frames <1..600>]\n";
+                return 2;
+            }
+        }
     }
 
     const bool scenarioCaptureRequested = !scenarioCaptureDirectory.empty() || !scenarioCaptureTicks.empty() ||
@@ -136,6 +158,13 @@ int main(int argc, char* argv[])
                                       hasTickCaptures == hasVideoCapture)))
     {
         std::cerr << "Scenario testing is a separate test mode. Use --scenario-capture-tick <1..5> (up to four), or --scenario-capture-video-frames <1..300>, with --scenario-capture-dir <existing-dir>.\n";
+        return 2;
+    }
+
+    const bool frameCapture = !captureFramePath.empty();
+    if (frameCapture && (smokeTest || clickTest || scenarioTest))
+    {
+        std::cerr << "--capture-frame is its own mode; do not combine it with --smoke-test, --click-test or --scenario-test.\n";
         return 2;
     }
 
@@ -152,9 +181,13 @@ int main(int argc, char* argv[])
 
     Game &game = Game::GetInstance();
 
-    if (smokeTest || clickTest || scenarioTest)
+    if (smokeTest || clickTest || scenarioTest || frameCapture)
     {
         game.SetTestMode(true);
+    }
+    if (!scenePath.empty())
+    {
+        game.SetSceneOverride(scenePath);
     }
     if (scenarioTest)
     {
@@ -167,6 +200,12 @@ int main(int argc, char* argv[])
         return 1;
     }
 
+    if (frameCapture)
+    {
+        const bool captured = game.CaptureFrame(captureFramePath, captureFrames);
+        game.Shutdown();
+        return captured ? 0 : 1;
+    }
     if (scenarioTest)
     {
         const bool passed = VaporQube::RunScenarioTest(game, scenarioSeed, scenarioCaptureDirectory,
