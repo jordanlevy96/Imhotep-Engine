@@ -2,6 +2,16 @@
 
 static Registry *registry = &Registry::GetInstance();
 
+namespace
+{
+    /// Run the callback from a copy: it may add tweens, which moves the array its own captures live in.
+    void RunCallback(EntityID id, const Tween &tween, const glm::vec3 &value)
+    {
+        const auto callback = tween.Func;
+        callback(id, value);
+    }
+}
+
 void TweenSystem::Update(float delta)
 {
     registry->ForEach<Tween>([delta](EntityID id, Tween &tween)
@@ -19,7 +29,7 @@ void TweenSystem::UpdateTween(EntityID id, Tween &tween, float delta)
 
     if (tween.elapsed >= tween.Duration)
     {
-        tween.Func(id, tween.End);
+        RunCallback(id, tween, tween.End);
         // The callback may add tweens (growing the array), so re-fetch by ID.
         // The component is still stored even if the callback destroyed the
         // entity: removal waits until the ForEach loop ends.
@@ -36,7 +46,7 @@ void TweenSystem::UpdateTween(EntityID id, Tween &tween, float delta)
         glm::vec3 lowerBound = glm::min(tween.Start, tween.End);
         glm::vec3 upperBound = glm::max(tween.Start, tween.End);
         glm::vec3 value = glm::clamp(newVal, lowerBound, upperBound);
-        tween.Func(id, value);
+        RunCallback(id, tween, value);
         break;
     }
     case (TransitionType::TRANS_SINE):
@@ -46,7 +56,7 @@ void TweenSystem::UpdateTween(EntityID id, Tween &tween, float delta)
         glm::vec3 lowerBound = glm::min(tween.Start, tween.End);
         glm::vec3 upperBound = glm::max(tween.Start, tween.End);
         glm::vec3 value = glm::clamp(newVal, lowerBound, upperBound);
-        tween.Func(id, value);
+        RunCallback(id, tween, value);
         break;
     }
     }

@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A scene without an input module logged an error every frame. An input module without `handleInput` now warns once
 - Scene load errors name the object that failed, and a `LuaScript` whose file defines no table with the object's name is reported
 - Lua scene and script load failures now propagate and abort scene loading (#12)
+- A tween callback that added tweens could crash: growing the tween array freed the callback while it ran. Callbacks now run from a copy
 - Engine subsystems shut down in dependency order, with GL resources released while the context is current (#14)
 - Registry tracks entity liveness so destroyed entities are excluded from lookups and counts (#15)
 - Destroying an entity from a script or tween callback during a system pass no longer throws or touches moved components
