@@ -823,7 +823,11 @@ std::vector<SceneProblem> SceneDocument::FindProblems(const std::string &resourc
         for (const auto &component : object["components"])
         {
             const auto type = component["type"].as<std::string>();
-            if (type != "PythonScript" && std::find(types.begin(), types.end(), type) == types.end())
+            if (type == "PythonScript")
+            {
+                continue; // Its script is a Python module name, not a resource path.
+            }
+            if (std::find(types.begin(), types.end(), type) == types.end())
             {
                 problems.push_back({component.Mark().line + 1, name,
                                     "Unknown component type '" + type + "'; the game would ignore it.", ""});

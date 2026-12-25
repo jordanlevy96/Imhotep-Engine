@@ -4,6 +4,7 @@ Usage: PlayRunTests.py <imhotep> <build dir>
 Needs a display for the hidden window (xvfb-run on headless Linux). Nothing is drawn or compared.
 """
 
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -53,7 +54,11 @@ def test_vaporqube_repeats() -> None:
 
 
 def test_script_error_is_located_and_contained() -> None:
-    code, report = play("--play", "400", scene="scenes/tests/PlayScriptError.yaml")
+    os.environ["IMHOTEP_LOG_LEVEL"] = "off"  # Must not hide the errors that decide the result.
+    try:
+        code, report = play("--play", "400", scene="scenes/tests/PlayScriptError.yaml")
+    finally:
+        del os.environ["IMHOTEP_LOG_LEVEL"]
     require(code == 1, report)
     require("tick 90: error: Lua script error in PlayTestMover: " in report and "PlayTestMover.lua:" in report, report)
     require("repeated 310 more times, last in tick 400: error: " in report, report)
@@ -96,7 +101,8 @@ def test_scenes_made_for_one_case() -> None:
 
 def test_bad_arguments() -> None:
     for arguments in (["--play"], ["--play", "0"], ["--play", "216001"], ["--play", "ten"], ["--play", "5", "--play-seed", "-1"],
-                      ["--play-seed", "3"], ["--play", "5", "--smoke-test"]):
+                      ["--play-seed", "3"], ["--play", "5", "--smoke-test"],
+                      ["--play", "5", "--log-level", "off"]):
         code, output = play(*arguments)
         require(code == 2 and output == "", f"{arguments} was accepted")
 

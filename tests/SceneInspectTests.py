@@ -90,6 +90,9 @@ with tempfile.TemporaryDirectory(prefix="imhotep-check-test-") as temporary:
         (root / "s.yaml").write_text(text, encoding="utf-8")
         result = check(root, "s.yaml")
         assert result.returncode == 1 and result.stdout.startswith(expected), (expected, result.stdout, result.stderr)
+    (root / "s.yaml").write_text("scene:\n  objects:\n    - name: a\n      components:\n"
+                                 "        - { type: PythonScript, script: some_module }\n", encoding="utf-8")
+    assert check(root, "s.yaml").stdout == "s.yaml: OK\n", "a Python module name is not a Lua file"
     assert check(root, "missing.yaml").returncode == 2
     assert check(root, "../s.yaml").returncode == 2
 

@@ -236,9 +236,10 @@ int main(int argc, char* argv[])
         return 2;
     }
 
-    if ((playOptionGiven && !play) || (play && (smokeTest || clickTest || scenarioTest || frameCapture)))
+    if ((playOptionGiven && !play) || (play && (smokeTest || clickTest || scenarioTest || frameCapture || logLevelGiven)))
     {
-        std::cerr << "--play is its own mode; do not combine it with the test and capture modes.\n" << kPlayUsage;
+        // A log level above error would hide the errors that decide a play run's result.
+        std::cerr << "--play is its own mode; do not combine it with --log-level or the test and capture modes.\n" << kPlayUsage;
         return 2;
     }
 
@@ -255,10 +256,8 @@ int main(int argc, char* argv[])
 
     if (play)
     {
-        if (!logLevelGiven)
-        {
-            imhotep::Logger::GetInstance().SetLogLevel("debug"); // Lua's print() logs at debug.
-        }
+        // Lua's print() logs at debug. This also overrides IMHOTEP_LOG_LEVEL.
+        imhotep::Logger::GetInstance().SetLogLevel("debug");
         playOptions.configPath = configPath;
         playOptions.scenePath = scenePath;
         return Play(playOptions, playLogPath);
