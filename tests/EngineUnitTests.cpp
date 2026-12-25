@@ -372,7 +372,7 @@ TEST_CASE("FrameTiming: VSync getter/setter")
 }
 
 // Regression for: hang caused by sol::table queue = lua["EventQueue"] when
-// EventQueue is nil (not yet initialized during splash screen glfwPollEvents).
+// EventQueue is nil (not yet initialized during splash screen event polling).
 // The direct assignment panics via sol::default_at_panic → std::terminate →
 // abort() when thrown from a GLFW/Cocoa callback (noexcept context).
 //

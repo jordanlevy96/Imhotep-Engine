@@ -19,6 +19,7 @@
 #include "systems/HTMLRendererMT.h"
 #include "systems/ReactiveUI.h"
 #include "controllers/Game.h"
+#include "controllers/WindowManager.h"
 #include "util/Logger.h"
 
 #include <array>
@@ -1072,7 +1073,7 @@ private:
 // HTMLRendererMT Implementation
 // ============================================================================
 
-void HTMLRendererMT::Initialize(GLFWwindow *window, int width, int height)
+void HTMLRendererMT::Initialize(int width, int height)
 {
     if (m_renderThread)
     {
@@ -1080,7 +1081,6 @@ void HTMLRendererMT::Initialize(GLFWwindow *window, int width, int height)
         return;
     }
 
-    m_window = window;
     m_width = std::max(1, width);
     m_height = std::max(1, height);
     m_isShutdown = false;
@@ -1513,18 +1513,14 @@ void HTMLRendererMT::RenderThreadLoop()
 
 glm::vec2 HTMLRendererMT::WindowToFramebuffer(float windowX, float windowY) const
 {
-    int windowWidth = 0, windowHeight = 0;
-    if (m_window)
-    {
-        glfwGetWindowSize(m_window, &windowWidth, &windowHeight);
-    }
-    if (windowWidth <= 0 || windowHeight <= 0)
+    const glm::vec2 windowSize = WindowManager::GetInstance().GetSize();
+    if (windowSize.x <= 0 || windowSize.y <= 0)
     {
         return glm::vec2(windowX, windowY);
     }
 
-    const float scaleX = (float)m_width / (float)windowWidth;
-    const float scaleY = (float)m_height / (float)windowHeight;
+    const float scaleX = (float)m_width / windowSize.x;
+    const float scaleY = (float)m_height / windowSize.y;
     return glm::vec2(windowX * scaleX, windowY * scaleY);
 }
 
@@ -1581,9 +1577,9 @@ bool HTMLRendererMT::HandleClickEvent(float x, float y, int button)
 bool HTMLRendererMT::HandleMouseButtonEvent(float x, float y, int button, int action)
 {
     const char *eventType = nullptr;
-    if (action == GLFW_PRESS)
+    if (action == InputActions::Press)
         eventType = "mousedown";
-    else if (action == GLFW_RELEASE)
+    else if (action == InputActions::Release)
         eventType = "mouseup";
     else
         return false;
@@ -1600,7 +1596,7 @@ bool HTMLRendererMT::HandleMouseButtonEvent(float x, float y, int button, int ac
             if (it->Contains(fb.x, fb.y))
             {
                 handled = DispatchToElement(*it, eventType, fb.x, fb.y, button);
-                if (handled && action == GLFW_PRESS)
+                if (handled && action == InputActions::Press)
                 {
                     // Capture for a matching mouseup even if the cursor leaves the element.
                     m_mouseCaptureElement = it->id;
@@ -1611,7 +1607,7 @@ bool HTMLRendererMT::HandleMouseButtonEvent(float x, float y, int button, int ac
         }
 
         // Released outside the element: deliver mouseup to the captured element.
-        if (!handled && action == GLFW_RELEASE && !m_mouseCaptureElement.empty() && m_mouseCaptureButton == button)
+        if (!handled && action == InputActions::Release && !m_mouseCaptureElement.empty() && m_mouseCaptureButton == button)
         {
             for (const auto &elem : *elements)
             {
@@ -1624,7 +1620,7 @@ bool HTMLRendererMT::HandleMouseButtonEvent(float x, float y, int button, int ac
         }
     }
 
-    if (action == GLFW_RELEASE)
+    if (action == InputActions::Release)
     {
         m_mouseCaptureElement.clear();
         m_mouseCaptureButton = -1;

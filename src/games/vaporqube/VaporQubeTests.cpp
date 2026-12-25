@@ -28,7 +28,7 @@ bool RunClickTest(Game &game)
     LOG_INFO("[ClickTest] Starting click event integration test");
 
     FrameTiming timing(FrameTimingMode::FIXED, game.conf.targetFPS);
-    glfwSwapInterval(0);
+    game.windowManager->SetVSync(false);
 
     // Phase 1: Run frames until interactive elements are populated
     int x, y, w, h;
@@ -85,14 +85,13 @@ bool RunClickTest(Game &game)
     // TryFindInteractiveElementBoundsByHandler returns framebuffer coords.
     // HandleClickEvent expects window coords and converts internally.
     // Reverse the framebuffer→window scale to get correct window coords.
-    int winW, winH, fbW, fbH;
-    glfwGetWindowSize(game.windowManager->window, &winW, &winH);
-    glfwGetFramebufferSize(game.windowManager->window, &fbW, &fbH);
+    const glm::vec2 windowSize = game.windowManager->GetSize();
+    const glm::vec2 framebuffer(game.windowManager->GetFramebufferSize());
 
     float centerFbX = x + w / 2.0f;
     float centerFbY = y + h / 2.0f;
-    float windowX = centerFbX * static_cast<float>(winW) / static_cast<float>(fbW);
-    float windowY = centerFbY * static_cast<float>(winH) / static_cast<float>(fbH);
+    float windowX = centerFbX * windowSize.x / framebuffer.x;
+    float windowY = centerFbY * windowSize.y / framebuffer.y;
 
     LOG_INFO("[ClickTest] Clicking at window ({:.0f},{:.0f}) → fb ({:.0f},{:.0f})", windowX, windowY, centerFbX, centerFbY);
 
@@ -127,7 +126,7 @@ bool RunClickTest(Game &game)
 bool RunScenarioTest(Game &game, std::uint32_t seed, const std::string &captureDirectory,
                      const std::vector<int> &captureTicks, int captureVideoFrames)
 {
-    if (!game.IsTestMode() || !game.scriptManager || !game.windowManager || !game.windowManager->window)
+    if (!game.IsTestMode() || !game.scriptManager || !game.windowManager || !game.windowManager->HasWindow())
     {
         LOG_ERROR("[ScenarioTest] Requires initialized Game test mode and a live window");
         std::cerr << "[ScenarioTest] FAIL: initialized test-mode window is required\n";
@@ -278,9 +277,9 @@ bool RunScenarioTest(Game &game, std::uint32_t seed, const std::string &captureD
         {
             return true;
         }
-        int width = 0;
-        int height = 0;
-        glfwGetFramebufferSize(game.windowManager->window, &width, &height);
+        const glm::ivec2 size = game.windowManager->GetFramebufferSize();
+        const int width = size.x;
+        const int height = size.y;
         if (width <= 0 || height <= 0 ||
             static_cast<std::size_t>(width) > std::numeric_limits<std::size_t>::max() /
                                                    static_cast<std::size_t>(height) / 3)
@@ -395,9 +394,9 @@ bool RunScenarioTest(Game &game, std::uint32_t seed, const std::string &captureD
             return true;
         }
 
-        int width = 0;
-        int height = 0;
-        glfwGetFramebufferSize(game.windowManager->window, &width, &height);
+        const glm::ivec2 size = game.windowManager->GetFramebufferSize();
+        const int width = size.x;
+        const int height = size.y;
         if (width <= 0 || height <= 0 ||
             static_cast<std::size_t>(width) > std::numeric_limits<std::size_t>::max() /
                                                    static_cast<std::size_t>(height) / 3)
@@ -551,7 +550,7 @@ bool RunScenarioTest(Game &game, std::uint32_t seed, const std::string &captureD
         InputEvent event;
         event.type = InputTypes::Key;
         event.input = key;
-        event.action = GLFW_PRESS;
+        event.action = InputActions::Press;
         game.scriptManager->AddInputEventToQueue(event);
     };
     auto step = [&](bool advanceScenarioTick = true)
@@ -560,7 +559,7 @@ bool RunScenarioTest(Game &game, std::uint32_t seed, const std::string &captureD
         {
             return false;
         }
-        glfwPollEvents();
+        game.windowManager->PollEvents();
         if (game.ShouldClose())
         {
             return false;
@@ -659,7 +658,7 @@ bool RunScenarioTest(Game &game, std::uint32_t seed, const std::string &captureD
             {
                 return fail("window closed while preparing the gameplay background for capture");
             }
-            glfwPollEvents();
+            game.windowManager->PollEvents();
             if (game.ShouldClose())
             {
                 return fail("window closed while preparing the gameplay background for capture");

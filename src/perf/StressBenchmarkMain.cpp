@@ -53,7 +53,7 @@ namespace
         return value >= min && value <= max;
     }
 
-    /// Point file descriptor 1 at stderr while the engine runs, so GLFW, GL drivers and the
+    /// Point file descriptor 1 at stderr while the engine runs, so the window, GL drivers and the
     /// engine's console log can't mix text into the JSON; Restore() puts stdout back.
     class StdoutToStderr
     {

@@ -107,7 +107,7 @@
  * ## Event Flow Diagram
  *
  * ```
- * GLFW Event (keyboard/mouse)
+ * OS input event (keyboard/mouse)
  *     ↓
  * WindowManager::*_callback()
  *     ↓
@@ -135,7 +135,7 @@
  * - **Handler Registration Order**: Use LIFO priority wisely. Register critical
  *   intercept handlers (UI, editor) AFTER game handlers so they get first chance.
  * - **Event Types**: Not all event types go through all paths. `MouseButton` events
- *   are only sent to C++ handlers, not Lua queue (see WindowManager.cpp:357-375).
+ *   are only sent to C++ handlers, not Lua queue (see WindowManager::click_callback).
  * - **Consumption is Final**: Once a C++ handler consumes an event (returns true),
  *   Lua scripts will never see it. Be careful not to block game input accidentally.
  *
@@ -165,6 +165,31 @@ enum InputTypes
     Char    ///< Character input (for text fields)
 };
 
+/// Bits of InputEvent::mods. Lua sees the raw numbers, so keep them stable.
+namespace InputMods
+{
+constexpr int Shift = 1;
+constexpr int Control = 2;
+constexpr int Alt = 4;
+constexpr int Super = 8; ///< Cmd on macOS, the Windows key elsewhere
+}
+
+/// Values of InputEvent::action. Lua sees the raw numbers, so keep them stable.
+namespace InputActions
+{
+constexpr int Release = 0;
+constexpr int Press = 1;
+constexpr int Repeat = 2; ///< Key held down
+}
+
+/// Mouse button numbers in Click and MouseButton events. Lua sees the raw numbers, so keep them stable.
+namespace MouseButtons
+{
+constexpr int Left = 0;
+constexpr int Right = 1;
+constexpr int Middle = 2;
+}
+
 /**
  * @brief Input event data passed to scripts
  */
@@ -172,10 +197,10 @@ struct InputEvent
 {
     InputTypes type;                                       ///< InputTypes enum value
     std::variant<std::string, glm::vec2, glm::vec3, glm::vec4> input; ///< Event data (key name, 2D position, click data, or mouse button data)
-    ///< vec3 format for clicks: (x, y, button) where button: 0=left, 1=right, 2=middle
-    ///< vec4 format for mouse buttons: (x, y, button, action) where action is GLFW_PRESS/GLFW_RELEASE
-    int mods = 0; ///< Keyboard modifiers (GLFW_MOD_CONTROL, GLFW_MOD_SHIFT, etc.)
-    int action = 0; ///< Action for key/click events (GLFW_PRESS, GLFW_RELEASE, GLFW_REPEAT)
+    ///< vec3 format for clicks: (x, y, button) where button is one of MouseButtons
+    ///< vec4 format for mouse buttons: (x, y, button, action) where action is one of InputActions
+    int mods = 0; ///< Keyboard modifiers held down (InputMods bits)
+    int action = 0; ///< Action for key/click events (InputActions)
 };
 
 /**

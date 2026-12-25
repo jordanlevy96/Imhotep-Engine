@@ -22,7 +22,6 @@
 #include "util/ConfigLoader.h"
 #include "util/PathResolver.h"
 #include "util/Version.h"
-#include <GLFW/glfw3.h>
 #include <filesystem>
 #include <variant>
 
@@ -38,25 +37,25 @@ EngineCore::~EngineCore()
     const size_t invalidId = std::numeric_limits<size_t>::max();
 
     // Avoid interacting with WindowManager during process teardown if the window is already destroyed.
-    if (m_uiClickHandlerId != invalidId && m_windowManager && m_windowManager->window != nullptr)
+    if (m_uiClickHandlerId != invalidId && m_windowManager && m_windowManager->HasWindow())
     {
         m_windowManager->UnregisterInputHandler(m_uiClickHandlerId);
         m_uiClickHandlerId = invalidId;
     }
 
-    if (m_uiMouseButtonHandlerId != invalidId && m_windowManager && m_windowManager->window != nullptr)
+    if (m_uiMouseButtonHandlerId != invalidId && m_windowManager && m_windowManager->HasWindow())
     {
         m_windowManager->UnregisterInputHandler(m_uiMouseButtonHandlerId);
         m_uiMouseButtonHandlerId = invalidId;
     }
 
-    if (m_uiCursorHandlerId != invalidId && m_windowManager && m_windowManager->window != nullptr)
+    if (m_uiCursorHandlerId != invalidId && m_windowManager && m_windowManager->HasWindow())
     {
         m_windowManager->UnregisterInputHandler(m_uiCursorHandlerId);
         m_uiCursorHandlerId = invalidId;
     }
 
-    if (m_uiResizeHandlerId != invalidId && m_windowManager && m_windowManager->window != nullptr)
+    if (m_uiResizeHandlerId != invalidId && m_windowManager && m_windowManager->HasWindow())
     {
         m_windowManager->UnregisterInputHandler(m_uiResizeHandlerId);
         m_uiResizeHandlerId = invalidId;
@@ -168,9 +167,9 @@ bool EngineCore::Initialize(const std::string &logPath, const std::string &appNa
     // Pump splash between init steps to keep it visible
     if (IsSplashActive())
     {
-        glfwPollEvents();
+        m_windowManager->PollEvents();
         RenderSplash();
-        glfwSwapBuffers(m_windowManager->window);
+        m_windowManager->SwapBuffers();
     }
 
     if (!InitializeScriptManager())
@@ -181,9 +180,9 @@ bool EngineCore::Initialize(const std::string &logPath, const std::string &appNa
 
     if (IsSplashActive())
     {
-        glfwPollEvents();
+        m_windowManager->PollEvents();
         RenderSplash();
-        glfwSwapBuffers(m_windowManager->window);
+        m_windowManager->SwapBuffers();
     }
 
     if (!InitializeRegistry())
@@ -194,9 +193,9 @@ bool EngineCore::Initialize(const std::string &logPath, const std::string &appNa
 
     if (IsSplashActive())
     {
-        glfwPollEvents();
+        m_windowManager->PollEvents();
         RenderSplash();
-        glfwSwapBuffers(m_windowManager->window);
+        m_windowManager->SwapBuffers();
     }
 
     if (!InitializeUI(htmlPath, cssPath, luaStatePath, templateName))
@@ -207,9 +206,9 @@ bool EngineCore::Initialize(const std::string &logPath, const std::string &appNa
 
     if (IsSplashActive())
     {
-        glfwPollEvents();
+        m_windowManager->PollEvents();
         RenderSplash();
-        glfwSwapBuffers(m_windowManager->window);
+        m_windowManager->SwapBuffers();
     }
 
     return true;
@@ -336,11 +335,10 @@ bool EngineCore::InitializeHTMLRenderer()
     m_htmlRenderer = &HTMLRendererMT::GetInstance();
 
     // Get framebuffer size (handles Retina/HiDPI scaling)
-    int fbWidth, fbHeight;
-    glfwGetFramebufferSize(m_windowManager->window, &fbWidth, &fbHeight);
-    LOG_INFO("Framebuffer size: {}x{}", fbWidth, fbHeight);
+    const glm::ivec2 framebuffer = m_windowManager->GetFramebufferSize();
+    LOG_INFO("Framebuffer size: {}x{}", framebuffer.x, framebuffer.y);
 
-    m_htmlRenderer->Initialize(m_windowManager->window, fbWidth, fbHeight);
+    m_htmlRenderer->Initialize(framebuffer.x, framebuffer.y);
     LOG_INFO("INIT - HTMLRendererMT: SUCCESS");
 
     // Register resize handler so the UI overlay always matches the framebuffer size.
@@ -543,7 +541,7 @@ double EngineCore::BeginFrame()
     }
 
     // Poll input events
-    glfwPollEvents();
+    m_windowManager->PollEvents();
 
     // Clear buffers
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -553,19 +551,15 @@ double EngineCore::BeginFrame()
 
 void EngineCore::EndFrame()
 {
-    if (m_windowManager && m_windowManager->window)
+    if (m_windowManager)
     {
-        glfwSwapBuffers(m_windowManager->window);
+        m_windowManager->SwapBuffers();
     }
 }
 
 bool EngineCore::ShouldClose() const
 {
-    if (!m_windowManager || !m_windowManager->window)
-    {
-        return true;
-    }
-    return glfwWindowShouldClose(m_windowManager->window);
+    return !m_windowManager || m_windowManager->ShouldClose();
 }
 
 void EngineCore::ShowSplash()
@@ -573,15 +567,14 @@ void EngineCore::ShowSplash()
     if (!m_windowInitialized || !m_windowManager)
         return;
 
-    int fbWidth, fbHeight;
-    glfwGetFramebufferSize(m_windowManager->window, &fbWidth, &fbHeight);
+    const glm::ivec2 framebuffer = m_windowManager->GetFramebufferSize();
 
     m_splashScreen = std::make_unique<SplashScreen>();
-    if (m_splashScreen->Initialize(m_resourcePath + "textures/splash.png", fbWidth, fbHeight))
+    if (m_splashScreen->Initialize(m_resourcePath + "textures/splash.png", framebuffer.x, framebuffer.y))
     {
         // Render first frame immediately and swap so the splash is visible
         m_splashScreen->Render();
-        glfwSwapBuffers(m_windowManager->window);
+        m_windowManager->SwapBuffers();
         LOG_INFO("[EngineCore] Splash screen displayed");
     }
     else

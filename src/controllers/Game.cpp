@@ -51,7 +51,7 @@ bool Game::Initialize(const std::string& configPath)
 
         while (!m_core.ShouldClose())
         {
-            glfwPollEvents();
+            windowManager->PollEvents();
 
             auto elapsed = std::chrono::duration<double>(
                 std::chrono::high_resolution_clock::now() - splashStart).count();
@@ -66,7 +66,7 @@ bool Game::Initialize(const std::string& configPath)
             }
 
             m_core.RenderSplash();
-            glfwSwapBuffers(windowManager->window);
+            windowManager->SwapBuffers();
 
             std::this_thread::sleep_for(std::chrono::milliseconds(8));
         }
@@ -88,12 +88,10 @@ bool Game::Initialize(const std::string& configPath)
                 return false;
             }
             // Aspect ratio uses the window size, not the framebuffer size in the event.
-            int windowWidth = 0;
-            int windowHeight = 0;
-            glfwGetWindowSize(windowManager->window, &windowWidth, &windowHeight);
-            if (windowWidth > 0 && windowHeight > 0)
+            const glm::ivec2 windowSize(windowManager->GetSize());
+            if (windowSize.x > 0 && windowSize.y > 0)
             {
-                cam->SetPerspective(cam->fov, windowWidth, windowHeight);
+                cam->SetPerspective(cam->fov, windowSize.x, windowSize.y);
             }
             return false; // other handlers need the event too
         });
@@ -145,7 +143,7 @@ void Game::RunFrames(int count)
     LOG_INFO("Running {} smoke-test frames", count);
 
     FrameTiming timing(FrameTimingMode::FIXED, conf.targetFPS);
-    glfwSwapInterval(0);
+    windowManager->SetVSync(false);
 
     for (int i = 0; i < count && !m_core.ShouldClose(); i++)
     {
@@ -158,11 +156,11 @@ void Game::RunFrames(int count)
 bool Game::CaptureFrame(const std::string &outputPath, int frames)
 {
     // Exactly one simulation tick per frame, so the capture shows the same game time on any machine.
-    glfwSwapInterval(0);
+    windowManager->SetVSync(false);
     const double tickMs = 1000.0 / conf.targetFPS;
     for (int i = 0; i < frames && !m_core.ShouldClose(); ++i)
     {
-        glfwPollEvents();
+        windowManager->PollEvents();
         AdvanceFrame(tickMs, 1, tickMs);
     }
     if (m_core.ShouldClose())
@@ -171,25 +169,23 @@ bool Game::CaptureFrame(const std::string &outputPath, int frames)
         return false;
     }
     Render();
-    int width = 0;
-    int height = 0;
-    glfwGetFramebufferSize(windowManager->window, &width, &height);
+    const glm::ivec2 size = windowManager->GetFramebufferSize();
     std::vector<std::uint8_t> pixels;
     std::string error;
-    if (!FrameCapture::ReadBackBuffer(width, height, pixels, error) ||
-        !FrameCapture::WritePNG(outputPath, width, height, pixels, error))
+    if (!FrameCapture::ReadBackBuffer(size.x, size.y, pixels, error) ||
+        !FrameCapture::WritePNG(outputPath, size.x, size.y, pixels, error))
     {
         std::cerr << "[FrameCapture] FAIL: " << error << '\n';
         return false;
     }
     m_core.EndFrame();
-    std::cout << "[FrameCapture] wrote " << outputPath << " (" << width << "x" << height << ")\n";
+    std::cout << "[FrameCapture] wrote " << outputPath << " (" << size.x << "x" << size.y << ")\n";
     return true;
 }
 
 void Game::StepFrame(FrameTiming &timing)
 {
-    glfwPollEvents();
+    windowManager->PollEvents();
     timing.Update();
     int fixedSteps = 0;
     while (timing.ShouldUpdateFixedStep())
@@ -205,7 +201,7 @@ int Game::PlayTicks(int ticks, const std::function<void(int)> &beforeTick)
     int ticksRun = 0;
     while (ticksRun < ticks && !m_core.ShouldClose())
     {
-        glfwPollEvents();
+        windowManager->PollEvents();
         beforeTick(ticksRun + 1);
         AdvanceSimulation(tickMs, 1, tickMs);
         ++ticksRun;
@@ -252,12 +248,12 @@ void Game::RunFixedLoop()
     // Initialize frame timing with fixed timestep
     FrameTiming timing(FrameTimingMode::FIXED, conf.targetFPS);
     timing.SetVSync(true); // Enable VSync for fixed-speed games
-    glfwSwapInterval(1);
+    windowManager->SetVSync(true);
 
     while (!m_core.ShouldClose())
     {
         // CRITICAL: Poll events first so window appears and responds
-        glfwPollEvents();
+        windowManager->PollEvents();
 
         // Update frame timing (calculates delta and accumulators)
         timing.Update();
@@ -294,12 +290,12 @@ void Game::RunVariableLoop()
     // Initialize frame timing with variable speed (60 FPS sim, conf.targetFPS render)
     FrameTiming timing(FrameTimingMode::VARIABLE, 60.0, conf.targetFPS);
     timing.SetVSync(false); // We control frame timing
-    glfwSwapInterval(0);
+    windowManager->SetVSync(false);
 
     while (!m_core.ShouldClose())
     {
         // CRITICAL: Poll events first so window appears and responds
-        glfwPollEvents();
+        windowManager->PollEvents();
 
         // Update frame timing (calculates delta and accumulators)
         timing.Update();
@@ -343,9 +339,8 @@ void Game::RunVariableLoop()
 void Game::Render()
 {
     // Ensure window scaling is up to date
-    int width, height;
-    glfwGetFramebufferSize(windowManager->window, &width, &height);
-    glViewport(0, 0, width, height);
+    const glm::ivec2 framebuffer = windowManager->GetFramebufferSize();
+    glViewport(0, 0, framebuffer.x, framebuffer.y);
 
     // 0. Clear (sky is rendered as a fullscreen pass if enabled)
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -454,14 +449,14 @@ void Game::TrackFPS()
 
 void Game::CloseWindow()
 {
-    glfwSetWindowShouldClose(windowManager->window, true);
+    windowManager->CloseWindow();
 }
 
 void Game::Shutdown()
 {
     LOG_INFO("[Game] Shutting down");
 
-    if (m_resizeHandlerId != std::numeric_limits<size_t>::max() && windowManager && windowManager->window != nullptr)
+    if (m_resizeHandlerId != std::numeric_limits<size_t>::max() && windowManager && windowManager->HasWindow())
     {
         windowManager->UnregisterInputHandler(m_resizeHandlerId);
     }
