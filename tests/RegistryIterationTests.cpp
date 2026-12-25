@@ -265,6 +265,39 @@ TEST_CASE_FIXTURE(RegistryFixture, "A tween callback does not run from the array
     CHECK(registry.GetComponentSet<Tween>().Size() == 65);
 }
 
+TEST_CASE_FIXTURE(RegistryFixture, "A tween callback keeps its own state between updates")
+{
+    std::vector<int> counts;
+    Tween tween = MakeTween([&counts, count = 0](unsigned int, glm::vec3) mutable { counts.push_back(++count); },
+                            10.0f, true);
+    registry.RegisterComponent(registry.RegisterEntity("tween-counter"), tween);
+    TweenSystem::Update(1.0f);
+    TweenSystem::Update(1.0f);
+    CHECK(counts == std::vector<int>({1, 2}));
+
+    // A copied tween starts from its own copy of that state.
+    registry.RegisterComponent(registry.RegisterEntity("tween-counter-copy"), tween);
+    TweenSystem::Update(1.0f);
+    CHECK(counts == std::vector<int>({1, 2, 3, 1}));
+}
+
+TEST_CASE_FIXTURE(RegistryFixture, "A tween callback can replace its own tween")
+{
+    std::vector<int> calls;
+    Tween next = MakeTween([&calls](unsigned int, glm::vec3) { calls.push_back(2); }, 10.0f, true);
+    Tween first = MakeTween([this, &calls, next](unsigned int id, glm::vec3) mutable
+    {
+        registry.RegisterComponent(id, next);
+        calls.push_back(1);
+    }, 10.0f, true);
+    registry.RegisterComponent(registry.RegisterEntity("tween-replacer"), first);
+
+    TweenSystem::Update(1.0f);
+    TweenSystem::Update(1.0f);
+
+    CHECK(calls == std::vector<int>({1, 2}));
+}
+
 TEST_CASE_FIXTURE(RegistryFixture, "A script can destroy a later script entity")
 {
     sol::state &lua = ScriptManager::GetInstance().GetLuaState();
