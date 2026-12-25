@@ -6,16 +6,16 @@
  * crashes (or exits). The parent checks how the child died and what reached the log file.
  */
 
+#include "support/TestFiles.h"
 #include "util/CrashHandler.h"
 #include "util/Logger.h"
+
+#include <doctest/doctest.h>
 
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>
-#include <fstream>
 #include <functional>
-#include <iostream>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -24,23 +24,11 @@
 
 namespace
 {
-    int g_failures = 0;
-
-    void Expect(bool condition, const std::string &message)
+    /// An exception that escapes body reaches std::terminate, as it would in a real program,
+    /// instead of unwinding into the doctest runner that the child inherited.
+    void RunOrTerminate(const std::function<void()> &body) noexcept
     {
-        if (!condition)
-        {
-            std::cerr << "FAIL: " << message << "\n";
-            ++g_failures;
-        }
-    }
-
-    std::string ReadFile(const std::string &path)
-    {
-        std::ifstream file(path);
-        std::stringstream contents;
-        contents << file.rdbuf();
-        return contents.str();
+        body();
     }
 
     /// Run body in a child process; returns the raw waitpid status.
@@ -49,7 +37,7 @@ namespace
         const pid_t pid = fork();
         if (pid == 0)
         {
-            body();
+            RunOrTerminate(body);
             _exit(0);
         }
         int status = 0;
@@ -57,12 +45,23 @@ namespace
         return status;
     }
 
+    /// "signal 11" or "exit code 0", so a failed check says how the child ended.
+    std::string HowItEnded(int status)
+    {
+        return WIFSIGNALED(status) ? "signal " + std::to_string(WTERMSIG(status))
+                                   : "exit code " + std::to_string(WEXITSTATUS(status));
+    }
+
+    std::string Signal(int number)
+    {
+        return "signal " + std::to_string(number);
+    }
+
     void StartLogger(const std::string &logPath)
     {
         imhotep::CrashHandler::Install();
         imhotep::Logger::GetInstance().Initialize(logPath);
     }
-
 } // namespace
 
 // External linkage (outside the anonymous namespace) so the stack trace can name it.
@@ -91,115 +90,111 @@ __attribute__((noinline)) int OverflowStack(int depth)
     return OverflowStack(depth + 1) + padding[0];
 }
 
-int main()
+// Segfault: stack trace and the last log lines must reach the log file.
+TEST_CASE("A segfault logs a stack trace and flushes the log")
 {
-    // Segfault: stack trace and the last log lines must reach the log file.
+    const std::string logPath = "logs/crash-handler-segv.log";
+    const int status = RunInChild([&]()
     {
-        const std::string logPath = "logs/crash-handler-segv.log";
-        const int status = RunInChild([&]()
-                                      {
-                                          StartLogger(logPath);
-                                          LOG_INFO("marker-before-segv");
-                                          CrashWithNullWrite();
-                                      });
-        const std::string log = ReadFile(logPath);
-        Expect(WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV, "segv child should die from SIGSEGV (status " + std::to_string(status) + ")");
-        Expect(log.find("marker-before-segv") != std::string::npos, "log line before segv was lost");
-        Expect(log.find("CRASH: SIGSEGV") != std::string::npos, "segv crash reason missing from log");
-        Expect(log.find("Stack trace") != std::string::npos, "segv stack trace missing from log");
-        Expect(log.find("CrashWithNullWrite") != std::string::npos, "segv stack trace should name the crashing function");
-    }
+        StartLogger(logPath);
+        LOG_INFO("marker-before-segv");
+        CrashWithNullWrite();
+    });
+    const std::string log = ReadFile(logPath);
+    CHECK_MESSAGE(HowItEnded(status) == Signal(SIGSEGV), "segv child should die from SIGSEGV");
+    CHECK_MESSAGE(log == doctest::Contains("marker-before-segv"), "log line before segv was lost");
+    CHECK_MESSAGE(log == doctest::Contains("CRASH: SIGSEGV"), "segv crash reason missing from log");
+    CHECK_MESSAGE(log == doctest::Contains("Stack trace"), "segv stack trace missing from log");
+    CHECK_MESSAGE(log == doctest::Contains("CrashWithNullWrite"), "segv stack trace should name the crashing function");
+}
 
 #if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))
-    // Jump into unmapped code: the unwinder cannot walk this stack, so the handler must
-    // still report the caller and flush the log instead of dying silently.
+// Jump into unmapped code: the unwinder cannot walk this stack, so the handler must
+// still report the caller and flush the log instead of dying silently.
+TEST_CASE("A call into unmapped code still reports its caller")
+{
+    const std::string logPath = "logs/crash-handler-unmapped.log";
+    const int status = RunInChild([&]()
     {
-        const std::string logPath = "logs/crash-handler-unmapped.log";
-        const int status = RunInChild([&]()
-                                      {
-                                          StartLogger(logPath);
-                                          LOG_INFO("marker-before-unmapped-call");
-                                          CrashViaUnmappedCall();
-                                      });
-        const std::string log = ReadFile(logPath);
-        Expect(WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV, "unmapped-call child should die from SIGSEGV");
-        Expect(log.find("marker-before-unmapped-call") != std::string::npos, "log line before unmapped call was lost");
-        Expect(log.find("CrashViaUnmappedCall") != std::string::npos, "unmapped-call trace should name the caller");
-    }
+        StartLogger(logPath);
+        LOG_INFO("marker-before-unmapped-call");
+        CrashViaUnmappedCall();
+    });
+    const std::string log = ReadFile(logPath);
+    CHECK_MESSAGE(HowItEnded(status) == Signal(SIGSEGV), "unmapped-call child should die from SIGSEGV");
+    CHECK_MESSAGE(log == doctest::Contains("marker-before-unmapped-call"), "log line before unmapped call was lost");
+    CHECK_MESSAGE(log == doctest::Contains("CrashViaUnmappedCall"), "unmapped-call trace should name the caller");
+}
 #endif
 
-    // Stack overflow: the handler runs on the alternate stack and must still flush the log.
+// Stack overflow: the handler runs on the alternate stack and must still flush the log.
+TEST_CASE("A stack overflow still flushes the log")
+{
+    const std::string logPath = "logs/crash-handler-overflow.log";
+    const int status = RunInChild([&]()
     {
-        const std::string logPath = "logs/crash-handler-overflow.log";
-        const int status = RunInChild([&]()
-                                      {
-                                          StartLogger(logPath);
-                                          LOG_INFO("marker-before-overflow");
-                                          OverflowStack(0);
-                                      });
-        const std::string log = ReadFile(logPath);
-        Expect(WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV, "overflow child should die from SIGSEGV");
-        Expect(log.find("marker-before-overflow") != std::string::npos, "log line before overflow was lost");
-        Expect(log.find("CRASH: SIGSEGV") != std::string::npos, "overflow crash reason missing from log");
-    }
+        StartLogger(logPath);
+        LOG_INFO("marker-before-overflow");
+        OverflowStack(0);
+    });
+    const std::string log = ReadFile(logPath);
+    CHECK_MESSAGE(HowItEnded(status) == Signal(SIGSEGV), "overflow child should die from SIGSEGV");
+    CHECK_MESSAGE(log == doctest::Contains("marker-before-overflow"), "log line before overflow was lost");
+    CHECK_MESSAGE(log == doctest::Contains("CRASH: SIGSEGV"), "overflow crash reason missing from log");
+}
 
-    // Uncaught exception: message and stack trace logged, process aborts.
+// Uncaught exception: message and stack trace logged, process aborts.
+TEST_CASE("An uncaught exception is logged before the abort")
+{
+    const std::string logPath = "logs/crash-handler-exception.log";
+    const int status = RunInChild([&]()
     {
-        const std::string logPath = "logs/crash-handler-exception.log";
-        const int status = RunInChild([&]()
-                                      {
-                                          StartLogger(logPath);
-                                          LOG_INFO("marker-before-throw");
-                                          throw std::runtime_error("boom");
-                                      });
-        const std::string log = ReadFile(logPath);
-        Expect(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT, "throwing child should die from SIGABRT");
-        Expect(log.find("marker-before-throw") != std::string::npos, "log line before throw was lost");
-        Expect(log.find("uncaught exception: boom") != std::string::npos, "exception message missing from log");
-        Expect(log.find("CRASH: SIGABRT") != std::string::npos, "abort stack trace missing from log");
-    }
+        StartLogger(logPath);
+        LOG_INFO("marker-before-throw");
+        throw std::runtime_error("boom");
+    });
+    const std::string log = ReadFile(logPath);
+    CHECK_MESSAGE(HowItEnded(status) == Signal(SIGABRT), "throwing child should die from SIGABRT");
+    CHECK_MESSAGE(log == doctest::Contains("marker-before-throw"), "log line before throw was lost");
+    CHECK_MESSAGE(log == doctest::Contains("uncaught exception: boom"), "exception message missing from log");
+    CHECK_MESSAGE(log == doctest::Contains("CRASH: SIGABRT"), "abort stack trace missing from log");
+}
 
-    // Log level: SetLogLevel() before Initialize() beats the environment variable.
+// Log level: SetLogLevel() before Initialize() beats the environment variable.
+TEST_CASE("SetLogLevel() beats IMHOTEP_LOG_LEVEL")
+{
+    const std::string logPath = "logs/crash-handler-level-flag.log";
+    const int status = RunInChild([&]()
     {
-        const std::string logPath = "logs/crash-handler-level-flag.log";
-        const int status = RunInChild([&]()
-                                      {
-                                          setenv("IMHOTEP_LOG_LEVEL", "error", 1);
-                                          imhotep::Logger &logger = imhotep::Logger::GetInstance();
-                                          if (logger.SetLogLevel("not-a-level") || !logger.SetLogLevel("DEBUG"))
-                                          {
-                                              _exit(3);
-                                          }
-                                          StartLogger(logPath);
-                                          LOG_DEBUG("marker-debug-visible");
-                                          logger.Shutdown();
-                                      });
-        Expect(WIFEXITED(status) && WEXITSTATUS(status) == 0, "level-flag child should exit cleanly");
-        Expect(ReadFile(logPath).find("marker-debug-visible") != std::string::npos,
-               "SetLogLevel(\"DEBUG\") should enable debug output");
-    }
+        setenv("IMHOTEP_LOG_LEVEL", "error", 1);
+        imhotep::Logger &logger = imhotep::Logger::GetInstance();
+        if (logger.SetLogLevel("not-a-level") || !logger.SetLogLevel("DEBUG"))
+        {
+            _exit(3);
+        }
+        StartLogger(logPath);
+        LOG_DEBUG("marker-debug-visible");
+        logger.Shutdown();
+    });
+    CHECK_MESSAGE(HowItEnded(status) == "exit code 0", "level-flag child should exit cleanly");
+    CHECK_MESSAGE(ReadFile(logPath) == doctest::Contains("marker-debug-visible"),
+                  "SetLogLevel(\"DEBUG\") should enable debug output");
+}
 
-    // Log level: the environment variable applies when no level was set explicitly.
+// Log level: the environment variable applies when no level was set explicitly.
+TEST_CASE("IMHOTEP_LOG_LEVEL applies when no level was set")
+{
+    const std::string logPath = "logs/crash-handler-level-env.log";
+    const int status = RunInChild([&]()
     {
-        const std::string logPath = "logs/crash-handler-level-env.log";
-        const int status = RunInChild([&]()
-                                      {
-                                          setenv("IMHOTEP_LOG_LEVEL", "warning", 1);
-                                          StartLogger(logPath);
-                                          LOG_INFO("marker-info-hidden");
-                                          LOG_WARNING("marker-warning-visible");
-                                          imhotep::Logger::GetInstance().Shutdown();
-                                      });
-        const std::string log = ReadFile(logPath);
-        Expect(WIFEXITED(status) && WEXITSTATUS(status) == 0, "level-env child should exit cleanly");
-        Expect(log.find("marker-info-hidden") == std::string::npos, "IMHOTEP_LOG_LEVEL=warning should hide info");
-        Expect(log.find("marker-warning-visible") != std::string::npos, "IMHOTEP_LOG_LEVEL=warning should keep warnings");
-    }
-
-    if (g_failures == 0)
-    {
-        std::cout << "Crash handler tests passed\n";
-        return 0;
-    }
-    return 1;
+        setenv("IMHOTEP_LOG_LEVEL", "warning", 1);
+        StartLogger(logPath);
+        LOG_INFO("marker-info-hidden");
+        LOG_WARNING("marker-warning-visible");
+        imhotep::Logger::GetInstance().Shutdown();
+    });
+    const std::string log = ReadFile(logPath);
+    CHECK_MESSAGE(HowItEnded(status) == "exit code 0", "level-env child should exit cleanly");
+    CHECK_MESSAGE(log != doctest::Contains("marker-info-hidden"), "IMHOTEP_LOG_LEVEL=warning should hide info");
+    CHECK_MESSAGE(log == doctest::Contains("marker-warning-visible"), "IMHOTEP_LOG_LEVEL=warning should keep warnings");
 }

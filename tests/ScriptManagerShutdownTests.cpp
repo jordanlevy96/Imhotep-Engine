@@ -11,9 +11,7 @@
  */
 
 #include "controllers/ScriptManager.h"
-#include "util/Logger.h"
-
-#include <iostream>
+#include "support/LoggedTestMain.h"
 
 namespace
 {
@@ -26,10 +24,13 @@ namespace
     };
 }
 
-int main()
+int main(int argc, char **argv)
 {
-    imhotep::Logger::GetInstance().Initialize("script_manager_shutdown_tests.log");
+    return RunLoggedTests(argc, argv, "script_manager_shutdown_tests.log");
+}
 
+TEST_CASE("ScriptManager::Shutdown() closes the Lua VM")
+{
     ScriptManager &scriptManager = ScriptManager::GetInstance();
     sol::state &lua = scriptManager.GetLuaState();
     lua.open_libraries(sol::lib::base);
@@ -38,20 +39,9 @@ int main()
     // Hold the probe somewhere a plain garbage-collection pass cannot free it,
     // like scene/game tables that hold RenderComponents.
     lua.script("Holder = { probe = ShutdownProbe.new() }");
-    if (g_liveProbes != 1)
-    {
-        std::cerr << "[FAIL] expected one live probe before shutdown, got " << g_liveProbes << std::endl;
-        return 1;
-    }
+    REQUIRE_MESSAGE(g_liveProbes == 1, "expected one live probe before shutdown");
 
     scriptManager.Shutdown();
 
-    if (g_liveProbes != 0)
-    {
-        std::cerr << "[FAIL] Lua-held object outlived ScriptManager::Shutdown()" << std::endl;
-        return 1;
-    }
-
-    std::cout << "[PASS] ScriptManager::Shutdown() closes the Lua VM" << std::endl;
-    return 0;
+    CHECK_MESSAGE(g_liveProbes == 0, "Lua-held object outlived ScriptManager::Shutdown()");
 }

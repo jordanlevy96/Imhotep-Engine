@@ -6,9 +6,9 @@
  * Validates key script contracts without requiring OpenGL or window creation.
  */
 
+#include <doctest/doctest.h>
 #include <sol/sol.hpp>
 
-#include <iostream>
 #include <string>
 #include <vector>
 
@@ -75,30 +75,19 @@ void RegisterBaseBindings(sol::state &lua)
     lua["EventQueue"] = lua.create_table();
 }
 
-bool ExpectTrue(const std::string &testName, bool condition, const std::string &message)
+void PushKeyEvent(sol::state &lua, const std::string &key)
 {
-    if (!condition)
-    {
-        std::cerr << "[FAIL] " << testName << ": " << message << std::endl;
-        return false;
-    }
-    return true;
+    sol::table queue = lua["EventQueue"];
+    std::size_t nextIndex = queue.size() + 1;
+    sol::table event = lua.create_table();
+    event["type"] = lua["InputTypes"]["KEY"];
+    event["input"] = key;
+    queue[nextIndex] = event;
 }
+} // namespace
 
-template <typename T>
-bool ExpectEq(const std::string &testName, const T &actual, const T &expected, const std::string &message)
+TEST_CASE("GameConstants: gravity curve")
 {
-    if (actual != expected)
-    {
-        std::cerr << "[FAIL] " << testName << ": " << message << " (actual=" << actual << ", expected=" << expected << ")" << std::endl;
-        return false;
-    }
-    return true;
-}
-
-bool TestGameConstantsGravity()
-{
-    const std::string testName = "GameConstants.GravityCurve";
     sol::state lua;
     RegisterBaseBindings(lua);
 
@@ -108,29 +97,20 @@ bool TestGameConstantsGravity()
     sol::protected_function getGravity = constants["GetGravitySpeed"];
 
     sol::protected_function_result r1 = getGravity(1);
-    if (!ExpectTrue(testName, r1.valid(), "GetGravitySpeed(1) failed"))
-        return false;
-    if (!ExpectEq(testName, r1.get<int>(), 800, "Level 1 gravity should be 800ms"))
-        return false;
+    REQUIRE_MESSAGE(r1.valid(), "GetGravitySpeed(1) failed");
+    CHECK_MESSAGE(r1.get<int>() == 800, "Level 1 gravity should be 800ms");
 
     sol::protected_function_result r10 = getGravity(10);
-    if (!ExpectTrue(testName, r10.valid(), "GetGravitySpeed(10) failed"))
-        return false;
-    if (!ExpectEq(testName, r10.get<int>(), 100, "Level 10 gravity should be 100ms"))
-        return false;
+    REQUIRE_MESSAGE(r10.valid(), "GetGravitySpeed(10) failed");
+    CHECK_MESSAGE(r10.get<int>() == 100, "Level 10 gravity should be 100ms");
 
     sol::protected_function_result r25 = getGravity(25);
-    if (!ExpectTrue(testName, r25.valid(), "GetGravitySpeed(25) failed"))
-        return false;
-    if (!ExpectEq(testName, r25.get<int>(), 17, "Level >=20 gravity should clamp to 17ms"))
-        return false;
-
-    return true;
+    REQUIRE_MESSAGE(r25.valid(), "GetGravitySpeed(25) failed");
+    CHECK_MESSAGE(r25.get<int>() == 17, "Level >=20 gravity should clamp to 17ms");
 }
 
-bool TestGameLogicLifecycle()
+TEST_CASE("GameLogic: start, pause and resume")
 {
-    const std::string testName = "GameLogic.LifecycleAndUI";
     sol::state lua;
     RegisterBaseBindings(lua);
 
@@ -167,42 +147,27 @@ bool TestGameLogicLifecycle()
 
     // First start: should call setupPlayfield (not reset) since playfieldReady=false
     sol::protected_function_result startResult = start(game);
-    if (!ExpectTrue(testName, startResult.valid(), "start() failed"))
-        return false;
+    REQUIRE_MESSAGE(startResult.valid(), "start() failed");
 
-    if (!ExpectEq(testName, game["isStarted"].get<bool>(), true, "isStarted should be true after start"))
-        return false;
-    if (!ExpectEq(testName, game["isPaused"].get<bool>(), false, "isPaused should be false after start"))
-        return false;
-    if (!ExpectEq(testName, setupPlayfieldCalls, 1, "grid:setupPlayfield() should be called once on first start"))
-        return false;
-    if (!ExpectEq(testName, uiState["data.gameStarted"].get<bool>(), true, "UI data.gameStarted should be true"))
-        return false;
-    if (!ExpectEq(testName, refreshCount, 1, "RefreshUI should be called once by start"))
-        return false;
+    CHECK_MESSAGE(game["isStarted"].get<bool>(), "isStarted should be true after start");
+    CHECK_MESSAGE(!game["isPaused"].get<bool>(), "isPaused should be false after start");
+    CHECK_MESSAGE(setupPlayfieldCalls == 1, "grid:setupPlayfield() should be called once on first start");
+    CHECK_MESSAGE(uiState["data.gameStarted"].get<bool>(), "UI data.gameStarted should be true");
+    CHECK_MESSAGE(refreshCount == 1, "RefreshUI should be called once by start");
 
     sol::protected_function_result pauseResult = pause(game);
-    if (!ExpectTrue(testName, pauseResult.valid(), "pause() failed"))
-        return false;
-    if (!ExpectEq(testName, game["isPaused"].get<bool>(), true, "isPaused should be true after pause"))
-        return false;
-    if (!ExpectEq(testName, uiState["data.gamePaused"].get<bool>(), true, "UI data.gamePaused should be true after pause"))
-        return false;
+    REQUIRE_MESSAGE(pauseResult.valid(), "pause() failed");
+    CHECK_MESSAGE(game["isPaused"].get<bool>(), "isPaused should be true after pause");
+    CHECK_MESSAGE(uiState["data.gamePaused"].get<bool>(), "UI data.gamePaused should be true after pause");
 
     sol::protected_function_result resumeResult = resume(game);
-    if (!ExpectTrue(testName, resumeResult.valid(), "resume() failed"))
-        return false;
-    if (!ExpectEq(testName, game["isPaused"].get<bool>(), false, "isPaused should be false after resume"))
-        return false;
-    if (!ExpectEq(testName, uiState["data.gamePaused"].get<bool>(), false, "UI data.gamePaused should be false after resume"))
-        return false;
-
-    return true;
+    REQUIRE_MESSAGE(resumeResult.valid(), "resume() failed");
+    CHECK_MESSAGE(!game["isPaused"].get<bool>(), "isPaused should be false after resume");
+    CHECK_MESSAGE(!uiState["data.gamePaused"].get<bool>(), "UI data.gamePaused should be false after resume");
 }
 
-bool TestGameLogicPiecePreview()
+TEST_CASE("GameLogic: piece preview layout")
 {
-    const std::string testName = "GameLogic.PiecePreviewLayout";
     sol::state lua;
     RegisterBaseBindings(lua);
 
@@ -216,34 +181,16 @@ bool TestGameLogicPiecePreview()
 
     sol::protected_function updatePiecePreview = game["updatePiecePreview"];
     sol::protected_function_result previewResult = updatePiecePreview(game, std::string("data.np"), std::string("I"));
-    if (!ExpectTrue(testName, previewResult.valid(), "updatePiecePreview() failed"))
-        return false;
+    REQUIRE_MESSAGE(previewResult.valid(), "updatePiecePreview() failed");
 
-    if (!ExpectEq(testName, uiState["data.np1"].get<std::string>(), std::string("transparent"), "np1 should be transparent for I piece"))
-        return false;
-    if (!ExpectEq(testName, uiState["data.np4"].get<std::string>(), std::string("transparent"), "np4 should be transparent for I piece"))
-        return false;
-    if (!ExpectEq(testName, uiState["data.np5"].get<std::string>(), std::string("#41f0db"), "np5 should be I-piece color"))
-        return false;
-    if (!ExpectEq(testName, uiState["data.np8"].get<std::string>(), std::string("#41f0db"), "np8 should be I-piece color"))
-        return false;
-
-    return true;
+    CHECK_MESSAGE(uiState["data.np1"].get<std::string>() == "transparent", "np1 should be transparent for I piece");
+    CHECK_MESSAGE(uiState["data.np4"].get<std::string>() == "transparent", "np4 should be transparent for I piece");
+    CHECK_MESSAGE(uiState["data.np5"].get<std::string>() == "#41f0db", "np5 should be I-piece color");
+    CHECK_MESSAGE(uiState["data.np8"].get<std::string>() == "#41f0db", "np8 should be I-piece color");
 }
 
-void PushKeyEvent(sol::state &lua, const std::string &key)
+TEST_CASE("GameInput: key routing")
 {
-    sol::table queue = lua["EventQueue"];
-    std::size_t nextIndex = queue.size() + 1;
-    sol::table event = lua.create_table();
-    event["type"] = lua["InputTypes"]["KEY"];
-    event["input"] = key;
-    queue[nextIndex] = event;
-}
-
-bool TestGameInputKeyRouting()
-{
-    const std::string testName = "GameInput.KeyRouting";
     sol::state lua;
     RegisterBaseBindings(lua);
 
@@ -309,28 +256,19 @@ bool TestGameInputKeyRouting()
 
     sol::protected_function handleInput = inputModule["handleInput"];
     sol::protected_function_result inputResult = handleInput(inputModule);
-    if (!ExpectTrue(testName, inputResult.valid(), "handleInput() failed"))
-        return false;
+    REQUIRE_MESSAGE(inputResult.valid(), "handleInput() failed");
 
-    if (!ExpectEq(testName, startCalls, 1, "ENTER should call game:start() exactly once"))
-        return false;
-    if (!ExpectEq(testName, hardDropCalls, 1, "SPACE should call grid:hardDrop() exactly once"))
-        return false;
-    if (!ExpectEq(testName, togglePauseCalls, 1, "P should call game:togglePause() exactly once"))
-        return false;
-    if (!ExpectEq(testName, closeWindowCalls, 0, "No CloseWindow call expected for ENTER/SPACE/P"))
-        return false;
+    CHECK_MESSAGE(startCalls == 1, "ENTER should call game:start() exactly once");
+    CHECK_MESSAGE(hardDropCalls == 1, "SPACE should call grid:hardDrop() exactly once");
+    CHECK_MESSAGE(togglePauseCalls == 1, "P should call game:togglePause() exactly once");
+    CHECK_MESSAGE(closeWindowCalls == 0, "No CloseWindow call expected for ENTER/SPACE/P");
 
     sol::table queue = lua["EventQueue"];
-    if (!ExpectEq(testName, static_cast<int>(queue.size()), 0, "EventQueue should be empty after handling input"))
-        return false;
-
-    return true;
+    CHECK_MESSAGE(static_cast<int>(queue.size()) == 0, "EventQueue should be empty after handling input");
 }
 
-bool TestTetriminoDataShapeIntegrity()
+TEST_CASE("TetriminoData: every shape has four blocks")
 {
-    const std::string testName = "TetriminoData.ShapeIntegrity";
     sol::state lua;
     RegisterBaseBindings(lua);
 
@@ -341,35 +279,29 @@ bool TestTetriminoDataShapeIntegrity()
     for (const auto &piece : pieces)
     {
         sol::optional<sol::table> pieceTable = data[piece];
-        if (!ExpectTrue(testName, pieceTable.has_value(), piece + " piece should exist"))
-            return false;
+        REQUIRE_MESSAGE(pieceTable.has_value(), piece, " piece should exist");
 
         // Each piece must have a color (vec3)
         sol::optional<sol::table> color = pieceTable.value()["color"];
-        if (!ExpectTrue(testName, color.has_value(), piece + " should have a color"))
-            return false;
-        if (!ExpectTrue(testName, color.value()["x"].valid(), piece + " color should have x component"))
-            return false;
+        REQUIRE_MESSAGE(color.has_value(), piece, " should have a color");
+        REQUIRE_MESSAGE(color.value()["x"].valid(), piece, " color should have x component");
 
         // Each piece must have 4 rotation states (0-3)
         sol::optional<sol::table> states = pieceTable.value()["states"];
-        if (!ExpectTrue(testName, states.has_value(), piece + " should have states"))
-            return false;
+        REQUIRE_MESSAGE(states.has_value(), piece, " should have states");
 
         for (int state = 0; state <= 3; ++state)
         {
             sol::optional<sol::table> grid = states.value()[state];
-            if (!ExpectTrue(testName, grid.has_value(), piece + " state " + std::to_string(state) + " should exist"))
-                return false;
+            REQUIRE_MESSAGE(grid.has_value(), piece, " state ", state, " should exist");
 
             // Count filled cells - each piece has exactly 4 blocks
             int blockCount = 0;
             for (int row = 1; row <= 4; ++row)
             {
                 sol::optional<sol::table> rowTable = grid.value()[row];
-                if (!ExpectTrue(testName, rowTable.has_value(),
-                                piece + " state " + std::to_string(state) + " row " + std::to_string(row) + " should exist"))
-                    return false;
+                REQUIRE_MESSAGE(rowTable.has_value(),
+                                piece, " state ", state, " row ", row, " should exist");
 
                 for (int col = 1; col <= 4; ++col)
                 {
@@ -379,18 +311,13 @@ bool TestTetriminoDataShapeIntegrity()
                 }
             }
 
-            if (!ExpectEq(testName, blockCount, 4,
-                          piece + " state " + std::to_string(state) + " should have exactly 4 blocks"))
-                return false;
+            CHECK_MESSAGE(blockCount == 4, piece, " state ", state, " should have exactly 4 blocks");
         }
     }
-
-    return true;
 }
 
-bool TestGameConstantsSRSKickCompleteness()
+TEST_CASE("GameConstants: every SRS kick exists")
 {
-    const std::string testName = "GameConstants.SRSKickCompleteness";
     sol::state lua;
     RegisterBaseBindings(lua);
 
@@ -402,45 +329,36 @@ bool TestGameConstantsSRSKickCompleteness()
 
     // Check JLSTZ kick table
     sol::optional<sol::table> jlstz = constants["SRS_KICKS_JLSTZ"];
-    if (!ExpectTrue(testName, jlstz.has_value(), "SRS_KICKS_JLSTZ should exist"))
-        return false;
+    REQUIRE_MESSAGE(jlstz.has_value(), "SRS_KICKS_JLSTZ should exist");
 
     for (const auto &t : transitions)
     {
         sol::optional<sol::table> kicks = jlstz.value()[t];
-        if (!ExpectTrue(testName, kicks.has_value(), "JLSTZ kick " + t + " should exist"))
-            return false;
+        REQUIRE_MESSAGE(kicks.has_value(), "JLSTZ kick ", t, " should exist");
 
         // Each transition should have exactly 5 kick offsets
         int count = 0;
         kicks.value().for_each([&count](sol::object, sol::object) { ++count; });
-        if (!ExpectEq(testName, count, 5, "JLSTZ kick " + t + " should have 5 offsets"))
-            return false;
+        CHECK_MESSAGE(count == 5, "JLSTZ kick ", t, " should have 5 offsets");
     }
 
     // Check I-piece kick table
     sol::optional<sol::table> iKicks = constants["SRS_KICKS_I"];
-    if (!ExpectTrue(testName, iKicks.has_value(), "SRS_KICKS_I should exist"))
-        return false;
+    REQUIRE_MESSAGE(iKicks.has_value(), "SRS_KICKS_I should exist");
 
     for (const auto &t : transitions)
     {
         sol::optional<sol::table> kicks = iKicks.value()[t];
-        if (!ExpectTrue(testName, kicks.has_value(), "I kick " + t + " should exist"))
-            return false;
+        REQUIRE_MESSAGE(kicks.has_value(), "I kick ", t, " should exist");
 
         int count = 0;
         kicks.value().for_each([&count](sol::object, sol::object) { ++count; });
-        if (!ExpectEq(testName, count, 5, "I kick " + t + " should have 5 offsets"))
-            return false;
+        CHECK_MESSAGE(count == 5, "I kick ", t, " should have 5 offsets");
     }
-
-    return true;
 }
 
-bool TestGameConstantsMiniMode()
+TEST_CASE("GameConstants: mini mode")
 {
-    const std::string testName = "GameConstants.MiniMode";
     sol::state lua;
     RegisterBaseBindings(lua);
 
@@ -448,54 +366,36 @@ bool TestGameConstantsMiniMode()
     lua["GameConstants"] = constants;
 
     // Verify defaults (standard mode)
-    if (!ExpectEq(testName, constants["GRID_WIDTH"].get<int>(), 10, "Default GRID_WIDTH should be 10"))
-        return false;
-    if (!ExpectEq(testName, constants["SPAWN_COLUMN"].get<int>(), 3, "Default SPAWN_COLUMN should be 3"))
-        return false;
+    CHECK_MESSAGE(constants["GRID_WIDTH"].get<int>() == 10, "Default GRID_WIDTH should be 10");
+    CHECK_MESSAGE(constants["SPAWN_COLUMN"].get<int>() == 3, "Default SPAWN_COLUMN should be 3");
 
     // Apply mini mode
     sol::protected_function applyMode = constants["ApplyMode"];
     sol::protected_function_result r1 = applyMode("mini");
-    if (!ExpectTrue(testName, r1.valid(), "ApplyMode('mini') should not error"))
-        return false;
-    if (!ExpectEq(testName, r1.get<bool>(), true, "ApplyMode('mini') should return true"))
-        return false;
+    REQUIRE_MESSAGE(r1.valid(), "ApplyMode('mini') should not error");
+    CHECK_MESSAGE(r1.get<bool>(), "ApplyMode('mini') should return true");
 
-    if (!ExpectEq(testName, constants["GRID_WIDTH"].get<int>(), 4, "Mini GRID_WIDTH should be 4"))
-        return false;
-    if (!ExpectEq(testName, constants["GRID_HEIGHT"].get<int>(), 20, "Mini GRID_HEIGHT should be 20"))
-        return false;
-    if (!ExpectEq(testName, constants["SPAWN_COLUMN"].get<int>(), 0, "Mini SPAWN_COLUMN should be 0"))
-        return false;
-    if (!ExpectEq(testName, constants["CAMERA_PADDING"].get<int>(), 4, "Mini CAMERA_PADDING should be 4"))
-        return false;
-    if (!ExpectEq(testName, constants["ACTIVE_MODE"].get<std::string>(), std::string("mini"), "ACTIVE_MODE should be 'mini'"))
-        return false;
+    CHECK_MESSAGE(constants["GRID_WIDTH"].get<int>() == 4, "Mini GRID_WIDTH should be 4");
+    CHECK_MESSAGE(constants["GRID_HEIGHT"].get<int>() == 20, "Mini GRID_HEIGHT should be 20");
+    CHECK_MESSAGE(constants["SPAWN_COLUMN"].get<int>() == 0, "Mini SPAWN_COLUMN should be 0");
+    CHECK_MESSAGE(constants["CAMERA_PADDING"].get<int>() == 4, "Mini CAMERA_PADDING should be 4");
+    CHECK_MESSAGE(constants["ACTIVE_MODE"].get<std::string>() == "mini", "ACTIVE_MODE should be 'mini'");
 
     // Roundtrip back to standard
     sol::protected_function_result r2 = applyMode("standard");
-    if (!ExpectTrue(testName, r2.valid(), "ApplyMode('standard') should not error"))
-        return false;
-    if (!ExpectEq(testName, constants["GRID_WIDTH"].get<int>(), 10, "Standard GRID_WIDTH should be 10"))
-        return false;
-    if (!ExpectEq(testName, constants["SPAWN_COLUMN"].get<int>(), 3, "Standard SPAWN_COLUMN should be 3"))
-        return false;
-    if (!ExpectEq(testName, constants["ACTIVE_MODE"].get<std::string>(), std::string("standard"), "ACTIVE_MODE should be 'standard'"))
-        return false;
+    REQUIRE_MESSAGE(r2.valid(), "ApplyMode('standard') should not error");
+    CHECK_MESSAGE(constants["GRID_WIDTH"].get<int>() == 10, "Standard GRID_WIDTH should be 10");
+    CHECK_MESSAGE(constants["SPAWN_COLUMN"].get<int>() == 3, "Standard SPAWN_COLUMN should be 3");
+    CHECK_MESSAGE(constants["ACTIVE_MODE"].get<std::string>() == "standard", "ACTIVE_MODE should be 'standard'");
 
     // Invalid mode should return false
     sol::protected_function_result r3 = applyMode("bogus");
-    if (!ExpectTrue(testName, r3.valid(), "ApplyMode('bogus') should not error"))
-        return false;
-    if (!ExpectEq(testName, r3.get<bool>(), false, "ApplyMode('bogus') should return false"))
-        return false;
-
-    return true;
+    REQUIRE_MESSAGE(r3.valid(), "ApplyMode('bogus') should not error");
+    CHECK_MESSAGE(!r3.get<bool>(), "ApplyMode('bogus') should return false");
 }
 
-bool TestGameGridCollisionDetection()
+TEST_CASE("GameGrid: collision detection")
 {
-    const std::string testName = "GameGrid.CollisionDetection";
     sol::state lua;
     RegisterBaseBindings(lua);
 
@@ -607,52 +507,39 @@ bool TestGameGridCollisionDetection()
     // Test 1: No collision in middle of empty grid
     sol::protected_function isCollision = grid["isCollision"];
     sol::protected_function_result r1 = isCollision(grid, lua.create_table_with("x", 3, "y", 10), rotMap);
-    if (!ExpectTrue(testName, r1.valid(), "isCollision() should not error"))
-        return false;
-    if (!ExpectEq(testName, r1.get<bool>(), false, "No collision in empty grid center"))
-        return false;
+    REQUIRE_MESSAGE(r1.valid(), "isCollision() should not error");
+    CHECK_MESSAGE(!r1.get<bool>(), "No collision in empty grid center");
 
     // Test 2: Collision with left wall (x = -1)
     sol::protected_function_result r2 = isCollision(grid, lua.create_table_with("x", -1, "y", 10), rotMap);
-    if (!ExpectTrue(testName, r2.valid(), "isCollision() left wall should not error"))
-        return false;
-    if (!ExpectEq(testName, r2.get<bool>(), true, "Should collide with left wall"))
-        return false;
+    REQUIRE_MESSAGE(r2.valid(), "isCollision() left wall should not error");
+    CHECK_MESSAGE(r2.get<bool>(), "Should collide with left wall");
 
     // Test 3: Collision with floor (y = -1, blocks at row i=2 would be at y=1 which is valid,
     //          but we need y=-1 so blocks at y=1 are fine — use y=-3 so row 2 is at y=-1)
     sol::protected_function_result r3 = isCollision(grid, lua.create_table_with("x", 3, "y", -3), rotMap);
-    if (!ExpectTrue(testName, r3.valid(), "isCollision() floor should not error"))
-        return false;
-    if (!ExpectEq(testName, r3.get<bool>(), true, "Should collide with floor"))
-        return false;
+    REQUIRE_MESSAGE(r3.valid(), "isCollision() floor should not error");
+    CHECK_MESSAGE(r3.get<bool>(), "Should collide with floor");
 
     // Test 4: Collision with right wall (x = 7, blocks at j=3 would be at x=10 which is out of bounds)
     sol::protected_function_result r4 = isCollision(grid, lua.create_table_with("x", 7, "y", 10), rotMap);
-    if (!ExpectTrue(testName, r4.valid(), "isCollision() right wall should not error"))
-        return false;
-    if (!ExpectEq(testName, r4.get<bool>(), true, "Should collide with right wall"))
-        return false;
+    REQUIRE_MESSAGE(r4.valid(), "isCollision() right wall should not error");
+    CHECK_MESSAGE(r4.get<bool>(), "Should collide with right wall");
 
     // Test 5: Collision with placed block in grid
     // Place a block at grid[5][10]
     gridArray[5][10] = 999;
     sol::protected_function_result r5 = isCollision(grid, lua.create_table_with("x", 3, "y", 8), rotMap);
-    if (!ExpectTrue(testName, r5.valid(), "isCollision() block collision should not error"))
-        return false;
+    REQUIRE_MESSAGE(r5.valid(), "isCollision() block collision should not error");
     // Block at j=2, i=2 → x=3+2=5, y=8+2=10 → collides with grid[5][10]
-    if (!ExpectEq(testName, r5.get<bool>(), true, "Should collide with placed block at grid[5][10]"))
-        return false;
+    CHECK_MESSAGE(r5.get<bool>(), "Should collide with placed block at grid[5][10]");
 
     // Clean up
     gridArray[5][10] = -1;
-
-    return true;
 }
 
-bool TestGameGridScoringFormulas()
+TEST_CASE("GameGrid: scoring formulas")
 {
-    const std::string testName = "GameGrid.ScoringFormulas";
     sol::state lua;
     RegisterBaseBindings(lua);
 
@@ -684,84 +571,33 @@ bool TestGameGridScoringFormulas()
 
     // Single line, level 1, no T-spin, no combo
     auto r1 = calcScore(1, 1, false, 0);
-    if (!ExpectTrue(testName, r1.valid(), "CalculateScore should not error"))
-        return false;
-    if (!ExpectEq(testName, r1.get<int>(), 40, "Single at level 1 = 40"))
-        return false;
+    REQUIRE_MESSAGE(r1.valid(), "CalculateScore should not error");
+    CHECK_MESSAGE(r1.get<int>() == 40, "Single at level 1 = 40");
 
     // Double, level 1
-    if (!ExpectEq(testName, calcScore(2, 1, false, 0).get<int>(), 100, "Double at level 1 = 100"))
-        return false;
+    CHECK_MESSAGE(calcScore(2, 1, false, 0).get<int>() == 100, "Double at level 1 = 100");
 
     // Triple, level 1
-    if (!ExpectEq(testName, calcScore(3, 1, false, 0).get<int>(), 300, "Triple at level 1 = 300"))
-        return false;
+    CHECK_MESSAGE(calcScore(3, 1, false, 0).get<int>() == 300, "Triple at level 1 = 300");
 
     // Tetris (4 lines), level 1
-    if (!ExpectEq(testName, calcScore(4, 1, false, 0).get<int>(), 1200, "Tetris at level 1 = 1200"))
-        return false;
+    CHECK_MESSAGE(calcScore(4, 1, false, 0).get<int>() == 1200, "Tetris at level 1 = 1200");
 
     // Level scaling: double at level 5
-    if (!ExpectEq(testName, calcScore(2, 5, false, 0).get<int>(), 500, "Double at level 5 = 500"))
-        return false;
+    CHECK_MESSAGE(calcScore(2, 5, false, 0).get<int>() == 500, "Double at level 5 = 500");
 
     // T-spin single, level 1
-    if (!ExpectEq(testName, calcScore(1, 1, true, 0).get<int>(), 800, "T-spin single at level 1 = 800"))
-        return false;
+    CHECK_MESSAGE(calcScore(1, 1, true, 0).get<int>() == 800, "T-spin single at level 1 = 800");
 
     // T-spin double, level 1
-    if (!ExpectEq(testName, calcScore(2, 1, true, 0).get<int>(), 1200, "T-spin double at level 1 = 1200"))
-        return false;
+    CHECK_MESSAGE(calcScore(2, 1, true, 0).get<int>() == 1200, "T-spin double at level 1 = 1200");
 
     // T-spin triple, level 1
-    if (!ExpectEq(testName, calcScore(3, 1, true, 0).get<int>(), 1600, "T-spin triple at level 1 = 1600"))
-        return false;
+    CHECK_MESSAGE(calcScore(3, 1, true, 0).get<int>() == 1600, "T-spin triple at level 1 = 1600");
 
     // Combo bonus: single at level 1, combo x2
-    if (!ExpectEq(testName, calcScore(1, 1, false, 2).get<int>(), 140, "Single + combo x2 at level 1 = 40 + 100"))
-        return false;
+    CHECK_MESSAGE(calcScore(1, 1, false, 2).get<int>() == 140, "Single + combo x2 at level 1 = 40 + 100");
 
     // Combo + level scaling: double at level 3, combo x1
-    if (!ExpectEq(testName, calcScore(2, 3, false, 1).get<int>(), 450, "Double + combo x1 at level 3 = 300 + 150"))
-        return false;
-
-    return true;
-}
-
-} // namespace
-
-int main()
-{
-    struct TestCase
-    {
-        std::string name;
-        bool (*fn)();
-    };
-
-    const std::vector<TestCase> tests = {
-        {"GameConstants.GravityCurve", &TestGameConstantsGravity},
-        {"GameConstants.SRSKickCompleteness", &TestGameConstantsSRSKickCompleteness},
-        {"GameConstants.MiniMode", &TestGameConstantsMiniMode},
-        {"TetriminoData.ShapeIntegrity", &TestTetriminoDataShapeIntegrity},
-        {"GameLogic.LifecycleAndUI", &TestGameLogicLifecycle},
-        {"GameLogic.PiecePreviewLayout", &TestGameLogicPiecePreview},
-        {"GameInput.KeyRouting", &TestGameInputKeyRouting},
-        {"GameGrid.CollisionDetection", &TestGameGridCollisionDetection},
-        {"GameGrid.ScoringFormulas", &TestGameGridScoringFormulas},
-    };
-
-    int passed = 0;
-    for (const auto &test : tests)
-    {
-        if (test.fn())
-        {
-            std::cout << "[PASS] " << test.name << std::endl;
-            ++passed;
-        }
-    }
-
-    const int failed = static_cast<int>(tests.size()) - passed;
-    std::cout << "[SUMMARY] Passed " << passed << "/" << tests.size() << " tests" << std::endl;
-
-    return failed == 0 ? 0 : 1;
+    CHECK_MESSAGE(calcScore(2, 3, false, 1).get<int>() == 450, "Double + combo x1 at level 3 = 300 + 150");
 }
