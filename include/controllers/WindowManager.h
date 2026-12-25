@@ -1,6 +1,6 @@
 /**
  * @file WindowManager.h
- * @brief GLFW window and input event management
+ * @brief Window, OpenGL context and input: the only door to the windowing library
  */
 
 #pragma once
@@ -8,17 +8,21 @@
 #include "util/InputEvent.h"
 
 #include <glad/glad.h>
-#include <GLFW/glfw3.h>
 
 #include <vector>
 #include <string>
 #include <unordered_set>
 
+struct GLFWwindow; // Named only for the private members below; include GLFW in WindowManager.cpp alone.
+
 /**
- * @brief GLFW window manager singleton handling window lifecycle and input
+ * @brief Window manager singleton handling window lifecycle and input
  *
- * Creates OpenGL context via GLFW, manages window state, and dispatches
+ * Creates the window and OpenGL context, manages window state, and dispatches
  * input events using a multi-tiered priority system.
+ *
+ * GLFW does the work, and WindowManager.cpp is the only file that calls it. Code that needs
+ * something from the window asks this class, so the library can change in one place.
  *
  * **Input Dispatch Architecture (Priority Order):**
  * 1. **C++ Handlers** (LIFO): Registered via `RegisterInputHandler()`
@@ -56,11 +60,11 @@ public:
     void operator=(WindowManager const &) = delete;
 
     /**
-     * @brief Initialize GLFW window and OpenGL context
+     * @brief Create the window and its OpenGL context
      * @param width Initial window width
      * @param height Initial window height
      * @return true if initialization succeeded
-     * @note Creates OpenGL 3.3 Core Profile context
+     * @note Creates an OpenGL 4.1 Core Profile context
      */
     bool Initialize(int const width, int const height);
 
@@ -70,7 +74,7 @@ public:
     void SetHidden(bool hidden) { m_hidden = hidden; }
 
     /**
-     * @brief Shutdown GLFW and destroy window
+     * @brief Destroy the window and shut the windowing library down
      */
     void Shutdown();
 
@@ -79,11 +83,40 @@ public:
      */
     void CloseWindow();
 
+    /// True between a successful Initialize() and Shutdown().
+    bool HasWindow() const { return m_window != nullptr; }
+
+    /// True once the user or CloseWindow() asked to close, and whenever there is no window.
+    bool ShouldClose() const;
+
+    /// Forget a close request, e.g. when the editor has unsaved changes.
+    void CancelClose();
+
+    /// Read waiting OS events and dispatch them to the input handlers. Main thread only.
+    void PollEvents();
+
+    /// Show the frame that was just drawn. Does nothing without a window.
+    void SwapBuffers();
+
+    /// Wait for the display's refresh on SwapBuffers() (true), or never wait (false).
+    void SetVSync(bool enabled);
+
     /**
      * @brief Get current window dimensions
-     * @return vec2 (width, height)
+     * @return vec2 (width, height) in window coordinates, the units of mouse positions; (0, 0) without a window
      */
-    glm::vec2 GetSize();
+    glm::vec2 GetSize() const;
+
+    /**
+     * @brief Get the drawable size in pixels, larger than GetSize() on Retina/HiDPI displays
+     * @return (0, 0) without a window
+     */
+    glm::ivec2 GetFramebufferSize() const;
+
+    /// Text on the system clipboard, or "" when it holds none.
+    std::string GetClipboardText() const;
+
+    void SetClipboardText(const std::string &text);
 
     /**
      * @brief Register C++ input handler with LIFO priority
@@ -122,6 +155,12 @@ public:
      */
     bool IsKeyPressed(const std::string &keyName) const;
 
+    /**
+     * @brief Name scripts and handlers see for a windowing-library key code
+     * @return "UNKNOWN" for a key without a name, never an empty string
+     */
+    static const std::string &KeyName(int keyCode);
+
     /// Suppresses physical key/click/cursor/scroll input; disabling clears held-key overrides.
     void EnableTestInputOverrides(bool enabled);
 
@@ -130,27 +169,27 @@ public:
     /// Calls while overrides are disabled have no effect.
     void SetTestKeyPressed(const std::string &keyName, bool pressed);
 
-    GLFWwindow *window; ///< GLFW window handle (public for renderer access)
-
 private:
     WindowManager() {};
 
-    /// GLFW keyboard callback (dispatches to ScriptManager)
+    GLFWwindow *m_window = nullptr;
+
+    /// Keyboard callback (dispatches to ScriptManager)
     static void key_callback(GLFWwindow *window, int key, int scancode, int action, int mods);
 
-    /// GLFW mouse button callback
+    /// Mouse button callback
     static void click_callback(GLFWwindow *window, int button, int action, int mods);
 
-    /// GLFW cursor position callback
+    /// Cursor position callback
     static void cursorPos_callback(GLFWwindow *window, double xpos, double ypos);
 
-    /// GLFW window resize callback
+    /// Framebuffer resize callback
     static void resize_callback(GLFWwindow *window, int in_width, int in_height);
 
-    /// GLFW scroll wheel callback
+    /// Scroll wheel callback
     static void scroll_callback(GLFWwindow *window, double xoffset, double yoffset);
 
-    /// GLFW character input callback (for text fields)
+    /// Character input callback (for text fields)
     static void char_callback(GLFWwindow *window, unsigned int codepoint);
 
     /// Input handler storage (handler ID, callback)

@@ -25,10 +25,12 @@ namespace imhotep::perf
         }
 
         // Measure draw cost, not the display's refresh rate.
-        glfwSwapInterval(0);
+        windows.SetVSync(false);
         glEnable(GL_DEPTH_TEST);
 
-        glfwGetFramebufferSize(windows.window, &info.framebufferWidth, &info.framebufferHeight);
+        const glm::ivec2 framebuffer = windows.GetFramebufferSize();
+        info.framebufferWidth = framebuffer.x;
+        info.framebufferHeight = framebuffer.y;
         glViewport(0, 0, info.framebufferWidth, info.framebufferHeight);
         const GLubyte *renderer = glGetString(GL_RENDERER);
         const GLubyte *version = glGetString(GL_VERSION);

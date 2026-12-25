@@ -97,29 +97,14 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(quill)
 
-if (APPLE)
-    FetchContent_Declare(
-        GLFW
-        GIT_REPOSITORY https://github.com/glfw/glfw.git
-        GIT_TAG 3.4
-    )
-    FetchContent_MakeAvailable(GLFW)
+FetchContent_Declare(
+    GLFW
+    GIT_REPOSITORY https://github.com/glfw/glfw.git
+    GIT_TAG 3.4
+)
+FetchContent_MakeAvailable(GLFW)
 
-elseif(WIN32)
-    FetchContent_Declare(
-        GLFW
-        GIT_REPOSITORY https://github.com/glfw/glfw.git
-        GIT_TAG 3.4
-    )
-    FetchContent_MakeAvailable(GLFW)
-
-else() # Linux
-    FetchContent_Declare(
-        GLFW
-        GIT_REPOSITORY https://github.com/glfw/glfw.git
-        GIT_TAG 3.4
-    )
-    FetchContent_MakeAvailable(GLFW)
+if(NOT APPLE AND NOT WIN32)
     target_link_libraries(core PRIVATE dl)
 endif()
 
@@ -130,12 +115,10 @@ set(core_INCLUDE_DIRS
     external/glad/include
     external/yaml-cpp/include
     external/litehtml/include
-    ${GLFW_DIR}
     ${FREETYPE_INCLUDE_DIRS}
 )
 
 set(core_LINKS
-    glfw
     yaml-cpp::yaml-cpp
     litehtml
     quill::quill
@@ -145,6 +128,8 @@ set(core_LINKS
 
 target_include_directories(core PUBLIC ${core_INCLUDE_DIRS})
 target_link_libraries(core PUBLIC ${core_LINKS})
+# PRIVATE: only WindowManager.cpp uses GLFW, so nothing that links core can include or call it.
+target_link_libraries(core PRIVATE glfw)
 if(WIN32)
     target_link_libraries(core PRIVATE dbghelp) # CrashHandler stack symbolization
 endif()
@@ -504,6 +489,13 @@ if(IMHOTEP_BUILD_TESTS)
     add_executable(imhotep-scenario-input-tests "tests/ScenarioInputTests.cpp")
     target_link_libraries(imhotep-scenario-input-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.scenario-input COMMAND imhotep-scenario-input-tests)
+
+    add_executable(imhotep-window-manager-tests "tests/WindowManagerTests.cpp")
+    target_link_libraries(imhotep-window-manager-tests PRIVATE imhotep_test_support core)
+    # GLFW's key codes, not its functions: the header without the library.
+    target_include_directories(imhotep-window-manager-tests PRIVATE
+        $<TARGET_PROPERTY:glfw,INTERFACE_INCLUDE_DIRECTORIES>)
+    add_test(NAME engine.window-manager COMMAND imhotep-window-manager-tests)
 
     add_executable(imhotep-registry-liveness-tests
         "tests/RegistryLivenessTests.cpp"

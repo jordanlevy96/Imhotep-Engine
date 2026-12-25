@@ -15,7 +15,6 @@
 
 #include "util/Shader.h"
 
-#include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <litehtml.h>
@@ -67,11 +66,10 @@ public:
 
     /**
      * @brief Initialize renderer and start background thread
-     * @param window GLFW window for OpenGL context
      * @param width Initial viewport width
      * @param height Initial viewport height
      */
-    void Initialize(GLFWwindow *window, int width, int height);
+    void Initialize(int width, int height);
 
     /**
      * @brief Shutdown renderer and stop background thread
@@ -127,7 +125,7 @@ public:
      * @param x Mouse X coordinate (window space)
      * @param y Mouse Y coordinate (window space)
      * @param button Mouse button (0=left, 1=right, 2=middle)
-     * @param action GLFW action (GLFW_PRESS or GLFW_RELEASE)
+     * @param action InputActions::Press or InputActions::Release
      * @return true if event was handled by an interactive element
      * @note Thread-safe, dispatches mousedown/mouseup events based on action
      * @note Use this for fine-grained control; HandleClickEvent for simple clicks
@@ -280,7 +278,6 @@ private:
      */
     class SoftwareRenderer;
 
-    GLFWwindow* m_window = nullptr;     ///< GLFW window handle
     int m_width = 800;                  ///< Current viewport width
     int m_height = 600;                 ///< Current viewport height
 

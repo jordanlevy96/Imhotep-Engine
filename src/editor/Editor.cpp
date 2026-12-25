@@ -107,7 +107,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint)
         return true;
     }
 
-    // GLFW input handlers and the authored scene controls run synchronously from Run()'s glfwPollEvents().
+    // Input handlers and the authored scene controls run synchronously from Run()'s PollEvents().
     // Keep the snapshot owner on that same thread; the HTML renderer worker only rasterizes UI frames.
     {
         std::lock_guard<std::mutex> lock(m_snapshotOwnerMutex);
@@ -580,7 +580,7 @@ bool Editor::HandleLiveEditorReply(const EditorSnapshotIpc::Request &request, Ed
 
 bool Editor::CaptureFramePNG(bool viewportOnly, std::string &png, std::string &error)
 {
-    if (!m_initialized || !m_windowManager || !m_windowManager->window)
+    if (!m_initialized || !m_windowManager || !m_windowManager->HasWindow())
     {
         error = "Editor is stopped or not initialized.";
         return false;
@@ -588,9 +588,9 @@ bool Editor::CaptureFramePNG(bool viewportOnly, std::string &png, std::string &e
     // Draw the current state (including edits applied this frame) into the back buffer, then read it.
     // The main loop draws and swaps its own frame afterwards, so nothing on screen changes.
     Render();
-    int width = 0;
-    int height = 0;
-    glfwGetFramebufferSize(m_windowManager->window, &width, &height);
+    const glm::ivec2 size = m_windowManager->GetFramebufferSize();
+    const int width = size.x;
+    const int height = size.y;
     std::vector<std::uint8_t> pixels;
     if (!FrameCapture::ReadBackBuffer(width, height, pixels, error))
     {
@@ -708,7 +708,7 @@ void Editor::Run()
     {
         // CRITICAL: Poll input events first so window is responsive
         const auto frameStart = std::chrono::steady_clock::now();
-        glfwPollEvents();
+        m_windowManager->PollEvents();
         m_snapshotIpc.ProcessPendingReplies([this](const EditorSnapshotIpc::Request &request,
                                                    EditorSnapshotIpc::Reply &reply)
         {
@@ -716,13 +716,13 @@ void Editor::Run()
         });
         m_playSession.Poll();
         UpdatePlayStatus();
-        if (glfwWindowShouldClose(m_windowManager->window))
+        if (m_windowManager->ShouldClose())
         {
             if (!m_sceneSession.IsDirty())
             {
                 break;
             }
-            glfwSetWindowShouldClose(m_windowManager->window, GLFW_FALSE);
+            m_windowManager->CancelClose();
             auto state = m_reactiveUI->GetLuaState();
             state->SetValue("data.scene.error", "Save the scene before closing, or discard changes by reopening it.");
             state->MarkDirty();
@@ -748,7 +748,7 @@ void Editor::Run()
         // Swap buffers
         {
             imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "SwapBuffers");
-            glfwSwapBuffers(m_windowManager->window);
+            m_windowManager->SwapBuffers();
         }
         m_frameTimings.Record("frame", std::chrono::duration<double, std::milli>(
                                            std::chrono::steady_clock::now() - frameStart).count());
@@ -759,7 +759,7 @@ void Editor::Run()
 
 bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &selectName, int frames)
 {
-    if (!m_initialized || !m_windowManager || !m_windowManager->window || frames < 1)
+    if (!m_initialized || !m_windowManager || !m_windowManager->HasWindow() || frames < 1)
     {
         std::cerr << "[RenderCapture] FAIL: editor is not initialized\n";
         return false;
@@ -785,14 +785,14 @@ bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &
     }
 
     // Fixed steps and no vsync, so every run draws the same frames.
-    glfwSwapInterval(0);
+    m_windowManager->SetVSync(false);
     constexpr double fixedDelta = 1.0 / 60.0;
-    for (int frame = 0; frame < frames && !glfwWindowShouldClose(m_windowManager->window); ++frame)
+    for (int frame = 0; frame < frames && !m_windowManager->ShouldClose(); ++frame)
     {
-        glfwPollEvents();
+        m_windowManager->PollEvents();
         UpdateSystems(fixedDelta);
         Render();
-        glfwSwapBuffers(m_windowManager->window);
+        m_windowManager->SwapBuffers();
     }
 
     // The UI rasterizes on its own thread; wait until it has drawn the latest state before the final frame.
@@ -804,9 +804,9 @@ bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &
     }
     Render();
 
-    int width = 0;
-    int height = 0;
-    glfwGetFramebufferSize(m_windowManager->window, &width, &height);
+    const glm::ivec2 size = m_windowManager->GetFramebufferSize();
+    const int width = size.x;
+    const int height = size.y;
     std::vector<std::uint8_t> pixels;
     std::string error;
     if (!FrameCapture::ReadBackBuffer(width, height, pixels, error) ||
@@ -815,7 +815,7 @@ bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &
         std::cerr << "[RenderCapture] FAIL: " << error << '\n';
         return false;
     }
-    glfwSwapBuffers(m_windowManager->window);
+    m_windowManager->SwapBuffers();
     std::cout << "[RenderCapture] wrote " << outputPath << " (" << width << "x" << height << ")\n";
     return true;
 }
@@ -860,14 +860,15 @@ void Editor::Shutdown()
 
 void Editor::Render()
 {
-    if (!m_htmlRenderer || !m_windowManager || !m_windowManager->window)
+    if (!m_htmlRenderer || !m_windowManager || !m_windowManager->HasWindow())
     {
         return;
     }
 
     // Ensure viewport matches framebuffer (handles Retina/HiDPI)
-    int fbWidth, fbHeight;
-    glfwGetFramebufferSize(m_windowManager->window, &fbWidth, &fbHeight);
+    const glm::ivec2 framebuffer = m_windowManager->GetFramebufferSize();
+    const int fbWidth = framebuffer.x;
+    const int fbHeight = framebuffer.y;
     glViewport(0, 0, fbWidth, fbHeight);
 
     // Clear screen (base background behind transparent UI)
@@ -929,9 +930,7 @@ void Editor::Render()
         // Convert from UI coords (top-left origin) to OpenGL framebuffer coords (bottom-left origin).
         int fbX = ix;
         int fbY = fbHeight - (iy + ih);
-        int windowWidth = 0;
-        int windowHeight = 0;
-        glfwGetWindowSize(m_windowManager->window, &windowWidth, &windowHeight);
+        const int windowWidth = static_cast<int>(m_windowManager->GetSize().x);
         if (windowWidth > 0)
         {
             m_viewport->SetPixelScale(static_cast<float>(fbWidth) / static_cast<float>(windowWidth));
@@ -1194,25 +1193,25 @@ bool Editor::HandleEditorInput(const InputEvent &event)
     }
 
     // Scene shortcuts use the same commands as the visible Open/Save controls.
-    if (key == "S" && (event.mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)))
+    if (key == "S" && (event.mods & (InputMods::Control | InputMods::Super)))
     {
         SaveSceneDocument();
         return true;
     }
-    if (key == "O" && (event.mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)))
+    if (key == "O" && (event.mods & (InputMods::Control | InputMods::Super)))
     {
         OpenSceneDocument();
         return true;
     }
 
     // Undo: Ctrl/Cmd+Z. Redo: Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y. Both act on the authored scene.
-    const bool command = (event.mods & (GLFW_MOD_CONTROL | GLFW_MOD_SUPER)) != 0;
+    const bool command = (event.mods & (InputMods::Control | InputMods::Super)) != 0;
     if (key == "Z" && command)
     {
-        StepSceneHistory((event.mods & GLFW_MOD_SHIFT) != 0);
+        StepSceneHistory((event.mods & InputMods::Shift) != 0);
         return true;
     }
-    if (key == "Y" && command && !(event.mods & GLFW_MOD_SHIFT))
+    if (key == "Y" && command && !(event.mods & InputMods::Shift))
     {
         StepSceneHistory(true);
         return true;
@@ -1246,10 +1245,10 @@ bool Editor::HandleEditorInput(const InputEvent &event)
             m_cursorPos = value.size();
         }
 
-        bool shift = (event.mods & GLFW_MOD_SHIFT) != 0;
-        bool ctrl = (event.mods & GLFW_MOD_CONTROL) != 0;
+        bool shift = (event.mods & InputMods::Shift) != 0;
+        bool ctrl = (event.mods & InputMods::Control) != 0;
 #ifdef __APPLE__
-        bool cmd = (event.mods & GLFW_MOD_SUPER) != 0;
+        bool cmd = (event.mods & InputMods::Super) != 0;
         ctrl = ctrl || cmd; // macOS uses Cmd instead of Ctrl
 #endif
 
@@ -1418,7 +1417,7 @@ bool Editor::HandleEditorInput(const InputEvent &event)
                 size_t selStart = std::min(m_selectionStart, m_selectionEnd);
                 size_t selEnd = std::max(m_selectionStart, m_selectionEnd);
                 std::string selected = value.substr(selStart, selEnd - selStart);
-                glfwSetClipboardString(m_windowManager->window, selected.c_str());
+                m_windowManager->SetClipboardText(selected);
             }
             return true;
         }
@@ -1431,7 +1430,7 @@ bool Editor::HandleEditorInput(const InputEvent &event)
                 size_t selStart = std::min(m_selectionStart, m_selectionEnd);
                 size_t selEnd = std::max(m_selectionStart, m_selectionEnd);
                 std::string selected = value.substr(selStart, selEnd - selStart);
-                glfwSetClipboardString(m_windowManager->window, selected.c_str());
+                m_windowManager->SetClipboardText(selected);
                 value.erase(selStart, selEnd - selStart);
                 m_cursorPos = selStart;
                 m_selectionStart = m_cursorPos;
@@ -1451,10 +1450,9 @@ bool Editor::HandleEditorInput(const InputEvent &event)
         // Ctrl+V - paste
         if (key == "V" && ctrl)
         {
-            const char *clipboard = glfwGetClipboardString(m_windowManager->window);
-            if (clipboard)
+            const std::string pasteText = m_windowManager->GetClipboardText();
+            if (!pasteText.empty())
             {
-                std::string pasteText(clipboard);
                 // Delete selection first if any
                 if (m_selectionStart != m_selectionEnd)
                 {
@@ -1701,7 +1699,7 @@ bool Editor::HandleUIClick(float x, float y, int button)
     }
 
     // Prefer direct viewport picking so selection doesn't depend on async UI hit-testing.
-    if (button == 0 && m_viewport && m_windowManager && m_windowManager->window)
+    if (button == 0 && m_viewport && m_windowManager && m_windowManager->HasWindow())
     {
         bool shouldHandleViewport = true;
 
@@ -1741,10 +1739,10 @@ bool Editor::HandleUIClick(float x, float y, int button)
 
             if (foundViewport && rw > 0 && rh > 0)
             {
-                int windowWidth = 0, windowHeight = 0;
-                int fbWidth = 0, fbHeight = 0;
-                glfwGetWindowSize(m_windowManager->window, &windowWidth, &windowHeight);
-                glfwGetFramebufferSize(m_windowManager->window, &fbWidth, &fbHeight);
+                const glm::ivec2 windowSize(m_windowManager->GetSize());
+                const glm::ivec2 framebuffer = m_windowManager->GetFramebufferSize();
+                const int windowWidth = windowSize.x, windowHeight = windowSize.y;
+                const int fbWidth = framebuffer.x, fbHeight = framebuffer.y;
 
                 float scaleX = (windowWidth > 0) ? (static_cast<float>(fbWidth) / static_cast<float>(windowWidth)) : 1.0f;
                 float scaleY = (windowHeight > 0) ? (static_cast<float>(fbHeight) / static_cast<float>(windowHeight)) : 1.0f;

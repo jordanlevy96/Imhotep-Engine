@@ -1,11 +1,21 @@
-/** @file WindowManager.cpp GLFW window lifecycle and input dispatch. */
+/** @file WindowManager.cpp Window lifecycle and input dispatch. The only file that uses GLFW. */
 
 #include "controllers/WindowManager.h"
 #include "controllers/ScriptManager.h"
 
+#include <GLFW/glfw3.h>
+
 #include <iostream>
 
-std::unordered_map<int, std::string> keyMap = {
+// Handlers and scripts see Imhotep's numbers, which match GLFW's, so events pass through unchanged.
+static_assert(InputMods::Shift == GLFW_MOD_SHIFT && InputMods::Control == GLFW_MOD_CONTROL &&
+              InputMods::Alt == GLFW_MOD_ALT && InputMods::Super == GLFW_MOD_SUPER);
+static_assert(InputActions::Release == GLFW_RELEASE && InputActions::Press == GLFW_PRESS &&
+              InputActions::Repeat == GLFW_REPEAT);
+static_assert(MouseButtons::Left == GLFW_MOUSE_BUTTON_LEFT && MouseButtons::Right == GLFW_MOUSE_BUTTON_RIGHT &&
+              MouseButtons::Middle == GLFW_MOUSE_BUTTON_MIDDLE);
+
+static const std::unordered_map<int, std::string> keyMap = {
     // Alphabet
     {GLFW_KEY_A, "A"},
     {GLFW_KEY_B, "B"},
@@ -100,6 +110,7 @@ std::unordered_map<int, std::string> keyMap = {
     {GLFW_KEY_BACKSPACE, "BACKSPACE"},
     {GLFW_KEY_TAB, "TAB"},
     {GLFW_KEY_DELETE, "DELETE"},
+    {GLFW_KEY_INSERT, "INSERT"},
 
     // Numpad Keys
     {GLFW_KEY_KP_0, "KP_0"},
@@ -118,6 +129,7 @@ std::unordered_map<int, std::string> keyMap = {
     {GLFW_KEY_KP_ADD, "KP_ADD"},
     {GLFW_KEY_KP_DECIMAL, "KP_DECIMAL"},
     {GLFW_KEY_KP_EQUAL, "KP_EQUAL"},
+    {GLFW_KEY_KP_ENTER, "KP_ENTER"},
 
     // Special Characters and Keys
     {GLFW_KEY_APOSTROPHE, "APOSTROPHE"},
@@ -147,10 +159,15 @@ std::unordered_map<int, std::string> keyMap = {
     {GLFW_KEY_WORLD_1, "WORLD_1"},
     {GLFW_KEY_WORLD_2, "WORLD_2"}};
 
-#define GLFW_KEY(x) (keyMap.count(x) ? keyMap[x] : nullptr)
+const std::string &WindowManager::KeyName(int keyCode)
+{
+    static const std::string unknown = "UNKNOWN";
+    const auto it = keyMap.find(keyCode);
+    return it != keyMap.end() ? it->second : unknown;
+}
 
 // Reverse map: string name → GLFW key code (built once from keyMap)
-static std::unordered_map<std::string, int> reverseKeyMap = []()
+static const std::unordered_map<std::string, int> reverseKeyMap = []()
 {
     std::unordered_map<std::string, int> m;
     for (const auto &[code, name] : keyMap)
@@ -200,15 +217,15 @@ bool WindowManager::Initialize(int const width, int const height)
 #endif
     glfwWindowHint(GLFW_VISIBLE, m_hidden ? GLFW_FALSE : GLFW_TRUE);
 
-    window = glfwCreateWindow(width, height, "Game", nullptr, nullptr);
-    if (!window)
+    m_window = glfwCreateWindow(width, height, "Game", nullptr, nullptr);
+    if (!m_window)
     {
         std::cerr << "Failed to create GLFW window" << std::endl;
         glfwTerminate();
         return false;
     }
 
-    glfwMakeContextCurrent(window);
+    glfwMakeContextCurrent(m_window);
 
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
     {
@@ -221,22 +238,21 @@ bool WindowManager::Initialize(int const width, int const height)
     std::cout << "OpenGL version: " << glGetString(GL_VERSION) << std::endl;
     std::cout << "GLSL version: " << glGetString(GL_SHADING_LANGUAGE_VERSION) << std::endl;
 
-    glfwSwapInterval(1); // Set vsync
+    SetVSync(true);
 
     // Use framebuffer size for viewport (handles Retina/HiDPI displays)
-    int fbWidth, fbHeight;
-    glfwGetFramebufferSize(window, &fbWidth, &fbHeight);
-    glViewport(0, 0, fbWidth, fbHeight);
+    const glm::ivec2 framebuffer = GetFramebufferSize();
+    glViewport(0, 0, framebuffer.x, framebuffer.y);
 
-    glfwSetInputMode(window, GLFW_STICKY_KEYS, GLFW_TRUE);
-    glfwSetInputMode(window, GLFW_STICKY_MOUSE_BUTTONS, GLFW_TRUE);
+    glfwSetInputMode(m_window, GLFW_STICKY_KEYS, GLFW_TRUE);
+    glfwSetInputMode(m_window, GLFW_STICKY_MOUSE_BUTTONS, GLFW_TRUE);
 
-    glfwSetKeyCallback(window, key_callback);
-    glfwSetMouseButtonCallback(window, click_callback);
-    glfwSetCursorPosCallback(window, cursorPos_callback);
-    glfwSetFramebufferSizeCallback(window, resize_callback);
-    glfwSetScrollCallback(window, scroll_callback);
-    glfwSetCharCallback(window, char_callback);
+    glfwSetKeyCallback(m_window, key_callback);
+    glfwSetMouseButtonCallback(m_window, click_callback);
+    glfwSetCursorPosCallback(m_window, cursorPos_callback);
+    glfwSetFramebufferSizeCallback(m_window, resize_callback);
+    glfwSetScrollCallback(m_window, scroll_callback);
+    glfwSetCharCallback(m_window, char_callback);
 
     return true;
 }
@@ -256,10 +272,10 @@ void WindowManager::Shutdown()
     m_inputHandlers.clear();
     m_nextHandlerId = 0;
 
-    if (window != nullptr)
+    if (m_window != nullptr)
     {
-        glfwDestroyWindow(window);
-        window = nullptr;
+        glfwDestroyWindow(m_window);
+        m_window = nullptr;
     }
 
     glfwTerminate();
@@ -267,18 +283,79 @@ void WindowManager::Shutdown()
 
 void WindowManager::CloseWindow()
 {
-    if (window == nullptr)
+    if (m_window == nullptr)
     {
-        std::cerr << "ERROR: GLFW window invalid" << std::endl;
+        std::cerr << "ERROR: no window to close" << std::endl;
+        return;
     }
-    glfwSetWindowShouldClose(window, GLFW_TRUE);
+    glfwSetWindowShouldClose(m_window, GLFW_TRUE);
 }
 
-glm::vec2 WindowManager::GetSize()
+bool WindowManager::ShouldClose() const
 {
-    int width, height;
-    glfwGetWindowSize(window, &width, &height);
+    return m_window == nullptr || glfwWindowShouldClose(m_window) != 0;
+}
+
+void WindowManager::CancelClose()
+{
+    if (m_window != nullptr)
+    {
+        glfwSetWindowShouldClose(m_window, GLFW_FALSE);
+    }
+}
+
+void WindowManager::PollEvents()
+{
+    glfwPollEvents();
+}
+
+void WindowManager::SwapBuffers()
+{
+    if (m_window != nullptr)
+    {
+        glfwSwapBuffers(m_window);
+    }
+}
+
+void WindowManager::SetVSync(bool enabled)
+{
+    glfwSwapInterval(enabled ? 1 : 0);
+}
+
+glm::vec2 WindowManager::GetSize() const
+{
+    int width = 0;
+    int height = 0;
+    if (m_window != nullptr)
+    {
+        glfwGetWindowSize(m_window, &width, &height);
+    }
     return glm::vec2(width, height);
+}
+
+glm::ivec2 WindowManager::GetFramebufferSize() const
+{
+    int width = 0;
+    int height = 0;
+    if (m_window != nullptr)
+    {
+        glfwGetFramebufferSize(m_window, &width, &height);
+    }
+    return glm::ivec2(width, height);
+}
+
+std::string WindowManager::GetClipboardText() const
+{
+    const char *text = m_window != nullptr ? glfwGetClipboardString(m_window) : nullptr;
+    return text != nullptr ? text : "";
+}
+
+void WindowManager::SetClipboardText(const std::string &text)
+{
+    if (m_window != nullptr)
+    {
+        glfwSetClipboardString(m_window, text.c_str());
+    }
 }
 
 bool WindowManager::IsKeyPressed(const std::string &keyName) const
@@ -293,7 +370,7 @@ bool WindowManager::IsKeyPressed(const std::string &keyName) const
     {
         return false;
     }
-    return glfwGetKey(window, it->second) == GLFW_PRESS;
+    return m_window != nullptr && glfwGetKey(m_window, it->second) == GLFW_PRESS;
 }
 
 void WindowManager::EnableTestInputOverrides(bool enabled)
@@ -358,11 +435,11 @@ void WindowManager::key_callback(GLFWwindow *window, int key, int scancode, int 
     {
         InputEvent event;
         event.type = InputTypes::Key;
-        event.input = GLFW_KEY(key);
+        event.input = KeyName(key);
         event.mods = mods;
         event.action = action;
 
-        LOG_TRACE_L2("[WindowManager] Key event: key={}, action={}, mods={}", GLFW_KEY(key), action, mods);
+        LOG_TRACE_L2("[WindowManager] Key event: key={}, action={}, mods={}", KeyName(key), action, mods);
 
         // Try C++ handlers first
         for (auto it = wm.m_inputHandlers.rbegin(); it != wm.m_inputHandlers.rend(); ++it)

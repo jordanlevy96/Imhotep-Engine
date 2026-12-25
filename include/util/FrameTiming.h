@@ -37,7 +37,7 @@ enum class FrameTimingMode
  * FrameTiming timing(FrameTimingMode::FIXED, 60.0);  // 60 FPS target
  *
  * while (!shouldClose()) {
- *   glfwPollEvents();
+ *   windowManager->PollEvents();
  *
  *   // Calculate delta and accumulators
  *   timing.Update();

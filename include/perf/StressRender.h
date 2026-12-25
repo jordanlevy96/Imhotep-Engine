@@ -48,7 +48,7 @@ namespace imhotep::perf
      * @param config Window size
      * @param info Receives renderer, version and framebuffer size
      * @param error Set on failure (for example, no display)
-     * @return false if GLFW, the window or GL loading failed
+     * @return false if the window or GL loading failed
      */
     bool OpenStressRenderContext(const StressRenderConfig &config, StressRenderInfo &info, std::string &error);
 

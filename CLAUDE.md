@@ -50,7 +50,7 @@ cd build && ./imhotep
 Game / Editor entrypoints (src/main.cpp, src/editor/main.cpp)
 ├─► EngineCore      — startup and system wiring
 │   Init order: Logger → Window → Splash → HTMLRenderer → ScriptManager → Registry → UI
-├─► WindowManager   — GLFW + OpenGL context
+├─► WindowManager   — window, input, OpenGL context (the only code that calls GLFW)
 ├─► Camera          — 3D camera
 ├─► RenderSystem    — 3D scene rendering
 ├─► HTMLRendererMT  — UI rendering (RUNS ON SEPARATE THREAD)

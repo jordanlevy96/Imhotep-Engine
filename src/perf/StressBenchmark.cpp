@@ -63,8 +63,9 @@ namespace imhotep::perf
         {
             if (camera != nullptr)
             {
-                glfwSwapBuffers(WindowManager::GetInstance().window);
-                glfwPollEvents();
+                WindowManager &windows = WindowManager::GetInstance();
+                windows.SwapBuffers();
+                windows.PollEvents();
             }
         }
 

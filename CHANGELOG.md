@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Game` frame API (`StepFrame`, `Render`, `EndFrame`, `ShouldClose`, `IsTestMode`) and `Registry::AttachLighting` (#23)
 
 ### Changed
+- `WindowManager` is the only code that calls GLFW. It gains `HasWindow`, `PollEvents`, `SwapBuffers`, `SetVSync`, `ShouldClose`, `CancelClose`, `GetFramebufferSize` and clipboard access, and other targets can no longer include GLFW. Input events use Imhotep's own `InputMods`, `InputActions` and `MouseButtons`, with the same numbers as before
 - C++ tests use doctest 2.5.3 in place of a hand-written check helper per file. A failure shows the file, line and values, and no longer hides later checks. CTest names are unchanged
 - `SparseSet` moved from `Registry.h` to `util/SparseSet.h`, with its own tests (`engine.sparse-set`)
 - VaporQube click and scenario tests moved from `Game` to `src/games/vaporqube/`, linked only into the game executable; `Game::Initialize` has no VaporQube default config (#23)
@@ -48,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Systems loop over packed component arrays with `Registry::ForEach` instead of copying ID lists; entities destroyed mid-loop are dead at once and removed when the loop ends. At 50k entities a tick is about 11% faster (tweens 34%, hierarchy 17%; `imhotep-stress-bench`, #33)
 
 ### Fixed
+- Pressing numpad Enter or Insert crashed the engine. They now arrive as `KP_ENTER` and `INSERT`, and a key without a name arrives as `UNKNOWN`
 - A Lua script that raised an error every tick made healthy scripts skip ticks with "C stack overflow" after about 200 errors
 - Lua's `pairs()` visited string keys in a different order on every run, so seeded runs could differ
 - A scene without an input module logged an error every frame. An input module without `handleInput` now warns once

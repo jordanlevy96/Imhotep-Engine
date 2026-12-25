@@ -219,7 +219,6 @@ void ScriptManager::AddInputEventToQueue(const InputEvent &event)
 void ScriptManager::ProcessInput()
 {
     Game &game = Game::GetInstance();
-    GLFWwindow *window = WindowManager::GetInstance().window;
 
     // Call Lua input handler for game-specific input
     sol::protected_function handleInputFunction; // Protected: see ScriptSystem.cpp.
