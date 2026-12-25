@@ -22,10 +22,9 @@
 class FrameTiming;
 
 /**
- * @brief Simulation speed multipliers for strategy games
+ * @brief How fast game time passes relative to real time
  *
- * Controls how fast game logic updates relative to real time.
- * Only applies when GameMode is VARIABLE.
+ * A faster speed runs more fixed ticks per frame, each exactly as long as at normal speed.
  */
 enum class SimulationSpeed
 {
@@ -35,7 +34,7 @@ enum class SimulationSpeed
     FAST = 3,    ///< Double speed (2x)
     FASTER = 4,  ///< Triple speed (3x)
     FASTEST = 5, ///< 5x speed
-    UNCAPPED = 6 ///< Max CPU speed (no frame limiter)
+    UNCAPPED = 6 ///< As fast as FrameTiming::MaxGameDelta allows (15 ticks a frame at 60 Hz)
 };
 
 /**
@@ -50,10 +49,21 @@ enum class GameMode
 };
 
 /**
+ * @brief What one frame adds to the game
+ */
+struct FrameStep
+{
+    double realMs; ///< Real time since the last frame: Game::delta, for the camera and input
+    double gameMs; ///< Game time since the last frame: how far tweens move
+    int ticks;     ///< Script ticks due
+    double tickMs; ///< Length of one script tick
+};
+
+/**
  * @brief Main game singleton managing game loop and core systems
  *
  * Coordinates initialization, main loop, rendering, and shutdown.
- * Supports both fixed-timestep (action games) and variable-speed (strategy games) modes.
+ * Game time can be paused or sped up in either loop mode (SetSimulationSpeed).
  *
  * Uses EngineCore for common initialization to reduce duplication with Editor.
  *
@@ -64,8 +74,8 @@ enum class GameMode
  * 4. UI template loading
  *
  * **Game loop modes:**
- * - FIXED: Consistent 60 FPS update rate (default)
- * - VARIABLE: Adjustable simulation speed (for strategy games)
+ * - FIXED: One frame per screen refresh (default)
+ * - VARIABLE: Simulation runs between frames, drawing is capped at conf.targetFPS
  */
 class Game
 {
@@ -73,7 +83,7 @@ public:
     Config conf;                  ///< Application configuration
     Camera *cam;                  ///< 3D camera (nullptr if not using 3D)
     HTMLRendererMT *htmlRenderer; ///< Multi-threaded HTML renderer
-    double delta = 0;             ///< Time since last frame (seconds)
+    double delta = 0;             ///< Real time since last frame (ms), also while paused
     Registry *registry;           ///< Entity Component System registry
     WindowManager *windowManager; ///< Window and input manager
     ScriptManager *scriptManager; ///< Lua/Python script manager
@@ -127,19 +137,25 @@ public:
     void RunFrames(int count);
 
     /**
-     * @brief Advance one frame: poll events, input, fixed-step scripts, tweens, hierarchy, render, swap
-     * @param timing Frame timing driving delta and fixed-step accumulation
+     * @brief Advance one frame at the current speed: poll events, input, fixed-step scripts, tweens, hierarchy, render, swap
+     * @param timing FIXED frame timing that measures the frame and counts its ticks
      */
     void StepFrame(FrameTiming &timing);
 
     /**
-     * @brief Advance one frame with given times: input, @p fixedSteps script ticks, tweens, hierarchy, render, swap
-     * @param deltaMs Frame time for tweens, in milliseconds
-     * @param fixedSteps Number of fixed-step script updates to run
-     * @param fixedDeltaMs Fixed step, in milliseconds
+     * @brief AdvanceSimulation(), then render and swap
      * @note Does not poll events; StepFrame and CaptureFrame do that first.
      */
-    void AdvanceFrame(double deltaMs, int fixedSteps, double fixedDeltaMs);
+    void AdvanceFrame(const FrameStep &step);
+
+    /**
+     * @brief Advance the game without drawing: input, script ticks with their tweens, hierarchy
+     *
+     * Tweens advance after each tick, so a sped-up frame gives the scripts the same order of
+     * events as the same ticks at normal speed. While paused, only input and hierarchy run.
+     * A pause made by a script ends the frame's game time after the tick it was made in.
+     */
+    void AdvanceSimulation(const FrameStep &step);
 
     /**
      * @brief Render the current frame (sky, background, scene, UI) without swapping buffers
@@ -183,24 +199,33 @@ public:
     void SetSceneOverride(const std::string &scenePath) { m_core.SetSceneOverride(scenePath); }
 
     /**
-     * @brief Run @p frames frames of one fixed simulation tick each, then save the next frame as a PNG
+     * @brief Run @p frames frames of one fixed simulation tick each (none while paused), then save the next frame as a PNG
      * @return false with a message on stderr if the frame could not be read or written
      */
     bool CaptureFrame(const std::string &outputPath, int frames);
 
     /**
-     * @brief Run up to @p ticks fixed simulation ticks back to back, drawing nothing
+     * @brief Run up to @p ticks fixed simulation ticks back to back at any speed setting, drawing nothing
      * @param beforeTick Called with each tick's number, counted from 1, before it runs
-     * @return Ticks run; fewer than @p ticks if the game closed its window
+     * @return Ticks run; fewer than @p ticks if the game closed its window or paused itself
      */
     int PlayTicks(int ticks, const std::function<void(int)> &beforeTick);
 
     /**
-     * @brief Set simulation speed multiplier
-     * @param speed Desired simulation speed
-     * @note Only affects VARIABLE game mode
+     * @brief Set how fast game time passes; any speed but PAUSED also ends a pause
      */
-    void SetSimulationSpeed(SimulationSpeed speed) { m_simSpeed = speed; }
+    void SetSimulationSpeed(SimulationSpeed speed);
+
+    /// Stop game time. Input, the camera and the UI keep running.
+    void Pause() { SetSimulationSpeed(SimulationSpeed::PAUSED); }
+
+    /// Go back to the speed the game had before the pause
+    void Resume();
+
+    /// Pause, or resume if paused
+    void TogglePause();
+
+    bool IsPaused() const { return m_simSpeed == SimulationSpeed::PAUSED; }
 
     /**
      * @brief Get current simulation speed setting
@@ -229,16 +254,13 @@ public:
 private:
     Game() {};
 
-    /// AdvanceFrame without the drawing: input, @p fixedSteps script ticks, tweens, hierarchy
-    void AdvanceSimulation(double deltaMs, int fixedSteps, double fixedDeltaMs);
-
     /**
-     * @brief Fixed timestep game loop (60 FPS consistent updates)
+     * @brief Game loop with one frame per screen refresh
      */
     void RunFixedLoop();
 
     /**
-     * @brief Variable speed game loop (adjustable simulation rate)
+     * @brief Game loop with simulation and drawing at separate rates
      */
     void RunVariableLoop();
 
@@ -250,9 +272,10 @@ private:
     /// Core engine helper
     EngineCore m_core;
 
-    SimulationSpeed m_simSpeed = SimulationSpeed::NORMAL; ///< Current sim speed
-    GameMode m_gameMode = GameMode::FIXED;                ///< Current loop mode
-    bool m_testMode = false;                              ///< Skip splash delay in test mode
+    SimulationSpeed m_simSpeed = SimulationSpeed::NORMAL;    ///< Current sim speed
+    SimulationSpeed m_resumeSpeed = SimulationSpeed::NORMAL; ///< Speed to go back to after a pause
+    GameMode m_gameMode = GameMode::FIXED;                   ///< Current loop mode
+    bool m_testMode = false;                                 ///< Skip splash delay in test mode
 
     /// Keeps the camera's aspect ratio in step with the window
     size_t m_resizeHandlerId = std::numeric_limits<size_t>::max();

@@ -360,6 +360,38 @@ TEST_CASE("FrameTiming: simulation multiplier getter/setter")
     CHECK(timing.GetSimulationMultiplier() == doctest::Approx(0.0f));
 }
 
+TEST_CASE("FrameTiming: fractions of a millisecond are kept")
+{
+    for (const FrameTimingMode mode : {FrameTimingMode::FIXED, FrameTimingMode::VARIABLE})
+    {
+        FrameTiming timing(mode, 60.0);
+        int ticks = 0;
+        for (int frame = 0; frame < 6000; ++frame) // 0.9 ms frames used to add nothing at all
+        {
+            timing.Advance(0.9);
+            while (timing.ShouldUpdateFixedStep() || timing.ShouldUpdateSimulation())
+            {
+                ++ticks;
+            }
+        }
+        CHECK(ticks >= 323); // 5.4 s at 60 ticks per second
+        CHECK(ticks <= 324);
+    }
+}
+
+TEST_CASE("FrameTiming: game time follows the speed, up to a limit per frame")
+{
+    CHECK(FrameTiming::GameDelta(10.0, 2.0) == doctest::Approx(20.0));
+    CHECK(FrameTiming::GameDelta(10.0, 0.0) == 0.0);
+    CHECK(FrameTiming::GameDelta(5000.0, 1.0) == FrameTiming::MaxGameDelta);
+
+    FrameTiming timing(FrameTimingMode::FIXED, 60.0);
+    timing.SetSimulationMultiplier(3.0f);
+    timing.Advance(10.0);
+    CHECK(timing.GetDelta() == doctest::Approx(10.0));
+    CHECK(timing.GetGameDelta() == doctest::Approx(30.0));
+}
+
 TEST_CASE("FrameTiming: VSync getter/setter")
 {
     FrameTiming timing(FrameTimingMode::FIXED, 60.0);

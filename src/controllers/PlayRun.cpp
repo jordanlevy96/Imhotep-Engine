@@ -127,7 +127,7 @@ bool RunPlay(Game &game, const PlayRunOptions &options, std::ostream &out)
         out << ticksRun << " of " << options.ticks << " ticks";
         if (ticksRun < options.ticks && errors == 0)
         {
-            out << " (the game closed itself)";
+            out << (game.IsPaused() ? " (the game paused itself)" : " (the game closed itself)");
         }
     }
     out << ", " << errors << (errors == 1 ? " error, " : " errors, ") << log->GetWarningCount()

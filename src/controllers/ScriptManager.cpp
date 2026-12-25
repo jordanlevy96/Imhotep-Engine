@@ -37,6 +37,7 @@
 #include "controllers/WindowManager.h"
 #include "util/PathResolver.h"
 
+#include <stdexcept>
 #include <iostream>
 #include <cstdlib>
 #include <fstream>
@@ -293,6 +294,15 @@ namespace LuaBindings
         lua.new_enum("TransitionType",
                      "LINEAR", TransitionType::TRANS_LINEAR,
                      "SINE", TransitionType::TRANS_SINE);
+
+        lua.new_enum("SimulationSpeed",
+                     "PAUSED", SimulationSpeed::PAUSED,
+                     "SLOW", SimulationSpeed::SLOW,
+                     "NORMAL", SimulationSpeed::NORMAL,
+                     "FAST", SimulationSpeed::FAST,
+                     "FASTER", SimulationSpeed::FASTER,
+                     "FASTEST", SimulationSpeed::FASTEST,
+                     "UNCAPPED", SimulationSpeed::UNCAPPED);
     }
 
     void RegisterTypes(sol::state &lua)
@@ -347,7 +357,24 @@ namespace LuaBindings
                                "camera", &Game::cam,
                                "conf", &Game::conf,
                                "window", &Game::windowManager,
-                               "htmlRenderer", &Game::htmlRenderer);
+                               "htmlRenderer", &Game::htmlRenderer,
+                               "SetSimulationSpeed", [](Game &game, const sol::object &speed)
+                               {
+                                   // A misspelled SimulationSpeed name reads as nil; report it instead of guessing.
+                                   const int value = speed.is<int>() ? speed.as<int>() : -1;
+                                   if (value < static_cast<int>(SimulationSpeed::PAUSED) ||
+                                       value > static_cast<int>(SimulationSpeed::UNCAPPED))
+                                   {
+                                       throw std::invalid_argument("SetSimulationSpeed needs a SimulationSpeed value");
+                                   }
+                                   game.SetSimulationSpeed(static_cast<SimulationSpeed>(value));
+                               },
+                               "GetSimulationSpeed", &Game::GetSimulationSpeed,
+                               "GetSimulationMultiplier", &Game::GetSimulationMultiplier,
+                               "Pause", &Game::Pause,
+                               "Resume", &Game::Resume,
+                               "TogglePause", &Game::TogglePause,
+                               "IsPaused", &Game::IsPaused);
 
         lua.new_usertype<HTMLRendererMT>("HTMLRendererMT",
                                          "HandleClickEvent", &HTMLRendererMT::HandleClickEvent,

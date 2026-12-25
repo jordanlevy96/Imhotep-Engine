@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <!-- CSS_PLACEHOLDER -->
+</head>
+<body>
+    <div class="panel">
+        <div class="speed">{{ data.speed }}</div>
+        <div class="time">Game time {{ data.gameTime }}</div>
+        <div class="time">Real time {{ data.realTime }}</div>
+    </div>
+    <div class="buttons">
+        <button class="button" @click="togglePause">P: pause</button>
+        <button class="button" @click="normal">1: normal</button>
+        <button class="button" @click="fast">2: 2x</button>
+        <button class="button" @click="fastest">3: 5x</button>
+    </div>
+</body>
+</html>
