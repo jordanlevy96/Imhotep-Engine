@@ -50,4 +50,47 @@ with tempfile.TemporaryDirectory(prefix="imhotep-mcp-test-") as temporary:
     assert "escape.yaml" not in listed["resources"]
     assert "models/escape.obj" not in listed["resources"]
 
-print("scene inspection boundary tests passed")
+
+# --check: every problem in one pass, each with its file and line.
+resources = pathlib.Path(__file__).resolve().parents[1] / "res"
+
+
+def check(root, scene):
+    return subprocess.run([str(helper), "--check", str(root), scene], text=True, capture_output=True)
+
+
+for scene in sorted(resources.rglob("*.yaml")):
+    name = scene.relative_to(resources).as_posix()
+    if "scenes" not in scene.parts or name == "scenes/tests/Broken.yaml":
+        continue
+    result = check(resources, name)
+    assert result.returncode == 0 and result.stdout == f"{name}: OK\n", result.stdout + result.stderr
+
+result = check(resources, "scenes/tests/Broken.yaml")
+assert result.returncode == 1 and result.stderr == "", result
+found = result.stdout.splitlines()
+for expected in ("scenes/tests/Broken.yaml:9: Light: 'shader'", "scenes/tests/Broken.yaml:17: Block: Lighting 'light'",
+                 "scenes/tests/Broken.yaml:21: Marker: Unknown component type 'RenderComponet'",
+                 "scenes/tests/Broken.yaml:28: Mover: ", "scripts/tests/SyntaxError.lua:6: SyntaxError: Lua syntax error: 'then'"):
+    assert any(line.startswith(expected) for line in found), (expected, found)
+assert found[-1] == "scenes/tests/Broken.yaml: 5 problems" and len(found) == 6, found
+
+with tempfile.TemporaryDirectory(prefix="imhotep-check-test-") as temporary:
+    root = pathlib.Path(temporary)
+    for text, expected in (
+        ("scene:\n  objects:\n    - name: a\n    - transform: {}\n", "s.yaml:4: Every object needs a name"),
+        ("scene:\n  objects:\n    - name: a\n    - name: a\n", "s.yaml:4: Authored object names must be"),
+        ("scene:\n  objects:\n    - name: a\n      components:\n        - shader: x\n", "s.yaml:5: Component entries"),
+        ("scene:\n  objects:\n    - name: a\n      transform: { pos: { x: left } }\n", "s.yaml:4: "),
+        ("scene:\n  objects: [\n", "s.yaml:3: "),
+        ("name: empty\n", "s.yaml:1: Scene must contain"),
+        ("scripts: [gone.lua]\nscene: { objects: [] }\n", "s.yaml:1: 'scripts' entries"),
+        ("scene:\n  objects:\n    - name: a\n      components:\n        - type: RenderComponent\n", "s.yaml:5: a: RenderComponent requires a 'shader'"),
+    ):
+        (root / "s.yaml").write_text(text, encoding="utf-8")
+        result = check(root, "s.yaml")
+        assert result.returncode == 1 and result.stdout.startswith(expected), (expected, result.stdout, result.stderr)
+    assert check(root, "missing.yaml").returncode == 2
+    assert check(root, "../s.yaml").returncode == 2
+
+print("scene inspection boundary and scene check tests passed")

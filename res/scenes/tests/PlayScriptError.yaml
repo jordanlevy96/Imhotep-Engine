@@ -1,0 +1,25 @@
+# Fixture for play runs: loads and checks clean, then its script fails from tick 90 on. See docs/architecture/TESTING.md.
+name: "PlayTestScriptError"
+
+scene:
+  objects:
+    - name: "Light"
+      transform:
+        pos: { x: 5, y: 10, z: 5 }
+      components:
+        - type: "RenderComponent"
+          shader: "Basic.shader"
+          model: "cube.obj"
+
+    - name: "Block"
+      components:
+        - type: "Lighting"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+          light: "Light"
+
+    - name: "PlayTestMover"
+      components:
+        - type: "LuaScript"
+          script: "scripts/tests/PlayTestMover.lua"
+          failAtTick: 90

@@ -38,6 +38,7 @@ add_library(core SHARED
     "src/Camera.cpp"
     "src/controllers/EngineCore.cpp"
     "src/controllers/Game.cpp"
+    "src/controllers/PlayRun.cpp"
     "src/controllers/Registry.cpp"
     "src/controllers/ResourceManager.cpp"
     "src/controllers/ScriptManager.cpp"
@@ -61,6 +62,7 @@ add_library(core SHARED
     "src/util/CrashHandler.cpp"
     "src/util/FileIO.cpp"
     "src/util/PathResolver.cpp"
+    "src/util/PlayLog.cpp"
     "src/util/FrameCapture.cpp"
     "src/perf/SystemTimings.cpp"
     "src/util/FrameTiming.cpp"
@@ -153,6 +155,10 @@ endif()
 message(STATUS "Configuring Lua scripting")
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build as static library" FORCE)
 add_subdirectory(external/lua-cmake)
+# Lua seeds its string hashes from the clock and a heap address, so pairs() visits string keys in a
+# different order on every run and a seeded run can't repeat. Any constant fixes that: this macro makes
+# lstate.c's luai_makeseed(L) read sizeof(L).
+target_compile_definitions(lua PRIVATE luai_makeseed=sizeof)
 target_include_directories(core PUBLIC
     external/lua-cmake
     external/lua-cmake/upstream
@@ -358,13 +364,15 @@ target_compile_definitions(imhotep-editor PRIVATE IMHOTEP_PLAY_EXECUTABLE="$<TAR
 add_dependencies(imhotep-editor imhotep)
 target_include_directories(imhotep-editor PRIVATE ${core_INCLUDE_DIRS})
 
-# Headless scene inspection helper used by the read-only local MCP server.
+# Headless scene inspection and checking (--check), used by the read-only local MCP server.
+# Lua is linked only to parse scripts; none run.
 add_executable(imhotep-scene-inspect
     "src/mcp/SceneInspect.cpp"
+    "src/mcp/SceneCheck.cpp"
     "src/editor/SceneDocument.cpp"
 )
 target_include_directories(imhotep-scene-inspect PRIVATE include ${core_INCLUDE_DIRS})
-target_link_libraries(imhotep-scene-inspect PRIVATE yaml-cpp::yaml-cpp)
+target_link_libraries(imhotep-scene-inspect PRIVATE yaml-cpp::yaml-cpp lua)
 
 # Stress scene with per-system timings, used by the MCP run_stress_benchmark tool.
 # Headless by default; --render also times drawing (needs a display).
@@ -685,6 +693,18 @@ if(IMHOTEP_BUILD_TESTS)
         TARGET imhotep-editor
         ARGS --render-capture @OUT_DIR@/editor.ppm --render-capture-select Cube1
         CAPTURE_FILE editor.ppm)
+
+    # Play runs with a log (--play). Draws nothing, but loading needs OpenGL, so it runs with the render tests.
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME render.play-runs
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/PlayRunTests.py"
+                "$<TARGET_FILE:imhotep>" "${CMAKE_BINARY_DIR}")
+        set_tests_properties(render.play-runs PROPERTIES LABELS render TIMEOUT 120)
+        if(NOT APPLE AND NOT WIN32)
+            set_tests_properties(render.play-runs PROPERTIES
+                ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+        endif()
+    endif()
 
     # MCP feedback tools end to end: game --capture-frame, and live Editor screenshots and timings
     # over its socket. Checks shapes, not pixels, so it needs no reference images.

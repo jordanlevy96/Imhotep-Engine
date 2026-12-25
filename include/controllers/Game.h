@@ -11,6 +11,7 @@
 #include "controllers/EngineCore.h"
 #include "systems/HTMLRendererMT.h"
 #include "util/Config.h"
+#include <functional>
 #include <limits>
 #include <memory>
 #include <string>
@@ -188,6 +189,13 @@ public:
     bool CaptureFrame(const std::string &outputPath, int frames);
 
     /**
+     * @brief Run up to @p ticks fixed simulation ticks back to back, drawing nothing
+     * @param beforeTick Called with each tick's number, counted from 1, before it runs
+     * @return Ticks run; fewer than @p ticks if the game closed its window
+     */
+    int PlayTicks(int ticks, const std::function<void(int)> &beforeTick);
+
+    /**
      * @brief Set simulation speed multiplier
      * @param speed Desired simulation speed
      * @note Only affects VARIABLE game mode
@@ -220,6 +228,9 @@ public:
 
 private:
     Game() {};
+
+    /// AdvanceFrame without the drawing: input, @p fixedSteps script ticks, tweens, hierarchy
+    void AdvanceSimulation(double deltaMs, int fixedSteps, double fixedDeltaMs);
 
     /**
      * @brief Fixed timestep game loop (60 FPS consistent updates)

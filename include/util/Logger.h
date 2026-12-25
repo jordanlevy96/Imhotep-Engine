@@ -7,6 +7,7 @@
 
 #include "quill/LogMacros.h"
 #include "quill/Logger.h"
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -39,6 +40,12 @@ namespace imhotep
          * @return True if successful
          */
         bool Initialize(const std::string &log_file = "logs/imhotep.log");
+
+        /**
+         * @brief Send log lines to this sink instead of the console; the log file is unaffected
+         * @note Call before Initialize()
+         */
+        void ReplaceConsoleSink(std::shared_ptr<quill::Sink> sink) { m_consoleReplacement = std::move(sink); }
 
         /**
          * @brief Get underlying Quill logger instance
@@ -86,6 +93,7 @@ namespace imhotep
         quill::Logger *m_logger = nullptr;        ///< Underlying Quill logger instance
         bool m_initialized = false;               ///< Initialization flag
         std::optional<quill::LogLevel> m_level;   ///< Level set via SetLogLevel() before Initialize()
+        std::shared_ptr<quill::Sink> m_consoleReplacement; ///< Used in place of the console sink if set
     };
 
 } // namespace imhotep

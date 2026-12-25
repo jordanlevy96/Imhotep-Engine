@@ -212,6 +212,7 @@ private:
     void PreInitializePython();
 #endif
 
+    bool m_warnedNoInputHandler = false;
     sol::state lua;
 #ifdef USE_PYTHON_SCRIPTING
     std::unique_ptr<py::scoped_interpreter> guard;

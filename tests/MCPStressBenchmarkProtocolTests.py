@@ -38,7 +38,7 @@ async def main():
             async with ClientSession(read, write) as client:
                 await client.initialize()
                 tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-                assert set(tools) == {"inspect_scene", "list_resources", "run_stress_benchmark"}, set(tools)
+                assert set(tools) == {"inspect_scene", "check_scene", "list_resources", "run_stress_benchmark"}, set(tools)
                 assert tools["run_stress_benchmark"].annotations.readOnlyHint is True
 
                 result = await client.call_tool("run_stress_benchmark", {"entities": 2000, "ticks": 10})

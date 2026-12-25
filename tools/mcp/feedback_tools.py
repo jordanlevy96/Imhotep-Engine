@@ -1,14 +1,15 @@
-"""MCP tools that let an agent check its own work: screenshots and per-system timings.
+"""MCP tools that let an agent check its own work: play runs, screenshots and per-system timings.
 
 Two sources, each optional:
 - the live Editor's owner-only socket (capture_editor_view, read_editor_timing), and
-- the game executable, run once in a separate process (capture_game_frame).
+- the game executable, run once in a separate process (play_scene, capture_game_frame).
 """
 
 import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -19,9 +20,12 @@ from mcp.types import ToolAnnotations
 
 from editor_snapshot_client import (SnapshotError, capture_editor_frame, png_size,
                                     read_editor_timing as fetch_editor_timing)
-from project_files import contained_path
+from project_files import contained_scene
 
 GAME_FRAME_LIMITS = (1, 600)
+PLAY_TICK_LIMITS = (1, 216000)
+PLAY_LINE_LIMITS = (20, 5000)
+MAX_SEED = 2**32 - 1
 GAME_TIMEOUT_SECONDS = 90
 MAX_PNG_BYTES = 32 * 1024 * 1024
 VIRTUAL_SCREEN = "-screen 0 1920x1200x24"
@@ -46,6 +50,59 @@ def display_wrapper(environment: dict) -> list[str]:
     return [xvfb, "-a", "-s", VIRTUAL_SCREEN]
 
 
+def check_whole_number(name: str, value, low: int, high: int) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise ValueError(f"{name} must be a whole number from {low} to {high}")
+
+
+def run_game(game_binary: Path, arguments: list[str]) -> tuple[int | None, str]:
+    """Run the game from its own folder and wait for it, on a virtual display if there is no real one.
+
+    Returns:
+        The exit code, or None if it was stopped at the time limit, and its console output.
+    """
+    environment = dict(os.environ)
+    # Play also drops this override so the chosen config is the one that runs.
+    environment.pop("USER_SETTINGS_PATH", None)
+    command = display_wrapper(environment) + [str(game_binary), *arguments]
+    # Its own session, so a stuck game can be stopped together with the xvfb-run around it.
+    process = subprocess.Popen(command, cwd=game_binary.parent, env=environment, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
+    try:
+        output, _ = process.communicate(timeout=GAME_TIMEOUT_SECONDS)
+        return process.returncode, output
+    except subprocess.TimeoutExpired:
+        if os.name == "posix":
+            os.killpg(process.pid, signal.SIGTERM)
+        else:
+            process.terminate()
+        try:
+            output, _ = process.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            if os.name == "posix":
+                os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
+            output, _ = process.communicate()
+        return None, output
+
+
+def last_lines(output: str, count: int = 12) -> str:
+    return "\n".join([line for line in output.splitlines() if line.strip()][-count:])
+
+
+def shorten_log(log: str, max_lines: int) -> str:
+    """Keep a long play log's start and end, and any errors between them."""
+    lines = log.splitlines()
+    if len(lines) <= max_lines:
+        return log
+    head = max_lines // 2
+    middle = lines[head:len(lines) - (max_lines - head)]
+    errors = [line for line in middle if ": error: " in line][:20]
+    return "\n".join(lines[:head] + errors + [f"... {len(middle) - len(errors)} more lines left out here; raise max_lines to see them ..."] +
+                     lines[len(lines) - (max_lines - head):]) + "\n"
+
+
 def register_feedback_tools(server: FastMCP, editor_socket: Path | None = None,
                             game_binary: Path | None = None, resource_root: Path | None = None) -> None:
     """Add the feedback tools whose source is configured.
@@ -53,7 +110,8 @@ def register_feedback_tools(server: FastMCP, editor_socket: Path | None = None,
     Args:
         server: Server to register on.
         editor_socket: Live Editor socket; adds capture_editor_view and read_editor_timing.
-        game_binary: The imhotep executable (run from its own folder, like Play); adds capture_game_frame.
+        game_binary: The imhotep executable (run from its own folder, like Play); adds play_scene
+            and capture_game_frame.
         resource_root: Resource root that scene_path is relative to; required with game_binary.
     """
     read_only = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=False,
@@ -80,36 +138,40 @@ def register_feedback_tools(server: FastMCP, editor_socket: Path | None = None,
 
     if game_binary is not None:
         if resource_root is None:
-            raise ValueError("capture_game_frame needs the resource root")
+            raise ValueError("the game tools need the resource root")
+
+        @server.tool(annotations=read_only)
+        def play_scene(scene_path: str | None = None, ticks: int = 600, seed: int = 1, max_lines: int = 200) -> str:
+            """Play a saved scene with no window for `ticks` fixed ticks (60 are one second of game time) as fast as it runs, and return what happened: every script log line, warning and error with its tick, the named objects that moved, and a last "result: OK" or "result: FAILED" line. The same scene, ticks and seed give the same report. Scripts can report with log_info(...), fail the run with log_error(...), and end it early with GameManager.window:CloseWindow(). scene_path is under the resource root; without it the game's own start scene plays. No keys or clicks are sent, and nothing is drawn; use capture_game_frame to see the game. Run check_scene first: loading stops at the first mistake. Writes no project files."""
+            check_whole_number("ticks", ticks, *PLAY_TICK_LIMITS)
+            check_whole_number("seed", seed, 0, MAX_SEED)
+            check_whole_number("max_lines", max_lines, *PLAY_LINE_LIMITS)
+            scene_argument = [] if scene_path is None else ["--scene", contained_scene(resource_root, scene_path)]
+            with tempfile.TemporaryDirectory(prefix="imhotep-play-") as temp:
+                log_path = Path(temp) / "play.log"
+                exit_code, output = run_game(game_binary, [*scene_argument, "--play", str(ticks), "--play-seed", str(seed),
+                                                           "--play-log", str(log_path)])
+                log = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+            if "\nresult: " in log:
+                return shorten_log(log, max_lines)
+            # The run never finished: say why, with the log so far and the engine's own last words.
+            reason = (f"did not finish within {GAME_TIMEOUT_SECONDS}s and was stopped; a script may be stuck in a loop"
+                      if exit_code is None else f"stopped before the end of the run (exit code {exit_code})")
+            raise ValueError(f"the game {reason}\n{shorten_log(log, max_lines)}--- console ---\n{last_lines(output)}")
 
         @server.tool(annotations=read_only, structured_output=False)
         def capture_game_frame(scene_path: str | None = None, frames: int = 30) -> list:
             """Run the game in a separate process, let it play `frames` fixed 60 Hz frames, and return the next frame as a PNG. scene_path is a saved scene YAML under the resource root (for example scenes/test.yaml); without it the game's own start scene runs. Like Play, it uses the saved file, not unsaved Editor edits. Writes no project files."""
-            low, high = GAME_FRAME_LIMITS
-            if isinstance(frames, bool) or not isinstance(frames, int) or not low <= frames <= high:
-                raise ValueError(f"frames must be a whole number from {low} to {high}")
-            scene_argument = []
-            if scene_path is not None:
-                scene = contained_path(resource_root, scene_path)
-                if not scene.is_file() or scene.suffix.lower() not in {".yaml", ".yml"}:
-                    raise ValueError("scene_path must be a saved YAML scene under the resource root")
-                scene_argument = ["--scene", scene.relative_to(resource_root).as_posix()]
-            environment = dict(os.environ)
-            # Play also drops this override so the chosen config is the one that runs.
-            environment.pop("USER_SETTINGS_PATH", None)
-            prefix = display_wrapper(environment)
+            check_whole_number("frames", frames, *GAME_FRAME_LIMITS)
+            scene_argument = [] if scene_path is None else ["--scene", contained_scene(resource_root, scene_path)]
             with tempfile.TemporaryDirectory(prefix="imhotep-frame-") as temp:
                 output = Path(temp) / "frame.png"
-                command = prefix + [str(game_binary), *scene_argument, "--capture-frame", str(output),
-                                    "--capture-frames", str(frames)]
-                try:
-                    result = subprocess.run(command, cwd=game_binary.parent, env=environment, check=False,
-                                            capture_output=True, text=True, timeout=GAME_TIMEOUT_SECONDS)
-                except subprocess.TimeoutExpired as exc:
-                    raise ValueError(f"the game did not finish within {GAME_TIMEOUT_SECONDS}s") from exc
-                if result.returncode or not output.is_file():
-                    lines = [line for line in (result.stderr + result.stdout).splitlines() if line.strip()]
-                    detail = "\n".join(lines[-12:]) or f"exit code {result.returncode}"
+                exit_code, console = run_game(game_binary, [*scene_argument, "--capture-frame", str(output),
+                                                            "--capture-frames", str(frames)])
+                if exit_code is None:
+                    raise ValueError(f"the game did not finish within {GAME_TIMEOUT_SECONDS}s")
+                if exit_code or not output.is_file():
+                    detail = last_lines(console) or f"exit code {exit_code}"
                     raise ValueError(f"the game could not capture a frame:\n{detail}")
                 if output.stat().st_size > MAX_PNG_BYTES:
                     raise ValueError("captured frame is larger than 32 MiB")

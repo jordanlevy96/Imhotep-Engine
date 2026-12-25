@@ -86,8 +86,12 @@ namespace imhotep
         quill::BackendOptions backend_options;
         quill::Backend::start(backend_options);
 
-        // Create console sink
-        auto console_sink = quill::Frontend::create_or_get_sink<quill::ConsoleSink>("console");
+        // Create console sink, unless a caller asked for another one in its place
+        std::shared_ptr<quill::Sink> console_sink = m_consoleReplacement;
+        if (!console_sink)
+        {
+            console_sink = quill::Frontend::create_or_get_sink<quill::ConsoleSink>("console");
+        }
 
         // Create file sink
         auto file_sink = quill::Frontend::create_or_get_sink<quill::FileSink>(

@@ -65,6 +65,11 @@ public:
     bool Initialize(int const width, int const height);
 
     /**
+     * @brief Create the window without showing it, for runs nobody watches (call before Initialize)
+     */
+    void SetHidden(bool hidden) { m_hidden = hidden; }
+
+    /**
      * @brief Shutdown GLFW and destroy window
      */
     void Shutdown();
@@ -158,4 +163,5 @@ private:
     size_t m_nextHandlerId = 0;
 
     bool m_isShutdown = false;
+    bool m_hidden = false;
 };

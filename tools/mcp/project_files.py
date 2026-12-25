@@ -30,6 +30,18 @@ def contained_path(root: Path, relative: str) -> Path:
     return resolved
 
 
+def contained_scene(resource_root: Path, scene_path: str) -> str:
+    """Resolve a saved scene under the resource root and return its path relative to that root.
+
+    Raises:
+        ValueError: If it is not a YAML file inside the root.
+    """
+    scene = contained_path(resource_root, scene_path)
+    if not scene.is_file() or scene.suffix.lower() not in {".yaml", ".yml"}:
+        raise ValueError("scene_path must be a saved YAML scene under the resource root")
+    return scene.relative_to(resource_root).as_posix()
+
+
 def contained_target(root: Path, relative: str) -> Path:
     """Resolve a file path under a root that may not exist yet; its parent directory must.
 

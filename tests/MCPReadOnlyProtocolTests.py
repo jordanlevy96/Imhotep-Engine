@@ -48,12 +48,20 @@ async def main():
                 assert initialized.protocolVersion
                 tools = await client.list_tools()
                 tool_map = {tool.name: tool for tool in tools.tools}
-                assert set(tool_map) == {"inspect_scene", "list_resources"}
+                assert set(tool_map) == {"inspect_scene", "check_scene", "list_resources"}
                 assert all(tool.annotations.readOnlyHint is True for tool in tool_map.values())
 
                 inspected = await client.call_tool("inspect_scene", {"scene_path": "res/scenes/valid.yaml"})
                 assert not inspected.isError
                 assert "ReadOnlyTest" in inspected.content[0].text
+
+                checked = await client.call_tool("check_scene", {"scene_path": "scenes/valid.yaml"})
+                assert not checked.isError and checked.content[0].text == "scenes/valid.yaml: OK\n", checked
+                # Problems are the tool's answer, not a tool failure.
+                checked = await client.call_tool("check_scene", {"scene_path": "scenes/invalid.yaml"})
+                assert not checked.isError and "scenes/invalid.yaml: 1 problem" in checked.content[0].text, checked
+                for path in ("scenes/missing.yaml", "../outside.yaml", "models/cube.obj"):
+                    assert (await client.call_tool("check_scene", {"scene_path": path})).isError, path
 
                 listing = await client.call_tool("list_resources", {})
                 assert not listing.isError

@@ -16,6 +16,7 @@ from pathlib import Path
 import socket
 import stat
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -89,7 +90,7 @@ class ScriptedEditor:
 
 
 def write_fake_game(path: Path, png: bytes) -> None:
-    """A stand-in game: checks its arguments, then writes the PNG where --capture-frame says."""
+    """A stand-in game: records its arguments, then writes the PNG or the play log where it is told."""
     path.write_text(f"""#!{sys.executable}
 import base64, pathlib, sys
 args = sys.argv[1:]
@@ -98,6 +99,14 @@ log.write_text("\\n".join(args))
 if "--scene" in args and args[args.index("--scene") + 1] == "scenes/broken.yaml":
     print("Failed to load scene: scenes/broken.yaml", file=sys.stderr)
     sys.exit(1)
+if "--play" in args:
+    ticks = int(args[args.index("--play") + 1])
+    lines = ["play: stand-in"] + [f"tick {{n}}: {{'error' if n == 50 else 'info'}}: line {{n}}" for n in range(1, ticks + 1)]
+    if ticks != 13:  # 13 ticks stand for a crash half way.
+        lines.append("result: FAILED, 1 error")
+    pathlib.Path(args[args.index("--play-log") + 1]).write_text("\\n".join(lines) + "\\n")
+    print("engine chatter")
+    sys.exit(1 if ticks != 13 else 134)
 out = pathlib.Path(args[args.index("--capture-frame") + 1])
 out.write_bytes(base64.b64decode("{base64.b64encode(png).decode('ascii')}"))
 """)
@@ -204,13 +213,57 @@ async def test_game_frame(root: Path):
             assert result.isError and expected.lower() in result.content[0].text.lower(), (arguments, result)
 
 
+async def test_play_scene(root: Path):
+    game = root / "build" / "imhotep"
+    async with mcp_client(root, ["--game-binary", str(game)]) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        assert tools["play_scene"].annotations.readOnlyHint is True
+        played = await client.call_tool("play_scene", {"scene_path": "scenes/level.yaml", "ticks": 30, "seed": 7})
+        # A failed run is the tool's answer, not a tool failure.
+        assert not played.isError and played.content[0].text.endswith("tick 30: info: line 30\nresult: FAILED, 1 error\n"), played
+        arguments = game.with_suffix(".args").read_text().splitlines()
+        assert arguments[:6] == ["--scene", "scenes/level.yaml", "--play", "30", "--play-seed", "7"], arguments
+
+        long_run = (await client.call_tool("play_scene", {"ticks": 100, "max_lines": 20})).content[0].text.splitlines()
+        assert long_run[0] == "play: stand-in" and long_run[-1].startswith("result: "), long_run
+        assert "tick 50: error: line 50" in long_run and "81 more lines left out" in "\n".join(long_run), long_run
+        assert len(long_run) == 22, long_run
+
+        crashed = await client.call_tool("play_scene", {"ticks": 13})
+        text = crashed.content[0].text
+        assert crashed.isError and "exit code 134" in text and "line 13" in text and "engine chatter" in text, text
+        for arguments in ({"ticks": 0}, {"seed": -1}, {"max_lines": 1}, {"scene_path": "notes.txt"}):
+            assert (await client.call_tool("play_scene", arguments)).isError, arguments
+
+
+def test_stuck_game_is_stopped(root: Path):
+    """A game stuck in a loop must not outlive its time limit, even behind a wrapper like xvfb-run."""
+    sys.path.insert(0, str(server_script.parent))
+    import feedback_tools
+    wrapper, pid_file = root / "stuck.sh", root / "stuck.pid"
+    wrapper.write_text(f"#!/bin/sh\necho started\nsleep 60 &\necho $! > {pid_file}\nwait\n")
+    wrapper.chmod(0o755)
+    feedback_tools.GAME_TIMEOUT_SECONDS = 1
+    feedback_tools.display_wrapper = lambda environment: []
+    assert feedback_tools.run_game(wrapper, []) == (None, "started\n")
+    try:
+        os.kill(int(pid_file.read_text()), 0)
+    except ProcessLookupError:
+        return
+    # A stopped child can linger as a zombie until init collects it; anything else is still running.
+    state = subprocess.run(["ps", "-o", "stat=", "-p", pid_file.read_text().strip()], capture_output=True, text=True).stdout
+    assert state.strip() in ("", "Z"), f"the stuck game is still running: {state}"
+
+
 async def main():
     with tempfile.TemporaryDirectory(prefix="im-fb-") as temp:
         root = Path(temp).resolve()
         (root / "res").mkdir()
         await test_live_editor(root)
         await test_game_frame(root)
-    print("MCP feedback tool protocol tests passed (Editor screenshots and timing, game frame capture)")
+        await test_play_scene(root)
+        test_stuck_game_is_stopped(root)
+    print("MCP feedback tool protocol tests passed (Editor screenshots and timing, game frames, play runs)")
 
 
 asyncio.run(main())

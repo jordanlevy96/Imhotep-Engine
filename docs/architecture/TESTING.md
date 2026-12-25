@@ -27,6 +27,28 @@ cd build
 
 Not doctest: `engine.smoke`, `engine.click` and the render tests are modes of the real programs, and the `*.py` tests drive executables and the MCP server from outside.
 
+## Scene checks and play runs
+
+For any game's scenes, by hand or through the [MCP tools](../guides/MCP_SERVER.md) `check_scene` and `play_scene`. From `build/`:
+
+```sh
+./imhotep-scene-inspect --check ../res scenes/tests/Broken.yaml   # every mistake in the file; runs no Lua
+./imhotep --scene scenes/tests/PlayScriptError.yaml --play 300    # 300 ticks (5 s), then a report
+```
+
+The check covers YAML and scene structure, component types and fields, missing files, light names and Lua syntax. Each line is `file:line: object: message`.
+
+### Play runs
+
+`--play` loads the scene in a hidden window and runs the simulation as fast as it goes, without drawing. The report holds each script log line, warning and error with its tick, the named objects that moved, and a result. Any error makes it `FAILED` (exit code 1). The full engine log still goes to the usual log file.
+
+- **Repeatable**: the same scene, ticks and `--play-seed` (default 1) give the same report, so two reports can be compared with `diff`. Keep it that way: no `os.time()` or `os.clock()` in game logic, and no `pairs()` over keys that are tables or functions, whose order still varies. String and number keys are safe.
+- **Test a rule**: add a scene with an extra `LuaScript` object that sets things up, calls `log_error(...)` when something is wrong, and `GameManager.window:CloseWindow()` when it's done. Play runs send no keys or clicks.
+- **Repeats**: a message logged on consecutive ticks is written once and counted at the end.
+- **Needs OpenGL**: loading compiles shaders, so headless Linux needs `xvfb-run -a`. To see the scene, use `--capture-frame`.
+
+`mcp.scene-inspect-boundaries` and `render.play-runs` test these on the scenes in `res/scenes/tests/`.
+
 ## Render tests
 
 Golden-image tests (CTest label `render`) draw a fixed frame and compare it with a checked-in reference image:

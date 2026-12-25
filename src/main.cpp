@@ -1,4 +1,5 @@
 #include <controllers/Game.h>
+#include <controllers/PlayRun.h>
 #include "games/vaporqube/VaporQubeTests.h"
 #include "util/CrashHandler.h"
 #include "util/Logger.h"
@@ -7,9 +8,46 @@
 #include <cstring>
 #include <charconv>
 #include <cstdint>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
+
+namespace
+{
+    const char *kPlayUsage = "Usage: imhotep [--config <path>] [--scene <res-relative scene>] --play <ticks 1..216000>"
+                             " [--play-seed <uint32>] [--play-log <file>]\n";
+
+    /// Parse a whole decimal number in [min, max]; false on anything else.
+    template <typename T>
+    bool ParseNumber(const std::string &text, T min, T max, T &value)
+    {
+        const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+        return result.ec == std::errc{} && result.ptr == text.data() + text.size() && value >= min && value <= max;
+    }
+
+    /// Play run with only the report on stdout (or in logPath); engine startup chatter goes to stderr.
+    int Play(const PlayRunOptions &options, const std::string &logPath)
+    {
+        std::ofstream file;
+        if (!logPath.empty())
+        {
+            file.open(logPath);
+            if (!file)
+            {
+                std::cerr << "Cannot write the play log: " << logPath << '\n';
+                return 2;
+            }
+        }
+        std::streambuf *stdoutBuffer = std::cout.rdbuf(std::cerr.rdbuf());
+        std::ostream report(logPath.empty() ? stdoutBuffer : file.rdbuf());
+        const bool passed = RunPlay(Game::GetInstance(), options, report);
+        // Stop the logger while the report it writes to is still open.
+        imhotep::Logger::GetInstance().Shutdown();
+        std::cout.rdbuf(stdoutBuffer);
+        return passed ? 0 : 1;
+    }
+}
 
 int main(int argc, char* argv[])
 {
@@ -34,6 +72,11 @@ int main(int argc, char* argv[])
     std::string scenePath;
     std::string captureFramePath;
     int captureFrames = 30;
+    PlayRunOptions playOptions;
+    std::string playLogPath;
+    bool play = false;
+    bool playOptionGiven = false;
+    bool logLevelGiven = false;
     for (int i = 1; i < argc; i++)
     {
         if (std::strcmp(argv[i], "--smoke-test") == 0)
@@ -122,6 +165,7 @@ int main(int argc, char* argv[])
                 std::cerr << "Usage: imhotep --log-level <trace_l3|trace_l2|trace_l1|debug|info|warning|error|critical|off>\n";
                 return 2;
             }
+            logLevelGiven = true;
             ++i;
         }
         else if (std::strcmp(argv[i], "--config") == 0 && i + 1 < argc)
@@ -147,6 +191,30 @@ int main(int argc, char* argv[])
                 return 2;
             }
         }
+        else if (std::strcmp(argv[i], "--play") == 0)
+        {
+            // 216000 ticks are an hour of game time at 60 Hz.
+            if (i + 1 >= argc || !ParseNumber(argv[++i], 1, 216000, playOptions.ticks))
+            {
+                std::cerr << kPlayUsage;
+                return 2;
+            }
+            play = true;
+        }
+        else if (std::strcmp(argv[i], "--play-seed") == 0)
+        {
+            if (i + 1 >= argc || !ParseNumber<std::uint32_t>(argv[++i], 0, UINT32_MAX, playOptions.seed))
+            {
+                std::cerr << kPlayUsage;
+                return 2;
+            }
+            playOptionGiven = true;
+        }
+        else if (std::strcmp(argv[i], "--play-log") == 0 && i + 1 < argc)
+        {
+            playLogPath = argv[++i];
+            playOptionGiven = true;
+        }
     }
 
     const bool scenarioCaptureRequested = !scenarioCaptureDirectory.empty() || !scenarioCaptureTicks.empty() ||
@@ -168,6 +236,12 @@ int main(int argc, char* argv[])
         return 2;
     }
 
+    if ((playOptionGiven && !play) || (play && (smokeTest || clickTest || scenarioTest || frameCapture)))
+    {
+        std::cerr << "--play is its own mode; do not combine it with the test and capture modes.\n" << kPlayUsage;
+        return 2;
+    }
+
     // Resolve config path if not explicitly specified
     if (configPath.empty())
     {
@@ -177,6 +251,17 @@ int main(int argc, char* argv[])
         gameConfig = IMHOTEP_GAME_CONFIG;
 #endif
         configPath = PathResolver::GetResourcePath() + gameConfig;
+    }
+
+    if (play)
+    {
+        if (!logLevelGiven)
+        {
+            imhotep::Logger::GetInstance().SetLogLevel("debug"); // Lua's print() logs at debug.
+        }
+        playOptions.configPath = configPath;
+        playOptions.scenePath = scenePath;
+        return Play(playOptions, playLogPath);
     }
 
     Game &game = Game::GetInstance();

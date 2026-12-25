@@ -12,4 +12,4 @@ scripts_path = os.path.join(engine.getResourcePath(), 'scripts')
 if scripts_path not in sys.path:
     sys.path.insert(0, scripts_path)
 
-print(f"[Python] Initialized. Bundle mode: {engine.isInstalledBundle()}")
+print(f"[Python] Initialized. Bundle mode: {engine.isInstalledBundle()}", file=sys.stderr)

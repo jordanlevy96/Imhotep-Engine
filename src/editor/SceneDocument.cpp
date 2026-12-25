@@ -10,6 +10,13 @@
 #include <limits>
 #include <algorithm>
 
+bool SceneDocument::FailLoad(const YAML::Node &where, const std::string &message)
+{
+    m_error = message;
+    m_errorLine = where.Mark().line + 1;
+    return false;
+}
+
 bool SceneDocument::Load(const std::string &path)
 {
     try
@@ -18,22 +25,19 @@ bool SceneDocument::Load(const std::string &path)
         const YAML::Node objects = scene["scene"]["objects"];
         if (!scene.IsMap() || !objects.IsSequence())
         {
-            m_error = "Scene must contain a scene.objects sequence";
-            return false;
+            return FailLoad(scene, "Scene must contain a scene.objects sequence");
         }
         if (scene["scripts"])
         {
             if (!scene["scripts"].IsSequence())
             {
-                m_error = "Scene scripts must be a sequence.";
-                return false;
+                return FailLoad(scene["scripts"], "Scene scripts must be a sequence.");
             }
             for (const auto &script : scene["scripts"])
             {
                 if (!script.IsScalar())
                 {
-                    m_error = "Scene module paths must be strings.";
-                    return false;
+                    return FailLoad(script, "Scene module paths must be strings.");
                 }
             }
         }
@@ -41,8 +45,7 @@ bool SceneDocument::Load(const std::string &path)
         {
             if (!scene["capabilities"].IsMap())
             {
-                m_error = "Scene capabilities must be a map.";
-                return false;
+                return FailLoad(scene["capabilities"], "Scene capabilities must be a map.");
             }
             for (const auto &capability : scene["capabilities"])
             {
@@ -57,30 +60,30 @@ bool SceneDocument::Load(const std::string &path)
         std::set<std::string> names;
         for (const auto &object : objects)
         {
+            if (!object.IsMap() || !object["name"] || !object["name"].IsScalar())
+            {
+                return FailLoad(object, "Every object needs a name");
+            }
             const auto name = object["name"].as<std::string>();
             if (name.empty() || !names.insert(name).second)
             {
-                m_error = "Authored object names must be nonempty and unique";
-                return false;
+                return FailLoad(object, "Authored object names must be nonempty and unique");
             }
             if (object["transform"] && (!object["transform"].IsMap() ||
                 (object["transform"]["pos"] && !object["transform"]["pos"].IsMap())))
             {
-                m_error = "Object transform must be a map";
-                return false;
+                return FailLoad(object["transform"], "Object transform must be a map");
             }
             const auto components = object["components"];
             if (components && !components.IsSequence())
             {
-                m_error = "Object components must be a sequence.";
-                return false;
+                return FailLoad(components, "Object components must be a sequence.");
             }
             for (const auto &component : components)
             {
-                if (!component.IsMap() || !component["type"].IsScalar())
+                if (!component.IsMap() || !component["type"] || !component["type"].IsScalar())
                 {
-                    m_error = "Component entries must be maps with a type.";
-                    return false;
+                    return FailLoad(component, "Component entries must be maps with a type.");
                 }
             }
         }
@@ -100,8 +103,7 @@ bool SceneDocument::Load(const std::string &path)
                 }
                 if (!values.IsMap())
                 {
-                    m_error = "Transform values must be maps";
-                    return false;
+                    return FailLoad(values, "Transform values must be maps");
                 }
                 const std::vector<std::string> axes = std::string(group) == "color" ?
                     std::vector<std::string>{"r", "g", "b", "a"} : std::vector<std::string>{"x", "y", "z"};
@@ -109,8 +111,7 @@ bool SceneDocument::Load(const std::string &path)
                 {
                     if (values[axis] && !std::isfinite(values[axis].as<float>()))
                     {
-                        m_error = "Transform values must be finite floats";
-                        return false;
+                        return FailLoad(values[axis], "Transform values must be finite floats");
                     }
                 }
             }
@@ -119,11 +120,13 @@ bool SceneDocument::Load(const std::string &path)
         m_loaded = true;
         m_dirty = false;
         m_error.clear();
+        m_errorLine = 0;
         return true;
     }
     catch (const YAML::Exception &error)
     {
         m_error = error.what();
+        m_errorLine = error.mark.line + 1;
         return false;
     }
 }
@@ -717,10 +720,16 @@ bool SceneDocument::RemoveObject(const std::string &name)
     return true;
 }
 
-bool SceneDocument::ValidateComponent(const std::string &objectName, const std::string &resourceRoot,
-                                      const YAML::Node &component)
+std::vector<SceneProblem> SceneDocument::ComponentProblems(const std::string &objectName,
+                                                           const std::string &resourceRoot,
+                                                           const YAML::Node &component) const
 {
     // Only the fields the runtime reads are checked; other authored fields are preserved as they are.
+    std::vector<SceneProblem> problems;
+    const auto report = [&](const YAML::Node &where, const std::string &message)
+    {
+        problems.push_back({where.Mark().line + 1, objectName, message, ""});
+    };
     const auto type = component["type"].as<std::string>();
     std::vector<std::string> required;
     if (type == "RenderComponent")
@@ -739,37 +748,107 @@ bool SceneDocument::ValidateComponent(const std::string &objectName, const std::
     {
         if (!component[key] || !component[key].IsScalar())
         {
-            m_error = type + " requires a '" + key + "' field.";
-            return false;
+            report(component, type + " requires a '" + key + "' field.");
         }
     }
     for (const auto &field : kResourceFields)
     {
-        if (component[field.key] && (!component[field.key].IsScalar() ||
-            !IsResourceFile(resourceRoot + field.directory, component[field.key].as<std::string>(), field.extension)))
+        const YAML::Node value = component[field.key];
+        const bool missing = std::find(required.begin(), required.end(), field.key) != required.end() &&
+                             (!value || !value.IsScalar());
+        if (!value || missing)
         {
-            m_error = std::string("'") + field.key + "' must be an existing " + field.extension +
-                      " file inside the resource" + (field.directory[0] ? std::string(" ") + (field.directory + 1) : std::string()) +
-                      " directory.";
-            return false;
+            continue; // Optional and absent, or already reported above.
+        }
+        const auto path = value.IsScalar() ? value.as<std::string>() : std::string();
+        if (!IsResourceFile(resourceRoot + field.directory, path, field.extension))
+        {
+            report(value, std::string("'") + field.key + "' must be an existing " + field.extension +
+                              " file inside the resource" +
+                              (field.directory[0] ? std::string(" ") + (field.directory + 1) : std::string()) +
+                              " directory; '" + path + "' is not.");
         }
     }
-    if (type == "LuaScript" && std::filesystem::path(component["script"].as<std::string>()).stem() != objectName)
-    {
-        m_error = "Lua attachment requires the object name to match the script filename. The script must expose that global table; no automatic rename is performed.";
-        return false;
-    }
-    if (type == "Lighting")
+    if (type == "Lighting" && component["light"] && component["light"].IsScalar())
     {
         const auto light = component["light"].as<std::string>();
         const long lightIndex = FindObjectIndex(m_scene, light);
         if (light == objectName || lightIndex < 0 || lightIndex > FindObjectIndex(m_scene, objectName))
         {
-            m_error = "Lighting 'light' must name another object listed earlier in the scene.";
-            return false;
+            report(component["light"], "Lighting 'light' must name another object listed earlier in the scene; '" +
+                                           light + "' is not.");
         }
     }
+    return problems;
+}
+
+bool SceneDocument::ValidateComponent(const std::string &objectName, const std::string &resourceRoot,
+                                      const YAML::Node &component)
+{
+    const auto problems = ComponentProblems(objectName, resourceRoot, component);
+    if (!problems.empty())
+    {
+        m_error = problems.front().message;
+        return false;
+    }
+    if (component["type"].as<std::string>() == "LuaScript" &&
+        std::filesystem::path(component["script"].as<std::string>()).stem() != objectName)
+    {
+        m_error = "Lua attachment requires the object name to match the script filename. The script must expose that global table; no automatic rename is performed.";
+        return false;
+    }
     return true;
+}
+
+std::vector<SceneProblem> SceneDocument::FindProblems(const std::string &resourceRoot) const
+{
+    std::vector<SceneProblem> problems;
+    if (!m_loaded)
+    {
+        return problems;
+    }
+    for (const auto &script : m_scene["scripts"])
+    {
+        const auto path = script.as<std::string>();
+        if (!IsResourceFile(resourceRoot, path, ".lua"))
+        {
+            problems.push_back({script.Mark().line + 1, "",
+                                "'scripts' entries must be existing .lua files inside the resource directory; '" + path + "' is not.", ""});
+        }
+    }
+    const auto &types = AuthorableComponentTypes();
+    for (const auto &object : m_scene["scene"]["objects"])
+    {
+        const auto name = object["name"].as<std::string>();
+        for (const auto &component : object["components"])
+        {
+            const auto type = component["type"].as<std::string>();
+            if (type != "PythonScript" && std::find(types.begin(), types.end(), type) == types.end())
+            {
+                problems.push_back({component.Mark().line + 1, name,
+                                    "Unknown component type '" + type + "'; the game would ignore it.", ""});
+                continue;
+            }
+            for (auto &problem : ComponentProblems(name, resourceRoot, component))
+            {
+                problems.push_back(std::move(problem));
+            }
+            if (type != "LuaScript")
+            {
+                continue;
+            }
+            for (const auto &field : component)
+            {
+                // The runtime hands every extra field to the script as a string.
+                if (!field.second.IsScalar() && !field.second.IsNull())
+                {
+                    problems.push_back({field.second.Mark().line + 1, name,
+                                        "LuaScript field '" + field.first.as<std::string>() + "' must be a single value.", ""});
+                }
+            }
+        }
+    }
+    return problems;
 }
 
 bool SceneDocument::SetComponent(const std::string &name, const std::string &resourceRoot,

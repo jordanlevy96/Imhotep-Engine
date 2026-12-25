@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Scene checks and play runs**: `imhotep-scene-inspect --check` (MCP `check_scene`) lists every mistake in a scene with its file and line. `imhotep --play <ticks>` (MCP `play_scene`) plays a scene with no visible window and prints script logs, warnings and errors by tick; the same seed gives the same report
 - **MCP feedback tools**: `capture_editor_view` (PNG of the live editor's viewport or window), `read_editor_timing` (FPS and per-system ms per frame over the last 600 frames) and `capture_game_frame` (runs the game, optionally on a chosen scene, and returns a frame). The game gains `--scene` and `--capture-frame`
 - **Render tests** (#38): golden-image checks of a VaporQube frame and the editor with a selection; `scripts/render-tests.sh` runs them (`--update` refreshes references), writing a reference | actual | diff image on failure. CI runs them with software OpenGL under Xvfb. Seeded scenario runs now seed Lua before the scene loads, so their frames repeat exactly
 - **Editor polish**: restyled menu bar, tabs, buttons and inspector; sans UI font with monospace for paths and values; a clean outline for the selected object in place of the see-through wireframe. The HTML renderer now draws rounded corners, linear gradients and bold text
@@ -47,6 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Systems loop over packed component arrays with `Registry::ForEach` instead of copying ID lists; entities destroyed mid-loop are dead at once and removed when the loop ends. At 50k entities a tick is about 11% faster (tweens 34%, hierarchy 17%; `imhotep-stress-bench`, #33)
 
 ### Fixed
+- A Lua script that raised an error every tick made healthy scripts skip ticks with "C stack overflow" after about 200 errors
+- Lua's `pairs()` visited string keys in a different order on every run, so seeded runs could differ
+- A scene without an input module logged an error every frame. An input module without `handleInput` now warns once
+- Scene load errors name the object that failed, and a `LuaScript` whose file defines no table with the object's name is reported
 - Lua scene and script load failures now propagate and abort scene loading (#12)
 - Engine subsystems shut down in dependency order, with GL resources released while the context is current (#14)
 - Registry tracks entity liveness so destroyed entities are excluded from lookups and counts (#15)

@@ -1,0 +1,33 @@
+# Fixture for the scene check: every object below has one mistake.
+name: "BrokenTest"
+
+scene:
+  objects:
+    - name: "Light"
+      components:
+        - type: "RenderComponent"
+          shader: "Basics.shader"
+          model: "cube.obj"
+
+    - name: "Block"
+      components:
+        - type: "Lighting"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+          light: "Lamp"
+
+    - name: "Marker"
+      components:
+        - type: "RenderComponet"
+          shader: "Basic.shader"
+          model: "cube.obj"
+
+    - name: "Mover"
+      components:
+        - type: "LuaScript"
+          script: "scripts/tests/PlayTestMover.lua"
+
+    - name: "SyntaxError"
+      components:
+        - type: "LuaScript"
+          script: "scripts/tests/SyntaxError.lua"
