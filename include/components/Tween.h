@@ -8,6 +8,8 @@
 #include <glm/glm.hpp>
 
 #include <functional>
+#include <memory>
+#include <utility>
 
 /**
  * @brief Easing function types for animation curves
@@ -36,6 +38,38 @@ enum TransitionType
         TRANS_SPRING: Interpolation like a spring towards the end
         https://docs.godotengine.org/en/stable/classes/class_tween.html
     */
+};
+
+/**
+ * @brief Tween callback that stays alive while it runs
+ *
+ * A callback may add, replace or remove tweens, which moves or frees the Tween
+ * it was called from. The function lives outside the Tween and is held for the
+ * length of the call. Copying a Tween copies the function and its captures.
+ */
+class TweenCallback
+{
+public:
+    using Function = std::function<void(unsigned int, glm::vec3)>;
+
+    TweenCallback(Function function) : m_function(std::make_shared<Function>(std::move(function))) {}
+    TweenCallback(const TweenCallback &other)
+        : m_function(other.m_function ? std::make_shared<Function>(*other.m_function) : nullptr) {}
+    TweenCallback(TweenCallback &&) noexcept = default;
+    TweenCallback &operator=(TweenCallback other) noexcept
+    {
+        m_function.swap(other.m_function);
+        return *this;
+    }
+
+    void operator()(unsigned int id, const glm::vec3 &value) const
+    {
+        const auto running = m_function;
+        (*running)(id, value);
+    }
+
+private:
+    std::shared_ptr<Function> m_function;
 };
 
 /**
@@ -82,7 +116,7 @@ enum TransitionType
  */
 struct Tween
 {
-    std::function<void(unsigned int, glm::vec3)> Func;  ///< Callback invoked each frame with (entityId, interpolatedValue)
+    TweenCallback Func;                                  ///< Callback invoked each frame with (entityId, interpolatedValue)
     glm::vec3 Start;                                     ///< Starting value (at elapsed = 0)
     glm::vec3 End;                                       ///< Target value (at elapsed = Duration)
     float Duration;                                      ///< Total animation time in seconds
@@ -100,5 +134,5 @@ struct Tween
      * @note Set isActive = true after construction to begin animation
      */
     Tween(std::function<void(unsigned int, glm::vec3)> func, const glm::vec3 &start, const glm::vec3 &end, float dur, TransitionType type)
-        : Func(func), Start(start), End(end), Duration(dur), Type(type) {}
+        : Func(std::move(func)), Start(start), End(end), Duration(dur), Type(type) {}
 };

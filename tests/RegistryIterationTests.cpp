@@ -15,6 +15,7 @@
 #include "util/SceneTraversal.h"
 
 #include <algorithm>
+#include <functional>
 #include <vector>
 
 namespace
@@ -27,6 +28,25 @@ namespace
     }
 
     void Noop(unsigned int, glm::vec3) {}
+
+    /// Tween callback small enough for std::function to keep inside the Tween itself.
+    struct GrowTweens
+    {
+        bool *ranInsideArray;
+
+        void operator()(unsigned int, glm::vec3) const
+        {
+            Registry &registry = Registry::GetInstance();
+            const auto &tweens = registry.GetComponentSet<Tween>().Dense();
+            const std::less<const void *> before;
+            *ranInsideArray = !before(this, tweens.data()) && before(this, tweens.data() + tweens.size());
+            for (int n = 0; n < 64; ++n)
+            {
+                Tween extra = MakeTween(Noop, 1.0f, false);
+                registry.RegisterComponent(registry.RegisterEntity(), extra);
+            }
+        }
+    };
 }
 
 int main(int argc, char **argv)
@@ -226,6 +246,56 @@ TEST_CASE_FIXTURE(RegistryFixture, "Tween callbacks can change the Registry")
     {
         registry.DestroyEntity(id);
     }
+}
+
+TEST_CASE_FIXTURE(RegistryFixture, "A tween callback does not run from the array it can move")
+{
+    // Adding tweens moves the array, so a callback running from inside it loses its captures.
+    // macOS crashed; Linux read freed memory and passed.
+    bool ranInsideArray = true;
+    Tween tween = MakeTween(GrowTweens{&ranInsideArray}, 2.0f, true);
+    SUBCASE("halfway") {}
+    SUBCASE("halfway, sine") { tween.Type = TRANS_SINE; }
+    SUBCASE("finishing") { tween.elapsed = 1.5f; }
+    registry.RegisterComponent(registry.RegisterEntity("tween-grower"), tween);
+
+    TweenSystem::Update(1.0f);
+
+    CHECK(!ranInsideArray);
+    CHECK(registry.GetComponentSet<Tween>().Size() == 65);
+}
+
+TEST_CASE_FIXTURE(RegistryFixture, "A tween callback keeps its own state between updates")
+{
+    std::vector<int> counts;
+    Tween tween = MakeTween([&counts, count = 0](unsigned int, glm::vec3) mutable { counts.push_back(++count); },
+                            10.0f, true);
+    registry.RegisterComponent(registry.RegisterEntity("tween-counter"), tween);
+    TweenSystem::Update(1.0f);
+    TweenSystem::Update(1.0f);
+    CHECK(counts == std::vector<int>({1, 2}));
+
+    // A copied tween starts from its own copy of that state.
+    registry.RegisterComponent(registry.RegisterEntity("tween-counter-copy"), tween);
+    TweenSystem::Update(1.0f);
+    CHECK(counts == std::vector<int>({1, 2, 3, 1}));
+}
+
+TEST_CASE_FIXTURE(RegistryFixture, "A tween callback can replace its own tween")
+{
+    std::vector<int> calls;
+    Tween next = MakeTween([&calls](unsigned int, glm::vec3) { calls.push_back(2); }, 10.0f, true);
+    Tween first = MakeTween([this, &calls, next](unsigned int id, glm::vec3) mutable
+    {
+        registry.RegisterComponent(id, next);
+        calls.push_back(1);
+    }, 10.0f, true);
+    registry.RegisterComponent(registry.RegisterEntity("tween-replacer"), first);
+
+    TweenSystem::Update(1.0f);
+    TweenSystem::Update(1.0f);
+
+    CHECK(calls == std::vector<int>({1, 2}));
 }
 
 TEST_CASE_FIXTURE(RegistryFixture, "A script can destroy a later script entity")
