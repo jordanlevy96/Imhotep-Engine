@@ -14,6 +14,7 @@
 #include "util/ConfigLoader.h"
 #include "util/FrameTiming.h"
 #include "util/FrameCapture.h"
+#include <algorithm>
 #include <vector>
 #include <chrono>
 #include <iostream>
@@ -190,7 +191,7 @@ bool Game::CaptureFrame(const std::string &outputPath, int frames)
     for (int i = 0; i < frames && !m_core.ShouldClose(); ++i)
     {
         windowManager->PollEvents();
-        AdvanceFrame({tickMs, tickMs, 1, tickMs});
+        AdvanceFrame(IsPaused() ? FrameStep{tickMs, 0.0, 0, tickMs} : FrameStep{tickMs, tickMs, 1, tickMs});
     }
     if (m_core.ShouldClose())
     {
@@ -249,23 +250,30 @@ void Game::AdvanceFrame(const FrameStep &step)
 void Game::AdvanceSimulation(const FrameStep &step)
 {
     delta = step.realMs;
+    gameDelta = 0.0;
 
-    scriptManager->ProcessInput(); // May pause or resume
+    scriptManager->ProcessInput();
 
-    double tweenMs = step.gameMs;
-    for (int tick = 1; !IsPaused(); ++tick)
+    // The frame's game time was measured before the input ran, so a pause or resume made there
+    // starts with the next frame. Scripts, tweens and the sky then always cover the same time.
+    const bool pausedByInput = IsPaused();
+    double restMs = step.gameMs;
+    for (int tick = 1; restMs > 0.0; ++tick)
     {
         if (tick <= step.ticks)
         {
             ScriptSystem::Update(step.tickMs);
         }
-        if (tick >= step.ticks)
+        const bool last = tick >= step.ticks || (IsPaused() && !pausedByInput);
+        const int droppedTicks = std::max(0, step.ticks - tick); // Not 0 only when a script paused
+        const double tweenMs = last ? restMs - droppedTicks * step.tickMs : step.tickMs;
+        TweenSystem::Update(tweenMs);
+        gameDelta += tweenMs;
+        if (last)
         {
-            TweenSystem::Update(tweenMs); // The rest of the frame, so tweens stay smooth between ticks
             break;
         }
-        TweenSystem::Update(step.tickMs);
-        tweenMs -= step.tickMs;
+        restMs -= tweenMs;
     }
 
     HierarchySystem::Update();
@@ -352,8 +360,7 @@ void Game::Render()
 
     // 0.25 Sky background (optional)
     // The sky moves with game time: it stops in a pause and speeds up with the game.
-    const double skyMs = FrameTiming::GameDelta(delta, GetSimulationMultiplier());
-    SkyBackgroundRenderer::GetInstance().Render(cam, static_cast<float>(skyMs));
+    SkyBackgroundRenderer::GetInstance().Render(cam, static_cast<float>(gameDelta));
 
     // 0.5 Procedural tiled background (optional)
     TiledBackgroundRenderer::GetInstance().Render(cam, static_cast<float>(delta));

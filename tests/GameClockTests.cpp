@@ -5,6 +5,7 @@
 #include "support/RegistryFixture.h"
 #include "util/FrameTiming.h"
 
+#include <cmath>
 #include <string>
 #include <utility>
 
@@ -161,6 +162,24 @@ TEST_CASE_FIXTURE(GameFixture, "A pause made by a script ends the frame after it
     game.Resume();
     Frame(TickMs + 0.001);
     CHECK(Ticks() == 7);
+}
+
+TEST_CASE_FIXTURE(GameFixture, "Pausing again and again keeps scripts, tweens and the sky together")
+{
+    // 144 Hz, so most frames hold only part of a tick. Input and scripts both pause; input resumes.
+    lua.script("InputFrames = 0; HandleInput = function() InputFrames = InputFrames + 1; "
+               "if InputFrames % 3 == 0 then GameManager:TogglePause() end end; "
+               "OnTick = function() if Ticks % 7 == 0 then GameManager:Pause() end end");
+    game.SetSimulationSpeed(SimulationSpeed::FASTER);
+    double skyMs = 0.0;
+    for (int frame = 0; frame < 3000; ++frame)
+    {
+        Frame(1000.0 / 144.0);
+        skyMs += game.gameDelta;
+    }
+    CHECK(Ticks() > 500);
+    CHECK(std::abs(tweenMs - Ticks() * TickMs) < 1.1 * TickMs); // Never more than the part of a tick still waiting
+    CHECK(skyMs == doctest::Approx(tweenMs).epsilon(0.0001));
 }
 
 TEST_CASE_FIXTURE(GameFixture, "A stall adds at most a quarter second of game time")

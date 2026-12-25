@@ -84,6 +84,7 @@ public:
     Camera *cam;                  ///< 3D camera (nullptr if not using 3D)
     HTMLRendererMT *htmlRenderer; ///< Multi-threaded HTML renderer
     double delta = 0;             ///< Real time since last frame (ms), also while paused
+    double gameDelta = 0;         ///< Game time the last frame added (ms); 0 while paused
     Registry *registry;           ///< Entity Component System registry
     WindowManager *windowManager; ///< Window and input manager
     ScriptManager *scriptManager; ///< Lua/Python script manager
@@ -153,7 +154,8 @@ public:
      *
      * Tweens advance after each tick, so a sped-up frame gives the scripts the same order of
      * events as the same ticks at normal speed. While paused, only input and hierarchy run.
-     * A pause made by a script ends the frame's game time after the tick it was made in.
+     * A pause made by a script ends the frame's game time after the tick it was made in; one
+     * made by input starts with the next frame.
      */
     void AdvanceSimulation(const FrameStep &step);
 
