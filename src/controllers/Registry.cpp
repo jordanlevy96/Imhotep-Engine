@@ -24,6 +24,7 @@
 #include "systems/SceneLoader.h"
 
 #include <iostream>
+#include <stdexcept>
 
 Registry &Registry::GetInstance()
 {
@@ -240,6 +241,7 @@ bool Registry::LoadScene(const std::string &src)
 {
     const std::string &res = Game::GetInstance().conf.ResourcePath;
     const EntityID firstSceneEntity = i;
+    std::string where = res + src; // Narrowed to the object being created, for error messages.
     auto rollbackSceneEntities = [&]()
     {
         for (EntityID id = firstSceneEntity; id < i; ++id)
@@ -275,6 +277,7 @@ bool Registry::LoadScene(const std::string &src)
         for (const auto &objectNode : objectsNode)
         {
             const std::string &name = objectNode["name"].as<std::string>();
+            where = res + src + ", object '" + name + "'";
             EntityID id = RegisterEntity(name);
             Transform &transform = GetComponent<Transform>(id);
             if (objectNode["transform"])
@@ -341,7 +344,12 @@ bool Registry::LoadScene(const std::string &src)
                                       scriptSrc, name);
                             return false;
                         }
-                        sol::table scriptClass = sm.GetLuaTable(name);
+                        const sol::object scriptGlobal = sm.GetLuaState()[name];
+                        if (scriptGlobal.get_type() != sol::type::table)
+                        {
+                            throw std::runtime_error("'" + scriptSrc + "' defines no global table named '" + name + "'");
+                        }
+                        sol::table scriptClass = scriptGlobal.as<sol::table>();
                         scriptClass["__entityId"] = id;
                         scriptClass["__entityName"] = name;
                         for (const auto &property : componentNode)
@@ -392,13 +400,13 @@ bool Registry::LoadScene(const std::string &src)
     catch (const YAML::Exception &e)
     {
         rollbackSceneEntities();
-        LOG_ERROR("Failed to load scene: {} ({})", res + src, e.what());
+        LOG_ERROR("Failed to load scene: {} ({})", where, e.what());
         return false;
     }
     catch (const std::exception &e)
     {
         rollbackSceneEntities();
-        LOG_ERROR("Failed to load scene: {} ({})", res + src, e.what());
+        LOG_ERROR("Failed to load scene: {} ({})", where, e.what());
         return false;
     }
 }

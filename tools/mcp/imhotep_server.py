@@ -13,7 +13,8 @@ import uuid
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
-from project_files import contained_path, contained_target, list_resources as enumerate_resources
+from project_files import (contained_path, contained_scene, contained_target,
+                           list_resources as enumerate_resources)
 from editor_snapshot_client import (SnapshotError, inspect_editor_scene as fetch_editor_snapshot,
                                     set_editor_position as send_editor_position,
                                     step_editor_history)
@@ -117,6 +118,17 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
         )
         if result.returncode:
             raise ValueError(result.stderr.strip() or "scene inspection failed")
+        return result.stdout
+
+    @server.tool(annotations=read_only)
+    def check_scene(scene_path: str) -> str:
+        """Find every mistake in a saved scene before playing it: bad YAML, missing shader, model or script files, wrong light names, unknown component types and Lua syntax errors, one "file:line: object: message" per line, or "OK". scene_path is under the resource root (for example scenes/EditorTest.yaml), as in play_scene. Runs no Lua; use play_scene for errors that only show when the game runs."""
+        scene = contained_scene(resource_root, scene_path)
+        result = subprocess.run([str(helper), "--check", str(resource_root), scene],
+                                check=False, capture_output=True, text=True, timeout=10)
+        # Exit code 1 means the check ran and found problems, which is a result and not a tool failure.
+        if result.returncode not in (0, 1):
+            raise ValueError(result.stderr.strip() or "scene check failed")
         return result.stdout
 
     @server.tool(annotations=read_only)
@@ -340,13 +352,13 @@ def main() -> None:
     parser.add_argument("--session-module-dir", type=Path,
                         help="directory containing the optional C++ SceneSession binding")
     parser.add_argument("--read-only", action="store_true",
-                        help="expose only inspect_scene and list_resources; do not load the editing binding")
+                        help="expose only inspect_scene, check_scene and list_resources; do not load the editing binding")
     parser.add_argument("--editor-snapshot-socket", type=Path,
                         help="optional existing owner-only Unix socket from an explicitly launched Editor")
     parser.add_argument("--stress-bench", type=Path,
                         help="optional imhotep-stress-bench executable; adds the run_stress_benchmark tool")
     parser.add_argument("--game-binary", type=Path,
-                        help="optional imhotep game executable; adds the capture_game_frame tool")
+                        help="optional imhotep game executable; adds the play_scene and capture_game_frame tools")
     args = parser.parse_args()
     try:
         project_root = args.project_root.resolve(strict=True)

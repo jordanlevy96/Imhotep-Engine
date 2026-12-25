@@ -199,7 +199,28 @@ void Game::StepFrame(FrameTiming &timing)
     AdvanceFrame(timing.GetDelta(), fixedSteps, timing.GetFixedDelta());
 }
 
+int Game::PlayTicks(int ticks, const std::function<void(int)> &beforeTick)
+{
+    const double tickMs = 1000.0 / conf.targetFPS;
+    int ticksRun = 0;
+    while (ticksRun < ticks && !m_core.ShouldClose())
+    {
+        glfwPollEvents();
+        beforeTick(ticksRun + 1);
+        AdvanceSimulation(tickMs, 1, tickMs);
+        ++ticksRun;
+    }
+    return ticksRun;
+}
+
 void Game::AdvanceFrame(double deltaMs, int fixedSteps, double fixedDeltaMs)
+{
+    AdvanceSimulation(deltaMs, fixedSteps, fixedDeltaMs);
+    Render();
+    m_core.EndFrame();
+}
+
+void Game::AdvanceSimulation(double deltaMs, int fixedSteps, double fixedDeltaMs)
 {
     delta = deltaMs;
 
@@ -212,8 +233,6 @@ void Game::AdvanceFrame(double deltaMs, int fixedSteps, double fixedDeltaMs)
 
     TweenSystem::Update(delta);
     HierarchySystem::Update();
-    Render();
-    m_core.EndFrame();
 }
 
 void Game::EndFrame()

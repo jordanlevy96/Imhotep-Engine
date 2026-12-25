@@ -178,6 +178,12 @@ bool WindowManager::Initialize(int const width, int const height)
     glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
 #endif
 
+    if (m_hidden)
+    {
+        // macOS: no menu bar or Dock icon, so a hidden run does not take focus. Ignored elsewhere.
+        glfwInitHint(GLFW_COCOA_MENUBAR, GLFW_FALSE);
+    }
+
     if (!glfwInit())
     {
         std::cerr << "Failed to initialize GLFW" << std::endl;
@@ -192,6 +198,7 @@ bool WindowManager::Initialize(int const width, int const height)
 #ifdef __APPLE__
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 #endif
+    glfwWindowHint(GLFW_VISIBLE, m_hidden ? GLFW_FALSE : GLFW_TRUE);
 
     window = glfwCreateWindow(width, height, "Game", nullptr, nullptr);
     if (!window)

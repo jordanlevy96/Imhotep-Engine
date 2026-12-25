@@ -222,7 +222,7 @@ void ScriptManager::ProcessInput()
     GLFWwindow *window = WindowManager::GetInstance().window;
 
     // Call Lua input handler for game-specific input
-    sol::function handleInputFunction;
+    sol::protected_function handleInputFunction; // Protected: see ScriptSystem.cpp.
     sol::table inputModule;
     bool needsSelf = false;
 
@@ -257,24 +257,20 @@ void ScriptManager::ProcessInput()
 
     if (!handleInputFunction.valid())
     {
-        LOG_ERROR("[ScriptManager] HandleInput function is not valid!");
+        // A scene without an input module simply takes no input; one without a handler is a mistake.
+        if (inputModule.valid() && !m_warnedNoInputHandler)
+        {
+            m_warnedNoInputHandler = true;
+            LOG_WARNING("[ScriptManager] The scene's input module has no handleInput function; input is ignored");
+        }
         return;
     }
 
-    try
+    const sol::protected_function_result result = needsSelf ? handleInputFunction(inputModule) : handleInputFunction();
+    if (!result.valid())
     {
-        if (needsSelf)
-        {
-            handleInputFunction(inputModule);
-        }
-        else
-        {
-            handleInputFunction();
-        }
-    }
-    catch (const sol::error &e)
-    {
-        LOG_ERROR("[ScriptManager] Error calling HandleInput: {}", e.what());
+        const sol::error error = result;
+        LOG_ERROR("[ScriptManager] Error calling HandleInput: {}", error.what());
     }
 }
 

@@ -5,6 +5,15 @@
 #include <string>
 #include <vector>
 
+/** One thing in a scene that would stop the game from loading it as authored. */
+struct SceneProblem
+{
+    int line = 0;        ///< 1-based line in file, or 0 if unknown
+    std::string object;  ///< Object it belongs to; empty for scene-level problems
+    std::string message;
+    std::string file;    ///< Resource-relative Lua file it is in; empty for the scene file itself
+};
+
 /** Edits authored scene data without executing runtime scripts. */
 class SceneDocument
 {
@@ -51,6 +60,10 @@ public:
 
     // Failure leaves the current document intact; authored data is not instantiated here.
     bool Load(const std::string &path);
+
+    /// Every missing file, bad light reference, unknown component type and missing field, not only the first.
+    /// Lines are those of the loaded file. Runs no scripts.
+    std::vector<SceneProblem> FindProblems(const std::string &resourceRoot) const;
     bool SetPosition(const std::string &objectName, double x, double y, double z);
     bool SetScale(const std::string &objectName, double x, double y, double z);
 
@@ -68,15 +81,21 @@ public:
     /// Used by history restores, where the clean state depends on the last save.
     void SetDirty(bool dirty) { m_dirty = dirty; }
     const std::string &GetError() const { return m_error; }
+    /// 1-based line of the last Load failure, or 0 if unknown.
+    int GetErrorLine() const { return m_errorLine; }
 
 private:
     bool SetTransformVector(const std::string &objectName, const std::string &group, double x, double y, double z);
     /// Merges fields into the object's component of fields["type"]; a null value removes that field.
     bool AssignComponent(const std::string &name, const YAML::Node &fields);
+    bool FailLoad(const YAML::Node &where, const std::string &message);
+    std::vector<SceneProblem> ComponentProblems(const std::string &objectName, const std::string &resourceRoot,
+                                                const YAML::Node &component) const;
     bool ValidateComponent(const std::string &objectName, const std::string &resourceRoot,
                            const YAML::Node &component);
     YAML::Node m_scene;
     bool m_loaded = false;
     bool m_dirty = false;
     std::string m_error;
+    int m_errorLine = 0;
 };

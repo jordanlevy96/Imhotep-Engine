@@ -266,3 +266,29 @@ TEST_CASE_FIXTURE(RegistryFixture, "A script can destroy a later script entity")
 
     registry.DestroyEntity(killer);
 }
+
+TEST_CASE_FIXTURE(RegistryFixture, "A script that fails every tick leaves other scripts working")
+{
+    sol::state &lua = ScriptManager::GetInstance().GetLuaState();
+    lua.script(R"(
+        Failing = {}
+        function Failing:process(delta) local missing = nil; return missing.field end
+        Healthy = { ticks = 0 }
+        function Healthy:process(delta) self.ticks = self.ticks + 1 end
+        NoProcess = {}
+    )");
+    for (const char *name : {"Failing", "Healthy", "NoProcess"})
+    {
+        ScriptComponent script(name, lua[name].get<sol::table>());
+        registry.RegisterComponent(registry.RegisterEntity(name), script);
+    }
+
+    const int stackBefore = lua_gettop(lua.lua_state());
+    constexpr int ticks = 1000; // Unprotected calls overflowed about every 200 errors.
+    for (int i = 0; i < ticks; ++i)
+    {
+        ScriptSystem::Update(1.0f / 60.0f);
+    }
+    CHECK(lua["Healthy"]["ticks"].get<int>() == ticks);
+    CHECK(lua_gettop(lua.lua_state()) == stackBefore);
+}

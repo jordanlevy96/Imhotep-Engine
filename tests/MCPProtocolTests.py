@@ -52,7 +52,7 @@ async def main():
                 tools = await client.list_tools()
                 tool_map = {tool.name: tool for tool in tools.tools}
                 assert set(tool_map) == {
-                    "inspect_scene", "list_resources", "open_edit_session", "inspect_edit_session",
+                    "inspect_scene", "check_scene", "list_resources", "open_edit_session", "inspect_edit_session",
                     "set_scene_position", "undo_scene_position", "close_edit_session",
                     "undo_scene_edit", "redo_scene_edit", "create_edit_session", "add_scene_object",
                     "delete_scene_object", "set_scene_component", "remove_scene_component", "save_edit_session",
