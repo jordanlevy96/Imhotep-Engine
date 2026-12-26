@@ -1,6 +1,7 @@
 #include "systems/RenderSystem.h"
 #include "controllers/Registry.h"
 #include "components/WorldTransform.h"
+#include "util/TransformUtils.h"
 #include "util/Logger.h"
 
 #include <glad/glad.h>
@@ -40,6 +41,7 @@ void RenderSystem::RenderEntity<RenderComponent>(EntityID id, Camera *cam)
 
     // Use pre-computed world matrix directly
     rc.AddUniform("model", wt.matrix, UniformTypeMap::mat4);
+    rc.AddUniform("normalMatrix", TransformUtils::calculateNormalMatrix(wt.matrix), UniformTypeMap::mat3);
     rc.AddUniform("view", View, UniformTypeMap::mat4);
     rc.AddUniform("projection", cam->Projection, UniformTypeMap::mat4);
 
