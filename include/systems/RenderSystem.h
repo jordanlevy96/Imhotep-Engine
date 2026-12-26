@@ -8,6 +8,7 @@
 #include "Camera.h"
 #include "components/RenderComponent.h"
 #include "components/Tween.h"
+#include "systems/SceneEnvironment.h"
 
 /**
  * @brief Static system for rendering 3D entities with meshes, shaders, and lighting
@@ -25,7 +26,7 @@
  * - Typical cost: 2-3ms per frame (depends on entity count)
  * - Batching not yet implemented (each entity = 1 draw call)
  *
- * @note All methods are static - this is a stateless system
+ * @note All methods are static. The only state is the current scene's environment.
  * @note Rendering occurs on main thread with active OpenGL context
  */
 class RenderSystem
@@ -40,10 +41,17 @@ public:
     static void Update(Camera *cam, float delta);
 
     /**
+     * @brief Set the sun, ambient light and exposure for every lit object, until the next call
+     * @note Scene loading calls this with the scene file's `environment` block
+     */
+    static void SetEnvironment(const SceneEnvironment &environment);
+
+    /**
      * @brief Render a single entity based on component type
      * @tparam T Component type (RenderComponent or Lighting)
      * @param id Entity ID to render
-     * @param cam Camera for view/projection calculations
+     * @param cam Camera the frame is drawn from
+     * @note Expects the camera and environment uniforms that Update() sets once per frame
      * @note Template specializations handle different component types
      * @note Made public to allow custom rendering (e.g., selection highlighting in editor)
      */
@@ -51,6 +59,10 @@ public:
     static void RenderEntity(EntityID id, Camera *cam);
 
 private:
+    /**
+     * @brief Send what is the same for every object (camera, environment) to each shader in use, once per frame
+     */
+    static void SetFrameUniforms(const Camera &cam);
 
     /**
      * @brief Apply uniform values to active shader program

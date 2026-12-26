@@ -142,9 +142,10 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
     glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClearColor);
 
     // Render only within the viewport rectangle.
+    const SceneTarget::Rect area = m_sceneTarget.Begin({fbX, fbY, fbWidth, fbHeight}, m_samples);
     glEnable(GL_SCISSOR_TEST);
-    glViewport(fbX, fbY, fbWidth, fbHeight);
-    glScissor(fbX, fbY, fbWidth, fbHeight);
+    glViewport(area.x, area.y, area.width, area.height);
+    glScissor(area.x, area.y, area.width, area.height);
 
     // Clear with dark gray background (inside viewport only)
     glClearColor(0.2f, 0.2f, 0.25f, 1.0f);
@@ -180,6 +181,8 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
 
     // Render scene using RenderSystem
     RenderSystem::Update(m_camera, 0.0f);
+    m_sceneTarget.End();
+    glViewport(fbX, fbY, fbWidth, fbHeight);
 
     RenderSelectionOutline(fbX, fbY, fbWidth, fbHeight);
 }
@@ -258,6 +261,7 @@ void SceneViewport::Shutdown()
         m_pickShader = nullptr;
     }
     m_selectionOutline.Shutdown();
+    m_sceneTarget.Shutdown();
     DeleteFramebuffer();
     m_initialized = false;
 }

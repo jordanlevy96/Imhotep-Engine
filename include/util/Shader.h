@@ -40,6 +40,8 @@ struct ShaderProgramSource
  * out vec4 FragColor;
  * // ... fragment shader code ...
  * @endcode
+ *
+ * A line `#include "include/Lighting.glsl"` inside a section inserts that file, relative to the shader's folder.
  */
 class Shader
 {

@@ -30,6 +30,30 @@ scene:
 
 When the editor or MCP tools open a scene (`SceneDocument`), an object's `components` may be omitted or empty; otherwise it must be a list of maps, each with a scalar `type`, or the open fails.
 
+### Light and color
+
+An optional `environment` block sets the light every lit object gets (`Lighting.shader`, `OutlinedCube.shader`), in the game and in the editor. Every field is optional; these are VaporQube's values:
+
+```yaml
+environment:
+  sun:
+    direction: { x: 0.75, y: -0.35, z: -0.55 }  # the way the light travels
+    color: { r: 1.0, g: 0.62, b: 0.45 }
+    intensity: 0.35
+  ambient:                                      # light on the sides no lamp reaches
+    sky: { r: 0.35, g: 0.50, b: 0.70 }          # on surfaces facing up
+    ground: { r: 0.60, g: 0.25, b: 0.55 }       # on surfaces facing down
+  exposure: 0.65                                # brightness of all lit objects
+```
+
+- Without a `sun` there is none, and ambient light is a soft gray. An unknown field or a wrong value fails the load and is reported by the [scene check](TESTING.md#scene-checks-and-play-runs) with its line.
+- The light a `Lighting` component names adds to the sun. An object with a lit shader in a `RenderComponent` gets only the sun and ambient light.
+- Colors are written as they should look on screen. The shaders add light in linear values and compress highlights so bright colors keep their hue. The sky, the ground grid, `Basic.shader` objects and the UI are not changed by light or exposure.
+
+Smooth edges are a window setting in the game config: `window: { antiAliasing: 4 }` samples per pixel (the default), or 0 for none.
+
+To look at it all, from `build/`: `./imhotep --config ../res/conf/graphics_demo.yaml`.
+
 `strict: true` makes duplicate-role and missing-dependency validation fatal. Capability failures and script load/execution failures are always fatal. Contract-extraction warnings such as an unknown custom role are logged but are not promoted by strict mode.
 
 ## Lua scene-module contract

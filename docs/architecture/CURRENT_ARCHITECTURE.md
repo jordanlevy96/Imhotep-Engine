@@ -30,7 +30,7 @@ HTML and CSS templates use Lua state. `TemplateParser` evaluates a template into
 
 ## Scene and frame flow
 
-Scene YAML selects Lua modules and entities. `SceneLoader` checks module roles and dependencies, then initializes modules in dependency order. During a frame, scripts and tweens update, `HierarchySystem` computes world matrices, and render systems draw the scene before the UI is composited. See [runtime contracts](API_CONTRACTS.md).
+Scene YAML selects Lua modules and entities. `SceneLoader` checks module roles and dependencies, then initializes modules in dependency order. During a frame, scripts and tweens update, `HierarchySystem` computes world matrices, and render systems draw the scene into an offscreen picture with smooth edges (`SceneTarget`), which is copied to the window before the UI is composited. See [runtime contracts](API_CONTRACTS.md).
 
 ## Source of truth
 

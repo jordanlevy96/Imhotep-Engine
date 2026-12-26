@@ -21,6 +21,7 @@
 #include "controllers/Game.h"
 #include "controllers/Registry.h"
 #include "controllers/ScriptManager.h"
+#include "systems/RenderSystem.h"
 #include "systems/SceneLoader.h"
 
 #include <iostream>
@@ -263,6 +264,8 @@ bool Registry::LoadScene(const std::string &src)
 
         // Get the parsed YAML from SceneLoader for entity creation
         const YAML::Node &yaml = sceneLoader.GetSceneYAML();
+
+        RenderSystem::SetEnvironment(SceneEnvironment::FromScene(yaml));
 
         LOG_DEBUG("[Registry] Checking for scene objects...");
 

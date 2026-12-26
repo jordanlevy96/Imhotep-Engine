@@ -36,6 +36,7 @@
  * **Current Implementation:**
  * - LightID typically references self (the entity's own ID)
  * - Light parameters come from Transform.Color and Transform.Pos
+ * - The sun and ambient light belong to the whole scene (SceneEnvironment), not to this component
  * - Advanced properties (attenuation, shadows) not yet implemented
  *
  * **Planned Features (TODO):**

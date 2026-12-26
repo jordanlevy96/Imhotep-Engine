@@ -353,6 +353,7 @@ void Game::Render()
     // Ensure window scaling is up to date
     const glm::ivec2 framebuffer = windowManager->GetFramebufferSize();
     glViewport(0, 0, framebuffer.x, framebuffer.y);
+    m_sceneTarget.Begin({0, 0, framebuffer.x, framebuffer.y}, conf.AntiAliasing);
 
     // 0. Clear (sky is rendered as a fullscreen pass if enabled)
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -367,6 +368,7 @@ void Game::Render()
 
     // 1. Game Objects
     RenderSystem::Update(cam, delta);
+    m_sceneTarget.End();
 
     // 2. UI
     htmlRenderer->Render();
@@ -471,6 +473,10 @@ void Game::Shutdown()
     }
     m_resizeHandlerId = std::numeric_limits<size_t>::max();
 
+    if (windowManager && windowManager->HasWindow())
+    {
+        m_sceneTarget.Shutdown();
+    }
     m_core.Shutdown();
     LOG_INFO("[Game] Shutdown complete");
 }
