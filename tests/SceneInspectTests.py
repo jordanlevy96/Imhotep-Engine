@@ -85,6 +85,7 @@ with tempfile.TemporaryDirectory(prefix="imhotep-check-test-") as temporary:
         ("scene:\n  objects: [\n", "s.yaml:3: "),
         ("name: empty\n", "s.yaml:1: Scene must contain"),
         ("scripts: [gone.lua]\nscene: { objects: [] }\n", "s.yaml:1: 'scripts' entries"),
+        ("environment:\n  sun:\n    colour: 1\nscene: { objects: [] }\n", "s.yaml:3: 'sun' has no field 'colour'"),
         ("scene:\n  objects:\n    - name: a\n      components:\n        - type: RenderComponent\n", "s.yaml:5: a: RenderComponent requires a 'shader'"),
     ):
         (root / "s.yaml").write_text(text, encoding="utf-8")

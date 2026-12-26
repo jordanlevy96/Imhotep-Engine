@@ -24,6 +24,8 @@ void main()
 
 #shader fragment
 #version 330 core
+#include "include/Lighting.glsl"
+
 out vec4 FragColor;
 
 in vec3 Normal;
@@ -32,41 +34,12 @@ in vec3 LocalPos;
 in vec3 LocalNormal;
 
 uniform vec4 objectColor;
-uniform vec3 lightColor;
-uniform vec3 lightPos;
-uniform vec3 viewPos;
-
-float ambientStrength = 0.1;
-float specularStrength = 0.5;
 
 void main()
 {
-    // 3 Components of Light: Ambient,
-    vec3 ambient = ambientStrength * lightColor;
+    vec3 result = LitColor(objectColor.rgb, Normal, FragPos);
 
-    // Diffuse,
-    vec3 norm = normalize(Normal);
-    vec3 lightDir = normalize(lightPos - FragPos);
-    float diff = max(dot(norm, lightDir), 0.0);
-    vec3 diffuse = diff * lightColor;
-
-    // and Specular
-    vec3 viewDir = normalize(viewPos - FragPos);
-    vec3 reflectDir = reflect(-lightDir, norm);
-    float spec = pow(max(dot(viewDir, reflectDir), 0.0), 32);
-    vec3 specular = specularStrength * spec * lightColor;
-
-    vec3 result = (ambient + diffuse + specular) * objectColor.rgb;
-
-    // Cube outline: silhouette + explicit face-border outlines in object space.
-    vec3 normView = normalize(Normal);
-    vec3 viewDirNorm = normalize(viewPos - FragPos);
-    float edgeFactor = abs(dot(normView, viewDirNorm));
-
-    // Create sharp outline at edges (where surface faces away from camera)
-    float outlineThreshold = 0.3;  // Adjust this to control outline thickness (lower = thicker)
-    float outlineIntensity = smoothstep(outlineThreshold, outlineThreshold + 0.1, edgeFactor);
-
+    // Face-border outlines, found in object space so they follow the cube as it turns.
     vec3 absNorm = abs(LocalNormal);
     float maxAbsPos = max(max(abs(LocalPos.x), abs(LocalPos.y)), abs(LocalPos.z));
     vec3 unitPos = LocalPos / maxAbsPos;
@@ -85,12 +58,9 @@ void main()
     float edgeWidth = fwidth(edgeDist) * outlinePx;
     float faceOutlineIntensity = smoothstep(0.0, edgeWidth, edgeDist);
 
-    // Combine silhouette and face-edge outlines.
-    float combinedOutline = min(outlineIntensity, faceOutlineIntensity);
-
     // Mix outline color (dark) with lit color
     vec3 outlineColor = vec3(0.0, 0.0, 0.0);  // Black outline
-    result = mix(outlineColor, result, combinedOutline);
+    result = mix(outlineColor, result, faceOutlineIntensity);
 
     FragColor = vec4(result, objectColor.a);
 }

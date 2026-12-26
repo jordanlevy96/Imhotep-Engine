@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Sun, ambient light and exposure**: a scene's optional `environment` block lights every lit object, in the game and the editor ([fields](docs/architecture/API_CONTRACTS.md#light-and-color)). VaporQube and the editor test scene use it
+- **Smooth edges**: the 3D scene is drawn with 4 samples per pixel; `window.antiAliasing` in the game config changes or turns it off
+- Shaders can share code with `#include "include/Lighting.glsl"`
 - **Pause and game speed**: Lua can pause, resume and set the speed of any game (`GameManager:TogglePause()`, `GameManager:SetSimulationSpeed(SimulationSpeed.FAST)`). Scripts, tweens and the sky follow game time; input, UI and camera keep running. Demo: `imhotep --config ../res/conf/clock_demo.yaml`
 - **Scene checks and play runs**: `imhotep-scene-inspect --check` (MCP `check_scene`) lists every mistake in a scene with its file and line. `imhotep --play <ticks>` (MCP `play_scene`) plays a scene with no visible window and prints script logs, warnings and errors by tick; the same seed gives the same report
 - **MCP feedback tools**: `capture_editor_view` (PNG of the live editor's viewport or window), `read_editor_timing` (FPS and per-system ms per frame over the last 600 frames) and `capture_game_frame` (runs the game, optionally on a chosen scene, and returns a frame). The game gains `--scene` and `--capture-frame`
@@ -38,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Game` frame API (`StepFrame`, `Render`, `EndFrame`, `ShouldClose`, `IsTestMode`) and `Registry::AttachLighting` (#23)
 
 ### Changed
+- Lit objects are brighter and show their color on shaded sides: light adds up in linear color, highlights are compressed instead of clipped, and ambient light went from 10% to a soft sky and ground color
+- `OutlinedCube.shader` no longer paints faces black when they are seen at a flat angle, so VaporQube's blocks show their sides
 - `WindowManager` is the only code that calls GLFW. It gains `HasWindow`, `PollEvents`, `SwapBuffers`, `SetVSync`, `ShouldClose`, `CancelClose`, `GetFramebufferSize` and clipboard access, and other targets can no longer include GLFW. Input events use Imhotep's own `InputMods`, `InputActions` and `MouseButtons`, with the same numbers as before
 - C++ tests use doctest 2.5.3 in place of a hand-written check helper per file. A failure shows the file, line and values, and no longer hides later checks. CTest names are unchanged
 - `SparseSet` moved from `Registry.h` to `util/SparseSet.h`, with its own tests (`engine.sparse-set`)

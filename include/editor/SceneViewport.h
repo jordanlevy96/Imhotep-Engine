@@ -10,6 +10,7 @@
 #include "Camera.h"
 #include "controllers/Registry.h"
 #include "editor/SelectionOutline.h"
+#include "systems/SceneTarget.h"
 
 #include <glad/glad.h>
 #include <glm/glm.hpp>
@@ -46,6 +47,9 @@ public:
 
     /// Set the selection outline's color and width (width in window points)
     void SetSelectionStyle(const SelectionOutlineStyle &style) { m_selectionStyle = style; }
+
+    /// Samples per pixel for smooth edges, 0 for none (Config::AntiAliasing)
+    void SetAntiAliasing(int samples) { m_samples = samples; }
 
     /// Framebuffer pixels per window point (2 on most HiDPI displays)
     void SetPixelScale(float scale) { m_pixelScale = scale > 0.0f ? scale : 1.0f; }
@@ -133,6 +137,9 @@ private:
     int m_width = 0;
     int m_height = 0;
     bool m_initialized = false;
+
+    SceneTarget m_sceneTarget;
+    int m_samples = 0;
 
     // Picking resources
     GLuint m_pickFramebuffer = 0;   ///< Offscreen framebuffer for ID rendering

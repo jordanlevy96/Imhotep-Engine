@@ -1,5 +1,11 @@
 name: "EditorTestScene"
 
+environment:
+  sun:
+    direction: { x: 0.5, y: -0.7, z: -0.8 }
+    color: { r: 1.0, g: 0.95, b: 0.85 }
+    intensity: 0.6
+
 scene:
   objects:
     - name: "Light"

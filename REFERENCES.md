@@ -24,6 +24,7 @@ See each project for full license text. Build tooling: [CMake](https://cmake.org
 
 ## Learning resources
 
+- [Khronos PBR Neutral tone mapper](https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral) — the highlight curve in `res/shaders/include/Lighting.glsl`
 - [LearnOpenGL](https://learnopengl.com/) — rendering, cameras, lighting, shaders
 - [Game Programming Patterns](https://gameprogrammingpatterns.com/) — ECS, game loop, optimization patterns
 - [The Cherno](https://www.youtube.com/@TheCherno) — C++, OpenGL, engine architecture
