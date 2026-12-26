@@ -14,6 +14,7 @@
 #include "util/ConfigLoader.h"
 #include "util/FrameTiming.h"
 #include "util/FrameCapture.h"
+#include <algorithm>
 #include <vector>
 #include <chrono>
 #include <iostream>
@@ -101,6 +102,35 @@ bool Game::Initialize(const std::string& configPath)
     return true;
 }
 
+void Game::SetSimulationSpeed(SimulationSpeed speed)
+{
+    if (speed == SimulationSpeed::PAUSED && !IsPaused())
+    {
+        m_resumeSpeed = m_simSpeed;
+    }
+    m_simSpeed = speed;
+}
+
+void Game::Resume()
+{
+    if (IsPaused())
+    {
+        m_simSpeed = m_resumeSpeed;
+    }
+}
+
+void Game::TogglePause()
+{
+    if (IsPaused())
+    {
+        Resume();
+    }
+    else
+    {
+        Pause();
+    }
+}
+
 float Game::GetSimulationMultiplier() const
 {
     switch (m_simSpeed)
@@ -118,7 +148,7 @@ float Game::GetSimulationMultiplier() const
     case SimulationSpeed::FASTEST:
         return 5.0f;
     case SimulationSpeed::UNCAPPED:
-        return -1.0f; // Special: run as fast as possible
+        return 1000.0f; // Always more than FrameTiming::MaxGameDelta lets through
     default:
         return 1.0f;
     }
@@ -161,7 +191,7 @@ bool Game::CaptureFrame(const std::string &outputPath, int frames)
     for (int i = 0; i < frames && !m_core.ShouldClose(); ++i)
     {
         windowManager->PollEvents();
-        AdvanceFrame(tickMs, 1, tickMs);
+        AdvanceFrame(IsPaused() ? FrameStep{tickMs, 0.0, 0, tickMs} : FrameStep{tickMs, tickMs, 1, tickMs});
     }
     if (m_core.ShouldClose())
     {
@@ -186,48 +216,66 @@ bool Game::CaptureFrame(const std::string &outputPath, int frames)
 void Game::StepFrame(FrameTiming &timing)
 {
     windowManager->PollEvents();
+    timing.SetSimulationMultiplier(GetSimulationMultiplier());
     timing.Update();
-    int fixedSteps = 0;
+    int ticks = 0;
     while (timing.ShouldUpdateFixedStep())
     {
-        ++fixedSteps;
+        ++ticks;
     }
-    AdvanceFrame(timing.GetDelta(), fixedSteps, timing.GetFixedDelta());
+    AdvanceFrame({timing.GetDelta(), timing.GetGameDelta(), ticks, timing.GetFixedDelta()});
 }
 
 int Game::PlayTicks(int ticks, const std::function<void(int)> &beforeTick)
 {
     const double tickMs = 1000.0 / conf.targetFPS;
     int ticksRun = 0;
-    while (ticksRun < ticks && !m_core.ShouldClose())
+    while (ticksRun < ticks && !m_core.ShouldClose() && !IsPaused())
     {
         windowManager->PollEvents();
         beforeTick(ticksRun + 1);
-        AdvanceSimulation(tickMs, 1, tickMs);
+        AdvanceSimulation({tickMs, tickMs, 1, tickMs});
         ++ticksRun;
     }
     return ticksRun;
 }
 
-void Game::AdvanceFrame(double deltaMs, int fixedSteps, double fixedDeltaMs)
+void Game::AdvanceFrame(const FrameStep &step)
 {
-    AdvanceSimulation(deltaMs, fixedSteps, fixedDeltaMs);
+    AdvanceSimulation(step);
     Render();
     m_core.EndFrame();
 }
 
-void Game::AdvanceSimulation(double deltaMs, int fixedSteps, double fixedDeltaMs)
+void Game::AdvanceSimulation(const FrameStep &step)
 {
-    delta = deltaMs;
+    delta = step.realMs;
+    gameDelta = 0.0;
 
     scriptManager->ProcessInput();
 
-    for (int step = 0; step < fixedSteps; ++step)
+    // The frame's game time was measured before the input ran, so a pause or resume made there
+    // starts with the next frame. Scripts, tweens and the sky then always cover the same time.
+    const bool pausedByInput = IsPaused();
+    double restMs = step.gameMs;
+    for (int tick = 1; restMs > 0.0; ++tick)
     {
-        ScriptSystem::Update(fixedDeltaMs);
+        if (tick <= step.ticks)
+        {
+            ScriptSystem::Update(step.tickMs);
+        }
+        const bool last = tick >= step.ticks || (IsPaused() && !pausedByInput);
+        const int droppedTicks = std::max(0, step.ticks - tick); // Not 0 only when a script paused
+        const double tweenMs = last ? restMs - droppedTicks * step.tickMs : step.tickMs;
+        TweenSystem::Update(tweenMs);
+        gameDelta += tweenMs;
+        if (last)
+        {
+            break;
+        }
+        restMs -= tweenMs;
     }
 
-    TweenSystem::Update(delta);
     HierarchySystem::Update();
 }
 
@@ -243,40 +291,15 @@ bool Game::ShouldClose()
 
 void Game::RunFixedLoop()
 {
-    LOG_INFO("Starting FIXED loop (60 FPS)");
+    LOG_INFO("Starting FIXED loop ({} ticks per second)", conf.targetFPS);
 
-    // Initialize frame timing with fixed timestep
     FrameTiming timing(FrameTimingMode::FIXED, conf.targetFPS);
     timing.SetVSync(true); // Enable VSync for fixed-speed games
     windowManager->SetVSync(true);
 
     while (!m_core.ShouldClose())
     {
-        // CRITICAL: Poll events first so window appears and responds
-        windowManager->PollEvents();
-
-        // Update frame timing (calculates delta and accumulators)
-        timing.Update();
-        delta = timing.GetDelta();
-
-        // Process input
-        scriptManager->ProcessInput();
-
-        // Update game logic at fixed timestep
-        while (timing.ShouldUpdateFixedStep())
-        {
-            ScriptSystem::Update(timing.GetFixedDelta());
-        }
-
-        // Update animation and hierarchy
-        TweenSystem::Update(delta);
-        HierarchySystem::Update();
-
-        // Render (every frame in fixed mode)
-        Render();
-        m_core.EndFrame();
-
-        // Track FPS for UI display
+        StepFrame(timing);
         TrackFPS();
     }
 
@@ -297,25 +320,14 @@ void Game::RunVariableLoop()
         // CRITICAL: Poll events first so window appears and responds
         windowManager->PollEvents();
 
-        // Update frame timing (calculates delta and accumulators)
-        timing.Update();
-        delta = timing.GetDelta();
-
-        // Sync simulation speed with current setting
         timing.SetSimulationMultiplier(GetSimulationMultiplier());
-
-        // Process input
-        scriptManager->ProcessInput();
-
-        // Update game logic at variable speed
+        timing.Update();
+        int ticks = 0;
         while (timing.ShouldUpdateSimulation())
         {
-            ScriptSystem::Update(timing.GetFixedDelta());
+            ++ticks;
         }
-
-        // Update animation and hierarchy
-        TweenSystem::Update(delta);
-        HierarchySystem::Update();
+        AdvanceSimulation({timing.GetDelta(), timing.GetGameDelta(), ticks, timing.GetFixedDelta()});
 
         // Render at capped framerate (decoupled from simulation)
         if (timing.ShouldRenderFrame())
@@ -347,7 +359,8 @@ void Game::Render()
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     // 0.25 Sky background (optional)
-    SkyBackgroundRenderer::GetInstance().Render(cam, static_cast<float>(delta));
+    // The sky moves with game time: it stops in a pause and speeds up with the game.
+    SkyBackgroundRenderer::GetInstance().Render(cam, static_cast<float>(gameDelta));
 
     // 0.5 Procedural tiled background (optional)
     TiledBackgroundRenderer::GetInstance().Render(cam, static_cast<float>(delta));
@@ -399,44 +412,40 @@ void Game::TrackFPS()
             const char *modeName = (m_gameMode == GameMode::FIXED) ? "FIXED" : "VARIABLE";
             luaState->SetValue("data.gameMode", std::string(modeName));
 
-            if (m_gameMode == GameMode::VARIABLE)
+            const char *speedName;
+            switch (m_simSpeed)
             {
-                // Show speed info for variable mode
-                const char *speedName;
-                switch (m_simSpeed)
-                {
-                case SimulationSpeed::PAUSED:
-                    speedName = "PAUSED";
-                    break;
-                case SimulationSpeed::SLOW:
-                    speedName = "SLOW";
-                    break;
-                case SimulationSpeed::NORMAL:
-                    speedName = "NORMAL";
-                    break;
-                case SimulationSpeed::FAST:
-                    speedName = "FAST";
-                    break;
-                case SimulationSpeed::FASTER:
-                    speedName = "FASTER";
-                    break;
-                case SimulationSpeed::FASTEST:
-                    speedName = "FASTEST";
-                    break;
-                case SimulationSpeed::UNCAPPED:
-                    speedName = "UNCAPPED";
-                    break;
-                default:
-                    speedName = "UNKNOWN";
-                    break;
-                }
-
-                float multiplier = GetSimulationMultiplier();
-                std::string multiplierStr = (multiplier == -1.0f) ? "MAX" : std::to_string(multiplier).substr(0, 3) + "x";
-
-                luaState->SetValue("data.simSpeed", std::string(speedName));
-                luaState->SetValue("data.simMultiplier", multiplierStr);
+            case SimulationSpeed::PAUSED:
+                speedName = "PAUSED";
+                break;
+            case SimulationSpeed::SLOW:
+                speedName = "SLOW";
+                break;
+            case SimulationSpeed::NORMAL:
+                speedName = "NORMAL";
+                break;
+            case SimulationSpeed::FAST:
+                speedName = "FAST";
+                break;
+            case SimulationSpeed::FASTER:
+                speedName = "FASTER";
+                break;
+            case SimulationSpeed::FASTEST:
+                speedName = "FASTEST";
+                break;
+            case SimulationSpeed::UNCAPPED:
+                speedName = "UNCAPPED";
+                break;
+            default:
+                speedName = "UNKNOWN";
+                break;
             }
+
+            float multiplier = GetSimulationMultiplier();
+            std::string multiplierStr = (m_simSpeed == SimulationSpeed::UNCAPPED) ? "MAX" : std::to_string(multiplier).substr(0, 3) + "x";
+
+            luaState->SetValue("data.simSpeed", std::string(speedName));
+            luaState->SetValue("data.simMultiplier", multiplierStr);
 
             // GetRenderedHTML only re-renders if Lua state is dirty
             htmlRenderer->UpdateHTML(reactiveUI.GetRenderedHTML());

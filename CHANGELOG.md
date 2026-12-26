@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Pause and game speed**: Lua can pause, resume and set the speed of any game (`GameManager:TogglePause()`, `GameManager:SetSimulationSpeed(SimulationSpeed.FAST)`). Scripts, tweens and the sky follow game time; input, UI and camera keep running. Demo: `imhotep --config ../res/conf/clock_demo.yaml`
 - **Scene checks and play runs**: `imhotep-scene-inspect --check` (MCP `check_scene`) lists every mistake in a scene with its file and line. `imhotep --play <ticks>` (MCP `play_scene`) plays a scene with no visible window and prints script logs, warnings and errors by tick; the same seed gives the same report
 - **MCP feedback tools**: `capture_editor_view` (PNG of the live editor's viewport or window), `read_editor_timing` (FPS and per-system ms per frame over the last 600 frames) and `capture_game_frame` (runs the game, optionally on a chosen scene, and returns a frame). The game gains `--scene` and `--capture-frame`
 - **Render tests** (#38): golden-image checks of a VaporQube frame and the editor with a selection; `scripts/render-tests.sh` runs them (`--update` refreshes references), writing a reference | actual | diff image on failure. CI runs them with software OpenGL under Xvfb. Seeded scenario runs now seed Lua before the scene loads, so their frames repeat exactly
@@ -49,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Systems loop over packed component arrays with `Registry::ForEach` instead of copying ID lists; entities destroyed mid-loop are dead at once and removed when the loop ends. At 50k entities a tick is about 11% faster (tweens 34%, hierarchy 17%; `imhotep-stress-bench`, #33)
 
 ### Fixed
+- Games ran slower than real time because each frame dropped its fraction of a millisecond: 4% at 60 and 120 Hz, 13% at 144 Hz. VaporQube now runs that much faster at normal speed
+- After a stall, a game no longer runs every missed tick at once; one frame adds at most 250 ms of game time
 - Pressing numpad Enter or Insert crashed the engine. They now arrive as `KP_ENTER` and `INSERT`, and a key without a name arrives as `UNKNOWN`
 - A Lua script that raised an error every tick made healthy scripts skip ticks with "C stack overflow" after about 200 errors
 - Lua's `pairs()` visited string keys in a different order on every run, so seeded runs could differ

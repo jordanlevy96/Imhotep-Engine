@@ -27,8 +27,8 @@ enum class FrameTimingMode
  *
  * Manages:
  * - Delta time calculation between frames
- * - Accumulator logic for fixed timesteps (scripts)
- * - Dual accumulators for variable speed (sim + render)
+ * - Accumulator logic for fixed timesteps (scripts), at any game speed
+ * - A second accumulator for the render rate (VARIABLE mode)
  * - Simple delta-based timing (editor)
  *
  * **Usage:**
@@ -48,7 +48,7 @@ enum class FrameTimingMode
  *   }
  *
  *   // System updates
- *   TweenSystem::Update(timing.GetDelta());
+ *   TweenSystem::Update(timing.GetGameDelta());
  *   HierarchySystem::Update();
  *   Render();
  * }
@@ -59,6 +59,13 @@ enum class FrameTimingMode
 class FrameTiming
 {
 public:
+	/// Most game time one frame may add, in ms. After a stall, or when ticks cost more than they
+	/// cover, the game runs slow instead of falling further behind each frame.
+	static constexpr double MaxGameDelta = 250.0;
+
+	/// Game time covered by @p realMs of real time at @p multiplier speed, up to MaxGameDelta
+	static double GameDelta(double realMs, double multiplier);
+
 	/**
 	 * @brief Construct frame timer for specified mode
 	 * @param mode Timing mode (FIXED, VARIABLE, or SIMPLE)
@@ -76,10 +83,22 @@ public:
 	void Update();
 
 	/**
-	 * @brief Get delta time since last frame in milliseconds
-	 * @return Time elapsed in milliseconds
+	 * @brief Update() with a given frame time instead of the measured one (for tests)
+	 * @param realMs Real time since the last frame, in milliseconds
+	 */
+	void Advance(double realMs);
+
+	/**
+	 * @brief Get real time since last frame in milliseconds
+	 * @return Time elapsed in milliseconds, with its fraction
 	 */
 	double GetDelta() const { return m_delta; }
+
+	/**
+	 * @brief Get game time added by this frame: real time at the current speed, up to MaxGameDelta
+	 * @return Game time in milliseconds; 0 while paused
+	 */
+	double GetGameDelta() const { return m_gameDelta; }
 
 	/**
 	 * @brief Get fixed timestep delta (used for deterministic updates)
@@ -111,9 +130,8 @@ public:
 	bool ShouldRenderFrame();
 
 	/**
-	 * @brief Set simulation speed multiplier (VARIABLE mode only)
+	 * @brief Set simulation speed multiplier; takes effect at the next Update()
 	 * @param multiplier Speed factor (0.0 = paused, 1.0 = normal, 5.0 = 5x)
-	 * @note Ignored in FIXED and SIMPLE modes
 	 */
 	void SetSimulationMultiplier(float multiplier) { m_simMultiplier = multiplier; }
 
@@ -159,15 +177,18 @@ private:
 	double m_targetFPS;       ///< Target FPS for fixed/render timing
 	double m_fixedDelta;      ///< Fixed timestep in milliseconds
 	double m_renderDelta;     ///< Render frame time in milliseconds
-	double m_delta = 0.0;     ///< Current frame delta in milliseconds
-	double m_accumulator = 0.0;       ///< Main accumulator (FIXED mode)
-	double m_simAccumulator = 0.0;    ///< Simulation accumulator (VARIABLE mode)
+	double m_delta = 0.0;     ///< Current frame's real time in milliseconds
+	double m_gameDelta = 0.0; ///< Current frame's game time in milliseconds
+	double m_accumulator = 0.0;       ///< Game time not yet covered by a tick
 	double m_renderAccumulator = 0.0; ///< Render accumulator (VARIABLE mode)
-	float m_simMultiplier = 1.0f;     ///< Simulation speed (VARIABLE mode)
+	float m_simMultiplier = 1.0f;     ///< Simulation speed
 	bool m_vsyncEnabled = true;       ///< Whether VSync is active
-	bool m_simulationStepConsumed = false;  ///< Tracks if ShouldUpdateSimulation consumed a step
-	bool m_renderStepConsumed = false;      ///< Tracks if ShouldRenderFrame consumed a step
 
-	std::chrono::high_resolution_clock::time_point m_prevTime;
-	std::chrono::high_resolution_clock::time_point m_frameStart;
+	/// Never jumps when the system time is set, unlike high_resolution_clock on Linux
+	using Clock = std::chrono::steady_clock;
+	Clock::time_point m_prevTime;
+	Clock::time_point m_frameStart;
+
+	/// Take one tick from the accumulator if it holds one
+	bool ConsumeTick();
 };

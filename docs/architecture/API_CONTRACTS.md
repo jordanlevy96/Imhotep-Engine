@@ -84,6 +84,29 @@ Always check liveness when retaining IDs across destruction. Duplicate registrat
 
 Each frame (`Game::StepFrame`, `Game::Render`, `Game::EndFrame`) processes input and scripts, updates tweens, computes world transforms, renders the world, composites the HTML UI, and polls/swaps through `EngineCore`. `HierarchySystem::Update` must precede render consumers because `RenderSystem` reads `WorldTransform` rather than rebuilding parent transforms itself.
 
+### Pause and game speed
+
+Game time is real time multiplied by the current speed. A faster speed runs more script ticks per frame, each the same length as at normal speed, so game logic needs no changes.
+
+```lua
+GameManager:SetSimulationSpeed(SimulationSpeed.FAST)  -- PAUSED, SLOW 0.5x, NORMAL, FAST 2x, FASTER 3x, FASTEST 5x, UNCAPPED
+GameManager:TogglePause()                             -- also Pause(), Resume() and IsPaused()
+GameManager:GetSimulationMultiplier()                 -- 2.0 at FAST, 0.0 while paused
+```
+
+`Resume` goes back to the speed before the pause. Setting any speed also ends a pause.
+
+| While paused | |
+|---|---|
+| Stops | Script `process`, tweens, the sky background |
+| Keeps running | `HandleInput`, UI events and `RefreshUI`, the camera, world transforms, drawing |
+
+- `process(delta)` always gets one tick's length. `GameManager.delta` is the frame's real time in ms, for things that should not follow the game's speed, such as the camera.
+- A pause made in `process` takes effect once that tick and its tweens are done.
+- One frame adds at most 250 ms of game time (`FrameTiming::MaxGameDelta`), so a stall is not caught up afterwards and a tick rate the computer can't keep up with slows the game down instead of freezing it.
+
+To try it, from `build/`: `./imhotep --config ../res/conf/clock_demo.yaml`.
+
 ## Contract boundaries
 
 - C++ owns platform integration, rendering, ECS storage, resource lifetime, and bindings.

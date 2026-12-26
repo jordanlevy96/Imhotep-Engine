@@ -44,6 +44,7 @@ The check covers YAML and scene structure, component types and fields, missing f
 
 - **Repeatable**: the same scene, ticks and `--play-seed` (default 1) give the same report, so two reports can be compared with `diff`. Keep it that way: no `os.time()` or `os.clock()` in game logic, and no `pairs()` over keys that are tables or functions, whose order still varies. String and number keys are safe.
 - **Test a rule**: add a scene with an extra `LuaScript` object that sets things up, calls `log_error(...)` when something is wrong, and `GameManager.window:CloseWindow()` when it's done. Play runs send no keys or clicks.
+- **Pause and speed**: a tick is one tick at any `SetSimulationSpeed`. A play run ends early if the game pauses itself, because no input will resume it.
 - **Repeats**: a message logged on consecutive ticks is written once and counted at the end.
 - **Needs OpenGL**: loading compiles shaders, so headless Linux needs `xvfb-run -a`. To see the scene, use `--capture-frame`.
 

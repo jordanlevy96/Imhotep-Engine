@@ -93,6 +93,19 @@ def test_scenes_made_for_one_case() -> None:
         code, report = play("--play", "400", scene="scenes/close.yaml", cwd=root / "build")
         require(code == 0 and "result: OK, 25 of 400 ticks (the game closed itself), 0 errors" in report, report)
 
+        clock = ("--config", "../res/conf/clock_demo.yaml", "--play", "400")
+        code, normal = play(*clock, cwd=root / "build")
+        require(code == 0 and "tween 3 done at tick " in normal, normal)
+        demo = scenes / "tests/ClockDemo.yaml"
+        line = 'script: "scripts/tests/ClockDemo.lua"\n'
+        original = demo.read_text()
+        require(line in original, "ClockDemo.yaml no longer attaches ClockDemo.lua")
+        demo.write_text(original.replace(line, line + "          speed: FASTEST\n"))
+        require(play(*clock, cwd=root / "build")[1] == normal, "the speed setting changed what the same ticks do")
+        demo.write_text(original.replace(line, line + "          pauseAtTick: 90\n"))
+        code, report = play(*clock, cwd=root / "build")
+        require(code == 0 and "result: OK, 90 of 400 ticks (the game paused itself), 0 errors" in report, report)
+
         (scenes / "name.yaml").write_text(
             f"scene:\n  objects:\n    - name: Mover\n      components:\n        - {script} }}\n")
         code, report = play("--play", "10", scene="scenes/name.yaml", cwd=root / "build")

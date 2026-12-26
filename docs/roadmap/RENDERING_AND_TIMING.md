@@ -14,23 +14,20 @@ Keep one ECS simulation, independent of rendering, with one 3D transform. Treat 
 | Camera | Perspective only, owned by `Game` (`Game::cam`), not an ECS entity. The only orthographic projection is in `SplashScreen`. | `include/Camera.h`, `src/Camera.cpp` |
 | Rendering | One forward path: each `RenderComponent` entity gets its own shader bind and draw call. | `src/systems/RenderSystem.cpp` |
 | 2D | No sprites. `Mesh` has no texture coordinates. VaporQube plays on the X/Y plane at `z = 0` with cubes. | `src/util/Mesh.cpp`, `res/games/vaporqube/scripts/` |
-| Loop | Lua `process` runs on a fixed 60 Hz tick; tweens, hierarchy and render run once per frame. No physics. | `src/controllers/Game.cpp`, `src/util/FrameTiming.cpp` |
+| Loop | Lua `process` runs on a fixed 60 Hz tick; hierarchy and render run once per frame, tweens after each tick and once per frame. No physics. | `src/controllers/Game.cpp`, `src/util/FrameTiming.cpp` |
 
 Already in line with the target: simulation is separate from drawing, game logic is on a fixed tick, and VaporQube has a seeded scenario test (`src/games/vaporqube/VaporQubeTests.cpp`).
 
 ## Gaps
 
-- **Whole-millisecond delta.** `FrameTiming::Update` uses `duration_cast<milliseconds>`, so each frame drops its fractional time. Expected effect at 60 fps: logic runs a few percent slow and some frames run no tick.
-- **No tick cap.** `ShouldUpdateFixedStep` has no maximum steps per frame, so a long stall can snowball.
-- **Tweens on frame time.** `TweenSystem::Update` takes the frame delta, outside the fixed tick.
 - **Input once per frame.** `ProcessInput` runs before the tick loop, so several ticks in one frame share one input sample.
-- **Unused VARIABLE mode.** Nothing calls `Game::SetGameMode` or `SetSimulationSpeed`. If enabled, the `UNCAPPED` branch of `ShouldUpdateSimulation` resets its step counter whenever the clock moves, so it would not stop.
+- **Unused VARIABLE mode.** Nothing calls `Game::SetGameMode`. Pause and speed work in the normal loop, so this mode only adds drawing at a separate rate.
 - **Per-draw overhead.** `RenderEntity<RenderComponent>` copies the component (including its uniform map) and rebuilds the view matrix for every entity. No sorting, batching or instancing.
 
 ## Suggested order
 
 1. **Orthographic camera** (small). Add a projection mode to `Camera` with `SetOrthographic`, expose it to Lua, and let the editor viewport switch modes.
-2. **Timing fixes** (small). Keep fractional milliseconds, cap ticks per frame, move tweens onto the tick (or document them as visual-only), and fix or remove VARIABLE mode.
+2. **Timing fixes** (small). Done: fractional milliseconds, a limit per frame, pause and speed ([game time](../architecture/API_CONTRACTS.md#pause-and-game-speed)). Left: decide whether VARIABLE mode is worth keeping.
 3. **Sprites** (medium). Load texture coordinates in `Mesh`, add a shared quad mesh and a sprite component (texture, source rect, tint), and draw sprites sorted by depth. Reuse `ResourceManager` and the existing shader path.
 4. **Batching** (medium to large, only when counts grow). Compute the view matrix once per frame, stop copying `RenderComponent`, then instance draws per mesh and shader.
 

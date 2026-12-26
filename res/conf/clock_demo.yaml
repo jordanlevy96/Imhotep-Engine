@@ -1,0 +1,18 @@
+# Manual test page for pause and game speed. From build/: ./imhotep --config ../res/conf/clock_demo.yaml
+input:
+  scriptPath: input.lua
+
+game:
+  resourcePath: ../res/
+  logPath: ../logs/clock_demo.log
+  appName: Game clock demo
+  scenePath: scenes/tests/ClockDemo.yaml
+  htmlPath: ui/templates/clock_demo.html
+  cssPath: ui/styles/clock_demo.css
+  luaStatePath: ui/state/clock_demo.lua
+  templateName: ClockDemo
+
+window:
+  targetFPS: 60
+  windowWidth: 1000
+  windowHeight: 600

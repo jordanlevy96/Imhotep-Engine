@@ -525,6 +525,10 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-registry-iteration-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.registry-iteration COMMAND imhotep-registry-iteration-tests)
 
+    add_executable(imhotep-game-clock-tests "tests/GameClockTests.cpp")
+    target_link_libraries(imhotep-game-clock-tests PRIVATE imhotep_test_support core)
+    add_test(NAME engine.game-clock COMMAND imhotep-game-clock-tests)
+
     add_executable(imhotep-script-manager-shutdown-tests
         "tests/ScriptManagerShutdownTests.cpp"
     )

@@ -566,7 +566,7 @@ bool RunScenarioTest(Game &game, std::uint32_t seed, const std::string &captureD
         }
 
         game.scriptManager->ProcessInput();
-        game.delta = simulationStepMs;
+        game.delta = game.gameDelta = simulationStepMs;
         ScriptSystem::Update(simulationStepMs);
         TweenSystem::Update(simulationStepMs);
         HierarchySystem::Update();
@@ -664,7 +664,7 @@ bool RunScenarioTest(Game &game, std::uint32_t seed, const std::string &captureD
                 return fail("window closed while preparing the gameplay background for capture");
             }
 
-            game.delta = simulationStepMs;
+            game.delta = game.gameDelta = simulationStepMs;
             game.Render();
             game.EndFrame();
 

@@ -1,0 +1,44 @@
+# Pause and game speed: one cube moved by script ticks, one by a tween. Used by res/conf/clock_demo.yaml
+# and tests/PlayRunTests.py.
+name: "ClockDemo"
+
+capabilities:
+  ui: true
+  input: true
+
+scripts:
+  - "scripts/tests/ClockDemoInput.lua"
+
+scene:
+  objects:
+    - name: "Light"
+      transform:
+        pos: { x: 4, y: 14, z: 26 }
+      components:
+        - type: "RenderComponent"
+          shader: "Basic.shader"
+          model: "cube.obj"
+
+    - name: "TweenCube"
+      transform:
+        pos: { x: -6, y: -2.5, z: 0 }
+        scale: { x: 1.2, y: 1.2, z: 1.2 }
+        color: { r: 0.95, g: 0.45, b: 0.35 }
+      components:
+        - type: "Lighting"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+          light: "Light"
+
+    - name: "ClockDemo"
+      transform:
+        pos: { x: -6, y: 1, z: 0 }
+        scale: { x: 1.2, y: 1.2, z: 1.2 }
+        color: { r: 0.35, g: 0.65, b: 0.95 }
+      components:
+        - type: "Lighting"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+          light: "Light"
+        - type: "LuaScript"
+          script: "scripts/tests/ClockDemo.lua"
