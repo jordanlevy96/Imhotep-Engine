@@ -52,6 +52,15 @@ namespace TransformUtils
     glm::mat4 calculateMatrix(Transform transform);
 
     /**
+     * @brief Matrix that turns a mesh's normals into world space, for lighting
+     * @param world World matrix of the entity
+     * @return The inverse transpose of the upper 3x3 up to a positive factor, so normalize the result.
+     *         Normals stay perpendicular to their faces under rotation, uneven scale and mirroring.
+     * @note Defined for a zero scale too, where an inverse is not
+     */
+    glm::mat3 calculateNormalMatrix(const glm::mat4 &world);
+
+    /**
      * @brief Translate entity and all children by offset
      * @param entity Entity ID to translate
      * @param translation Translation vector in world space

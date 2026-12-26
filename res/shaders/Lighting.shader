@@ -9,14 +9,14 @@ out vec3 FragPos;
 out vec3 Normal;
 
 uniform mat4 model;
+uniform mat3 normalMatrix;
 uniform mat4 view;
 uniform mat4 projection;
 
 void main()
 {
     FragPos = vec3(model * vec4(aPos, 1.0));
-    // Normal = mat3(transpose(inverse(model))) * aNormal; // this is an expensive call but will fix issues that arise from non-uniform scaling
-    Normal = aNormal;
+    Normal = normalMatrix * aNormal;
     // TexCoord = aTexCoord;
     gl_Position = projection * view * vec4(FragPos, 1.0f);
 }

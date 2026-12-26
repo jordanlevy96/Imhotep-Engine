@@ -690,6 +690,12 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --render-capture @OUT_DIR@/editor.ppm --render-capture-select Cube1
         CAPTURE_FILE editor.ppm)
 
+    # Lit shapes, turned 120 degrees: lighting must follow the rotation.
+    imhotep_add_render_test(graphics-demo
+        TARGET imhotep
+        ARGS --config ../res/conf/graphics_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 160
+        CAPTURE_FILE demo.png)
+
     # Play runs with a log (--play). Draws nothing, but loading needs OpenGL, so it runs with the render tests.
     if(Python3_Interpreter_FOUND)
         add_test(NAME render.play-runs
