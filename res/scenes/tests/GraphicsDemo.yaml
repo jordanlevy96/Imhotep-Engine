@@ -1,0 +1,79 @@
+# Lit shapes turning in place. Used by res/conf/graphics_demo.yaml and the render.graphics-demo test.
+name: "GraphicsDemo"
+
+capabilities:
+  input: true
+
+scripts:
+  - "scripts/tests/GraphicsDemoInput.lua"
+
+scene:
+  objects:
+    - name: "Light"
+      transform:
+        pos: { x: -8, y: 14, z: 12 }
+      components:
+        - type: "RenderComponent"
+          shader: "Basic.shader"
+          model: "cube.obj"
+
+    - name: "Floor"
+      transform:
+        pos: { x: 0, y: -2.6, z: 0 }
+        scale: { x: 9, y: 0.2, z: 5 }
+        color: { r: 0.62, g: 0.62, b: 0.66 }
+      components:
+        - type: "Lighting"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+          light: "Light"
+
+    - name: "Cube"
+      transform:
+        pos: { x: -5.4, y: 0, z: 0 }
+        scale: { x: 1.3, y: 1.3, z: 1.3 }
+        color: { r: 0.90, g: 0.30, b: 0.25 }
+      components:
+        - type: "Lighting"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+          light: "Light"
+
+    - name: "Slab"
+      transform:
+        pos: { x: -1.8, y: 0, z: 0 }
+        scale: { x: 0.35, y: 1.7, z: 1.1 }
+        color: { r: 0.25, g: 0.70, b: 0.45 }
+      components:
+        - type: "Lighting"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+          light: "Light"
+
+    - name: "Octahedron"
+      transform:
+        pos: { x: 1.8, y: 0, z: 0 }
+        scale: { x: 1.6, y: 1.6, z: 1.6 }
+        color: { r: 0.95, g: 0.70, b: 0.25 }
+      components:
+        - type: "Lighting"
+          shader: "Lighting.shader"
+          model: "octahedron.obj"
+          light: "Light"
+
+    - name: "OutlinedCube"
+      transform:
+        pos: { x: 5.4, y: 0, z: 0 }
+        scale: { x: 1.3, y: 1.3, z: 1.3 }
+        color: { r: 0.30, g: 0.55, b: 0.95 }
+      components:
+        - type: "Lighting"
+          shader: "OutlinedCube.shader"
+          model: "cube.obj"
+          light: "Light"
+
+    - name: "GraphicsDemo"
+      components:
+        - type: "LuaScript"
+          script: "scripts/tests/GraphicsDemo.lua"
+          degreesPerTick: 0.75

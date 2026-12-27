@@ -6,16 +6,19 @@ layout (location = 1) in vec3 aNormal;
 out vec3 FragPos;
 out vec3 Normal;
 out vec3 LocalPos;
+out vec3 LocalNormal;
 
 uniform mat4 model;
+uniform mat3 normalMatrix;
 uniform mat4 view;
 uniform mat4 projection;
 
 void main()
 {
     FragPos = vec3(model * vec4(aPos, 1.0));
-    Normal = aNormal;
+    Normal = normalMatrix * aNormal;
     LocalPos = aPos;
+    LocalNormal = aNormal;
     gl_Position = projection * view * vec4(FragPos, 1.0f);
 }
 
@@ -26,6 +29,7 @@ out vec4 FragColor;
 in vec3 Normal;
 in vec3 FragPos;
 in vec3 LocalPos;
+in vec3 LocalNormal;
 
 uniform vec4 objectColor;
 uniform vec3 lightColor;
@@ -63,7 +67,7 @@ void main()
     float outlineThreshold = 0.3;  // Adjust this to control outline thickness (lower = thicker)
     float outlineIntensity = smoothstep(outlineThreshold, outlineThreshold + 0.1, edgeFactor);
 
-    vec3 absNorm = abs(norm);
+    vec3 absNorm = abs(LocalNormal);
     float maxAbsPos = max(max(abs(LocalPos.x), abs(LocalPos.y)), abs(LocalPos.z));
     vec3 unitPos = LocalPos / maxAbsPos;
     vec2 faceUV = vec2(unitPos.x, unitPos.y);

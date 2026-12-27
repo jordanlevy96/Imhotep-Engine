@@ -1,9 +1,25 @@
-/** @file RegistryLightingTests.cpp Named light lookup for Registry::AttachLighting. */
+/** @file RegistryLightingTests.cpp Named light lookup for Registry::AttachLighting, and the normals lighting uses. */
 
 #include "controllers/Registry.h"
+#include "support/GlmToString.h"
 #include "support/LoggedTestMain.h"
+#include "util/TransformUtils.h"
 
 #include <filesystem>
+
+namespace
+{
+    glm::vec3 WorldNormal(const Transform &transform, const glm::vec3 &normal)
+    {
+        const glm::mat4 world = TransformUtils::calculateMatrix(transform);
+        return glm::normalize(TransformUtils::calculateNormalMatrix(world) * normal);
+    }
+
+    bool Near(const glm::vec3 &a, const glm::vec3 &b)
+    {
+        return glm::distance(a, b) < 1e-5f;
+    }
+}
 
 int main(int argc, char **argv)
 {
@@ -29,4 +45,41 @@ TEST_CASE("AttachLighting finds a live light by name")
     registry.DestroyEntity(sun);
     EntityID other = registry.RegisterEntity("other");
     CHECK_MESSAGE(!Registry::AttachLighting(other, "sun"), "destroyed light must not be attached");
+}
+
+TEST_CASE("Normals turn with the object")
+{
+    Transform transform;
+    transform.Pos = glm::vec3(3.0f, -2.0f, 7.0f);
+    transform.Rotation = glm::angleAxis(glm::radians(90.0f), EulerAngles::Yaw);
+
+    const glm::vec3 turned = WorldNormal(transform, glm::vec3(0.0f, 0.0f, 1.0f));
+    CHECK_MESSAGE(Near(turned, glm::vec3(1.0f, 0.0f, 0.0f)), "front face must point right after a quarter turn: ", turned);
+}
+
+TEST_CASE("Normals stay perpendicular to a face under uneven scale, mirroring and rotation")
+{
+    // A face through these two edges, as on a tetrahedron.
+    const glm::vec3 edgeA(1.0f, -1.0f, 0.0f);
+    const glm::vec3 edgeB(0.0f, -1.0f, 1.0f);
+    const glm::vec3 normal = glm::normalize(glm::vec3(1.0f, 1.0f, 1.0f));
+
+    for (const glm::vec3 &scale : {glm::vec3(1.0f), glm::vec3(4.0f, 0.5f, 1.0f), glm::vec3(-1.0f, 2.0f, 1.0f)})
+    {
+        CAPTURE(scale);
+        Transform transform;
+        transform.Scale = scale;
+        transform.Rotation = glm::angleAxis(glm::radians(35.0f), glm::normalize(glm::vec3(0.25f, 1.0f, 0.0f)));
+        const glm::mat3 world(TransformUtils::calculateMatrix(transform));
+        const glm::vec3 worldNormal = WorldNormal(transform, normal);
+        CHECK(std::abs(glm::dot(worldNormal, glm::normalize(world * edgeA))) < 1e-5f);
+        CHECK(std::abs(glm::dot(worldNormal, glm::normalize(world * edgeB))) < 1e-5f);
+        CHECK_MESSAGE(glm::dot(worldNormal, world * normal) > 0.0f, "normal must keep pointing out of the object");
+    }
+}
+
+TEST_CASE("Normals of an object scaled to nothing are finite")
+{
+    const glm::mat3 matrix = TransformUtils::calculateNormalMatrix(glm::mat4(0.0f));
+    CHECK(matrix == glm::mat3(0.0f));
 }

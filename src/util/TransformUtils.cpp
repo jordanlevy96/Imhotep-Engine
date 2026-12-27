@@ -52,3 +52,14 @@ glm::mat4 TransformUtils::calculateMatrix(Transform transform)
 
     return translation * rotation * scaling;
 }
+
+glm::mat3 TransformUtils::calculateNormalMatrix(const glm::mat4 &world)
+{
+    const glm::vec3 x(world[0]);
+    const glm::vec3 y(world[1]);
+    const glm::vec3 z(world[2]);
+
+    // The cofactor matrix is the inverse transpose times the determinant.
+    const glm::mat3 cofactor(glm::cross(y, z), glm::cross(z, x), glm::cross(x, y));
+    return glm::dot(x, cofactor[0]) < 0.0f ? -cofactor : cofactor;
+}

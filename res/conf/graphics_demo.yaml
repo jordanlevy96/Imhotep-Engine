@@ -1,0 +1,15 @@
+# Shapes that turn under one light, to look at lighting and edges. From build/: ./imhotep --config ../res/conf/graphics_demo.yaml
+game:
+  resourcePath: ../res/
+  logPath: ../logs/graphics_demo.log
+  appName: Graphics demo
+  scenePath: scenes/tests/GraphicsDemo.yaml
+  htmlPath: ui/templates/graphics_demo.html
+  cssPath: ui/styles/graphics_demo.css
+  luaStatePath: ui/state/graphics_demo.lua
+  templateName: GraphicsDemo
+
+window:
+  targetFPS: 60
+  windowWidth: 1000
+  windowHeight: 600
