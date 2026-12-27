@@ -83,8 +83,8 @@ TEST_CASE_FIXTURE(RuntimeContractFixture, "The real VaporQube modules load and i
     SceneLoader loader;
     REQUIRE_MESSAGE(loader.LoadScripts("games/vaporqube/scenes/Scene.yaml"), "real VaporQube module startup failed");
     CHECK_MESSAGE(loader.IsLoaded(), "wrong shared module count");
-    CHECK_MESSAGE(loader.GetModules().size() == 5, "wrong shared module count");
-    for (const auto *role : {"constants", "data", "entity", "game", "input"})
+    CHECK_MESSAGE(loader.GetModules().size() == 6, "wrong shared module count");
+    for (const auto *role : {"constants", "data", "entity", "game", "input", "music"})
         CHECK_MESSAGE(lua["SceneModules"][role].get<sol::object>().is<sol::table>(), "missing initialized module role");
     for (const auto &module : loader.GetModules())
     {
@@ -97,6 +97,7 @@ TEST_CASE_FIXTURE(RuntimeContractFixture, "The real VaporQube modules load and i
     }
     CHECK_MESSAGE(loader.GetContext()->HasCapability("ui"), "capabilities lost");
     CHECK_MESSAGE(loader.GetContext()->HasCapability("input"), "capabilities lost");
+    CHECK_MESSAGE(loader.GetContext()->HasCapability("audio"), "capabilities lost");
 }
 
 TEST_CASE_FIXTURE(RuntimeContractFixture, "Partial transforms mean the same to the editor and the runtime")

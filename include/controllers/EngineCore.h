@@ -9,6 +9,7 @@
 #pragma once
 
 #include "Camera.h"
+#include "controllers/AudioManager.h"
 #include "controllers/WindowManager.h"
 #include "controllers/Registry.h"
 #include "controllers/ScriptManager.h"
@@ -104,7 +105,6 @@ public:
     /**
      * @brief Initialize audio engine (non-fatal, game continues without audio)
      * @return true if audio initialized successfully, false otherwise
-     * @note Always returns gracefully; audio failure does not prevent engine startup
      */
     bool InitializeAudio();
 
@@ -200,6 +200,12 @@ public:
      */
     void SetSceneOverride(const std::string &scenePath) { m_sceneOverride = scenePath; }
 
+    /**
+     * @brief Turn on audio and choose where it goes (call before Initialize). Without this, as in the editor,
+     *        there is no audio and scripts that play sound do nothing
+     */
+    void SetAudioOutput(AudioOutput output) { m_audioOutput = output; }
+
     // Accessor methods for subsystems
     WindowManager *GetWindowManager() const { return m_windowManager; }
     HTMLRendererMT *GetHTMLRenderer() const { return m_htmlRenderer; }
@@ -243,6 +249,7 @@ private:
     bool m_isShutdown = false;
     std::optional<std::uint32_t> m_luaRandomSeed;
     std::string m_sceneOverride;
+    std::optional<AudioOutput> m_audioOutput; ///< Empty = no audio
 
     // Input handler ID for UI click forwarding
     size_t m_uiClickHandlerId = std::numeric_limits<size_t>::max();

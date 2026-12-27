@@ -1,23 +1,6 @@
 /**
  * @file AudioManager.cpp
  * @brief Singleton audio controller implementation using miniaudio
- * @lines ~200
- *
- * Purpose: Provides music streaming and SFX playback via miniaudio.
- * All methods no-op gracefully if audio initialization fails.
- *
- * Key functions:
- * - Initialize() - Create ma_engine + SFX sound group (line ~30, ~30 lines)
- * - Shutdown() - Release all audio resources (line ~60, ~25 lines)
- * - PlayMusic() - Stream music file with looping (line ~85, ~30 lines)
- * - StopMusic() - Stop and release current music (line ~115, ~15 lines)
- * - PauseMusic() / ResumeMusic() - Pause/resume control (line ~130, ~20 lines)
- * - PlaySFX() - Fire-and-forget sound effect (line ~150, ~15 lines)
- * - SetMasterVolume/SetMusicVolume/SetSFXVolume - Volume control (line ~165, ~30 lines)
- * - SetMuted() - Mute toggle (line ~195, ~10 lines)
- *
- * @note miniaudio manages its own audio thread. This file only calls into
- *       the miniaudio API from the main thread.
  */
 
 #define MINIAUDIO_IMPLEMENTATION
@@ -26,14 +9,36 @@
 #include "controllers/AudioManager.h"
 #include "util/Logger.h"
 
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <filesystem>
+
+namespace
+{
+    float ClampVolume(float volume)
+    {
+        return std::isfinite(volume) ? std::clamp(volume, 0.0f, 1.0f) : 0.0f;
+    }
+
+    bool IsPlayable(const std::filesystem::path &file)
+    {
+        std::string extension = file.extension().string();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return extension == ".wav" || extension == ".flac" || extension == ".mp3";
+    }
+}
+
 AudioManager::AudioManager() = default;
 
 AudioManager::~AudioManager()
 {
-    Shutdown();
+    // Not Shutdown(): the logger may already be gone when static objects are destroyed.
+    Release();
 }
 
-bool AudioManager::Initialize()
+bool AudioManager::Initialize(AudioOutput output)
 {
     if (m_initialized)
     {
@@ -41,15 +46,48 @@ bool AudioManager::Initialize()
         return true;
     }
 
-    m_engine = std::make_unique<ma_engine>();
-
+    m_output = output;
+    m_pendingFrames = 0.0;
     ma_engine_config engineConfig = ma_engine_config_init();
-    ma_result result = ma_engine_init(&engineConfig, m_engine.get());
+    ma_result result = MA_SUCCESS;
+    if (output == AudioOutput::Silent)
+    {
+        // No device and no threads, so the same calls always give the same sound.
+        ma_resource_manager_config loaderConfig = ma_resource_manager_config_init();
+        loaderConfig.decodedFormat = ma_format_f32;
+        loaderConfig.decodedSampleRate = SilentSampleRate;
+        loaderConfig.jobThreadCount = 0;
+        loaderConfig.flags = MA_RESOURCE_MANAGER_FLAG_NO_THREADING;
+        m_silentLoader = std::make_unique<ma_resource_manager>();
+        result = ma_resource_manager_init(&loaderConfig, m_silentLoader.get());
+        if (result != MA_SUCCESS)
+        {
+            m_silentLoader.reset();
+        }
+        engineConfig.pResourceManager = m_silentLoader.get();
+        engineConfig.noDevice = MA_TRUE;
+        engineConfig.channels = 2;
+        engineConfig.sampleRate = SilentSampleRate;
+    }
+
+    if (result == MA_SUCCESS)
+    {
+        m_engine = std::make_unique<ma_engine>();
+        result = ma_engine_init(&engineConfig, m_engine.get());
+        if (result != MA_SUCCESS)
+        {
+            m_engine.reset();
+        }
+    }
     if (result != MA_SUCCESS)
     {
         LOG_WARNING("AudioManager: Failed to initialize audio engine (error {}). Game will continue without audio.", static_cast<int>(result));
-        m_engine.reset();
+        Release();
         return false;
+    }
+    if (output == AudioOutput::Device && ma_engine_get_device(m_engine.get())->pContext->backend == ma_backend_null)
+    {
+        LOG_WARNING("AudioManager: No sound device found. The game plays without sound.");
     }
 
     // Create SFX sound group for volume routing
@@ -61,6 +99,7 @@ bool AudioManager::Initialize()
         m_sfxGroup.reset();
         // Continue without SFX group - SFX will play at engine volume
     }
+    ApplySFXVolume();
 
     m_initialized = true;
     LOG_INFO("INIT - AudioManager: SUCCESS");
@@ -73,7 +112,12 @@ void AudioManager::Shutdown()
     {
         return;
     }
+    Release();
+    LOG_INFO("SHUTDOWN - AudioManager");
+}
 
+void AudioManager::Release()
+{
     // Stop and release music
     if (m_currentMusic)
     {
@@ -94,16 +138,76 @@ void AudioManager::Shutdown()
         ma_engine_uninit(m_engine.get());
         m_engine.reset();
     }
+    if (m_silentLoader)
+    {
+        ma_resource_manager_uninit(m_silentLoader.get());
+        m_silentLoader.reset();
+    }
 
     m_initialized = false;
-    LOG_INFO("SHUTDOWN - AudioManager");
 }
 
-void AudioManager::PlayMusic(const std::string &filePath)
+void AudioManager::Update(double realMs, std::vector<float> *mixed)
+{
+    if (mixed)
+    {
+        mixed->clear();
+    }
+    if (!m_initialized || m_output != AudioOutput::Silent || !(realMs > 0.0))
+    {
+        return;
+    }
+
+    m_pendingFrames += realMs * SilentSampleRate / 1000.0;
+    ma_uint64 frames = static_cast<ma_uint64>(m_pendingFrames);
+    m_pendingFrames -= static_cast<double>(frames);
+    float block[2 * 480];
+    while (frames > 0)
+    {
+        // Load the next piece of streamed music before the mixer asks for it.
+        while (ma_resource_manager_process_next_job(m_silentLoader.get()) == MA_SUCCESS)
+        {
+        }
+        const ma_uint64 count = std::min<ma_uint64>(frames, 480);
+        ma_engine_read_pcm_frames(m_engine.get(), block, count, nullptr);
+        if (mixed)
+        {
+            mixed->insert(mixed->end(), block, block + 2 * count);
+        }
+        frames -= count;
+    }
+}
+
+std::vector<std::string> AudioManager::ListPlayable(const std::string &folder)
+{
+    std::vector<std::string> files;
+    std::error_code error;
+    for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error))
+    {
+        const std::filesystem::path &file = it->path();
+        std::error_code ignored;
+        if (!it->is_regular_file(ignored) || file.filename().string().front() == '.')
+        {
+            continue;
+        }
+        if (IsPlayable(file))
+        {
+            files.push_back(file.filename().string());
+        }
+        else
+        {
+            LOG_WARNING("AudioManager: Can't play '{}'. Use WAV, FLAC or MP3.", file.string());
+        }
+    }
+    std::sort(files.begin(), files.end());
+    return files;
+}
+
+bool AudioManager::PlayMusic(const std::string &filePath)
 {
     if (!m_initialized)
     {
-        return;
+        return false;
     }
 
     // Stop existing music
@@ -113,7 +217,7 @@ void AudioManager::PlayMusic(const std::string &filePath)
     ma_result result = ma_sound_init_from_file(
         m_engine.get(),
         filePath.c_str(),
-        MA_SOUND_FLAG_STREAM,
+        MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION | MA_SOUND_FLAG_NO_PITCH, // Played exactly as recorded
         nullptr, // no sound group for music (direct to engine)
         nullptr, // no fence
         m_currentMusic.get());
@@ -122,7 +226,7 @@ void AudioManager::PlayMusic(const std::string &filePath)
     {
         LOG_ERROR("AudioManager: Failed to load music '{}' (error {})", filePath, static_cast<int>(result));
         m_currentMusic.reset();
-        return;
+        return false;
     }
 
     ma_sound_set_looping(m_currentMusic.get(), MA_TRUE);
@@ -130,6 +234,7 @@ void AudioManager::PlayMusic(const std::string &filePath)
     ma_sound_start(m_currentMusic.get());
 
     LOG_INFO("AudioManager: Playing music '{}'", filePath);
+    return true;
 }
 
 void AudioManager::StopMusic()
@@ -184,20 +289,20 @@ void AudioManager::PlaySFX(const std::string &filePath)
 
 void AudioManager::SetMasterVolume(float volume)
 {
-    m_masterVolume = volume;
+    m_masterVolume = ClampVolume(volume);
     ApplyMusicVolume();
     ApplySFXVolume();
 }
 
 void AudioManager::SetMusicVolume(float volume)
 {
-    m_musicVolume = volume;
+    m_musicVolume = ClampVolume(volume);
     ApplyMusicVolume();
 }
 
 void AudioManager::SetSFXVolume(float volume)
 {
-    m_sfxVolume = volume;
+    m_sfxVolume = ClampVolume(volume);
     ApplySFXVolume();
 }
 

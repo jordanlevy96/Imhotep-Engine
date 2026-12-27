@@ -539,6 +539,11 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-registry-iteration-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.registry-iteration COMMAND imhotep-registry-iteration-tests)
 
+    add_executable(imhotep-audio-tests "tests/AudioManagerTests.cpp")
+    target_link_libraries(imhotep-audio-tests PRIVATE imhotep_test_support core)
+    target_compile_definitions(imhotep-audio-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    add_test(NAME engine.audio COMMAND imhotep-audio-tests)
+
     add_executable(imhotep-game-clock-tests "tests/GameClockTests.cpp")
     target_link_libraries(imhotep-game-clock-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.game-clock COMMAND imhotep-game-clock-tests)

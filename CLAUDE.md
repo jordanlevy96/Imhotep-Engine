@@ -147,6 +147,7 @@ res/
       conf/       settings.yaml
       scenes/     Scene.yaml
       scripts/    Game*.lua
+      audio/      music/ (first file loops; files are gitignored), sfx/
       ui/         templates/game.html, styles/game.css, state/game.lua
 external/         Third-party submodules
 docs/

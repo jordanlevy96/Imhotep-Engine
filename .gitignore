@@ -62,6 +62,10 @@ logs/
 # Generated terrain tiles (large binary assets)
 res/terrain/
 
+# Music is dropped in locally until a track is chosen; `git add -f` commits one
+res/games/vaporqube/audio/music/*
+!res/games/vaporqube/audio/music/.gitkeep
+
 # Temporary files
 # Debug captures written to the repo root
 /*.png

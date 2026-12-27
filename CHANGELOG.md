@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Music and sound effects**: Lua plays looping music and one-off sounds with volume, mute and pause ([Audio](docs/architecture/API_CONTRACTS.md#audio)), through miniaudio. VaporQube loops a WAV, FLAC or MP3 dropped in `res/games/vaporqube/audio/music/` and pauses it with P. No music is included
 - **Sun, ambient light and exposure**: a scene's optional `environment` block lights every lit object, in the game and the editor ([fields](docs/architecture/API_CONTRACTS.md#light-and-color)). VaporQube and the editor test scene use it
 - **Smooth edges**: the 3D scene is drawn with 4 samples per pixel; `window.antiAliasing` in the game config changes or turns it off
 - Shaders can share code with `#include "include/Lighting.glsl"`

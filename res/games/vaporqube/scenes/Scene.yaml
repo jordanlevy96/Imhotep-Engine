@@ -4,6 +4,7 @@ name: "VaporQubeScene"
 capabilities:
   ui: true
   input: true
+  audio: true
 
 # Game-specific scripts loaded before entities (in order)
 scripts:
@@ -12,6 +13,7 @@ scripts:
   - "games/vaporqube/scripts/Tetrimino.lua"
   - "games/vaporqube/scripts/GameLogic.lua"
   - "games/vaporqube/scripts/GameInput.lua"
+  - "games/vaporqube/scripts/GameMusic.lua"
 
 # Light on the blocks: "light" from the front, a low warm sun, cool sky above and pink glow from the ground.
 environment:

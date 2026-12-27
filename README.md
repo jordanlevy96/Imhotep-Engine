@@ -54,6 +54,8 @@ cd build
 ./imhotep-editor         # editor
 ```
 
+To hear music in VaporQube, put a WAV, FLAC or MP3 in `res/games/vaporqube/audio/music/`. It loops from the start screen on, and P pauses it.
+
 | Option | Applies to | Effect |
 |---|---|---|
 | `--config <path>` | game | Use another game config |

@@ -31,6 +31,8 @@ bool Game::Initialize(const std::string& configPath)
 {
     std::cout << "[Game] Starting initialization..." << std::endl;
 
+    m_core.SetAudioOutput(m_testMode ? AudioOutput::Silent : AudioOutput::Device);
+
     // Load config and initialize EngineCore
     if (!m_core.Initialize(configPath, conf, &cam))
     {
@@ -42,16 +44,6 @@ bool Game::Initialize(const std::string& configPath)
     htmlRenderer = m_core.GetHTMLRenderer();
     registry = m_core.GetRegistry();
     scriptManager = m_core.GetScriptManager();
-
-    // Apply audio config volumes
-    AudioManager &audio = AudioManager::GetInstance();
-    if (audio.IsInitialized())
-    {
-        audio.SetMasterVolume(conf.MasterVolume);
-        audio.SetMusicVolume(conf.MusicVolume);
-        audio.SetSFXVolume(conf.SFXVolume);
-        audio.SetMuted(conf.AudioMuted);
-    }
 
     // Hold splash until HTML renderer completes first frame
     if (m_core.IsSplashActive())
@@ -288,6 +280,7 @@ void Game::AdvanceSimulation(const FrameStep &step)
     }
 
     HierarchySystem::Update();
+    AudioManager::GetInstance().Update(step.realMs);
 }
 
 void Game::EndFrame()
@@ -488,7 +481,6 @@ void Game::Shutdown()
     {
         m_sceneTarget.Shutdown();
     }
-    AudioManager::GetInstance().Shutdown();
     m_core.Shutdown();
     LOG_INFO("[Game] Shutdown complete");
 }

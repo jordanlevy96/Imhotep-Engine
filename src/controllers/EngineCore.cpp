@@ -14,7 +14,6 @@
  */
 
 #include "controllers/EngineCore.h"
-#include "controllers/AudioManager.h"
 #include "controllers/ResourceManager.h"
 #include "systems/SkyBackgroundRenderer.h"
 #include "systems/SplashScreen.h"
@@ -130,6 +129,14 @@ bool EngineCore::Initialize(const std::string &configPath, Config &conf, Camera 
 bool EngineCore::Initialize(Config conf)
 {
     m_resourcePath = conf.ResourcePath;
+
+    // Before the scene loads, so its scripts can play music and change these.
+    AudioManager &audio = AudioManager::GetInstance();
+    audio.SetMasterVolume(conf.MasterVolume);
+    audio.SetMusicVolume(conf.MusicVolume);
+    audio.SetSFXVolume(conf.SFXVolume);
+    audio.SetMuted(conf.AudioMuted);
+
     return Initialize(conf.LogPath,
                       conf.AppName,
                       conf.WindowWidth,
@@ -159,7 +166,7 @@ bool EngineCore::Initialize(const std::string &logPath, const std::string &appNa
     // Show splash immediately after GL context is ready
     ShowSplash();
 
-    // Audio is non-fatal: log warning and continue if it fails
+    // Non-fatal: without audio the game just plays silently
     InitializeAudio();
 
     if (!InitializeHTMLRenderer())
@@ -225,6 +232,8 @@ void EngineCore::Shutdown()
         return;
     }
     m_isShutdown = true;
+
+    AudioManager::GetInstance().Shutdown();
 
     // Stop the UI worker before releasing any state it can observe.
     if (m_htmlRenderer)
@@ -330,13 +339,7 @@ bool EngineCore::InitializeWindow(int width, int height)
 
 bool EngineCore::InitializeAudio()
 {
-    AudioManager &audio = AudioManager::GetInstance();
-    if (!audio.Initialize())
-    {
-        LOG_WARNING("Audio initialization failed - game will continue without audio");
-        return false;
-    }
-    return true;
+    return m_audioOutput && AudioManager::GetInstance().Initialize(*m_audioOutput);
 }
 
 bool EngineCore::InitializeHTMLRenderer()

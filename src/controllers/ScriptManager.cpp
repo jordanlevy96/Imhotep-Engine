@@ -889,14 +889,17 @@ namespace LuaBindings
     }
 
     // ====================================================================
-    // Audio (music + SFX via miniaudio)
+    // Audio (music + SFX via miniaudio). Paths are relative to res/.
     // ====================================================================
 
     {
         sol::table audio = lua.create_table();
 
-        audio["PlayMusic"] = [](const std::string &path)
-        { AudioManager::GetInstance().PlayMusic(path); };
+        audio["ListFiles"] = [](const std::string &folder)
+        { return sol::as_table(AudioManager::ListPlayable(Game::GetInstance().conf.ResourcePath + folder)); };
+
+        audio["PlayMusic"] = [](const std::string &path) -> bool
+        { return AudioManager::GetInstance().PlayMusic(Game::GetInstance().conf.ResourcePath + path); };
 
         audio["StopMusic"] = []()
         { AudioManager::GetInstance().StopMusic(); };
@@ -908,7 +911,7 @@ namespace LuaBindings
         { AudioManager::GetInstance().ResumeMusic(); };
 
         audio["PlaySFX"] = [](const std::string &path)
-        { AudioManager::GetInstance().PlaySFX(path); };
+        { AudioManager::GetInstance().PlaySFX(Game::GetInstance().conf.ResourcePath + path); };
 
         audio["SetMasterVolume"] = [](float vol)
         { AudioManager::GetInstance().SetMasterVolume(vol); };
