@@ -92,7 +92,8 @@ namespace
 }
 
 std::optional<ShadowView> ShadowView::Fit(const std::vector<ShadowObject> &objects, const glm::mat4 &worldToCamera,
-                                          const glm::vec3 &sunDirection, int mapSize)
+                                          const glm::vec3 &sunDirection, int mapSize,
+                                          std::optional<float> groundHeight)
 {
     const SunAxes axes{Vec3(sunDirection)};
     const Mat4 camera(worldToCamera);
@@ -104,18 +105,34 @@ std::optional<ShadowView> ShadowView::Fit(const std::vector<ShadowObject> &objec
     Box seen;
     double depth = 0.0;
     bool any = false;
+    const auto inView = [&](const Vec3 &center, double radius)
+    {
+        return std::none_of(planes.begin(), planes.end(),
+                            [&](const Vec4 &plane) { return Distance(plane, center) < -radius; });
+    };
     for (const ShadowObject &object : objects)
     {
         const Vec3 center(object.center);
         const double radius = object.radius;
-        if (std::any_of(planes.begin(), planes.end(),
-                        [&](const Vec4 &plane) { return Distance(plane, center) < -radius; }))
+        // A shadow on the ground lies at the same place on the map as the object that casts it.
+        if (inView(center, radius))
         {
-            continue;
+            any = true;
+            seen.Add(axes.ToSun(center), radius);
+            depth = std::max(depth, Distance(nearPlane, center) + radius);
         }
-        any = true;
-        seen.Add(axes.ToSun(center), radius);
-        depth = std::max(depth, Distance(nearPlane, center) + radius);
+        const double drop = groundHeight ? center.y - *groundHeight : 0.0;
+        if (object.casts && groundHeight && axes.z.y < -0.01 && drop > -radius)
+        {
+            const Vec3 spot = center + axes.z * (drop / -axes.z.y);
+            const double spotRadius = radius / -axes.z.y; // A slanted light stretches the shadow.
+            if (inView(spot, spotRadius))
+            {
+                any = true;
+                seen.Add(axes.ToSun(center), radius);
+                depth = std::max(depth, Distance(nearPlane, spot) + spotRadius);
+            }
+        }
     }
     if (!any)
     {

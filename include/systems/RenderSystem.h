@@ -10,6 +10,7 @@
 #include "components/Tween.h"
 #include "systems/SceneEnvironment.h"
 
+#include <optional>
 #include <string>
 
 /**
@@ -55,10 +56,11 @@ public:
      *
      * Solid objects with a lit shader cast shadows. See-through ones and unlit ones, such as light markers, don't.
      *
+     * @param groundHeight Height of a flat ground that also shows shadows but isn't an entity, if there is one
      * @note Call it before starting on the picture itself (SceneTarget::Begin): graphics cards that draw in tiles, like
      *       Apple's, are slow to leave a half-drawn picture and come back to it.
      */
-    static void DrawShadows(const Camera &cam);
+    static void DrawShadows(const Camera &cam, std::optional<float> groundHeight = std::nullopt);
 
     /**
      * @brief Let a shader that includes SunShadow.glsl read this frame's shadows

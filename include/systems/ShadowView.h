@@ -43,9 +43,12 @@ struct ShadowView
      * @param objects Every object that casts or receives shadows
      * @param worldToCamera The camera's projection times its view
      * @param sunDirection The way the light travels, unit length
+     * @param groundHeight Height of a flat ground that shows shadows, if the scene has one. An object outside the view
+     *                     then still counts as seen when its shadow on the ground is in view.
      * @param mapSize Width and height of the map in pixels, more than twice MARGIN
      * @return Nothing when the camera sees no object
      */
     static std::optional<ShadowView> Fit(const std::vector<ShadowObject> &objects, const glm::mat4 &worldToCamera,
-                                         const glm::vec3 &sunDirection, int mapSize);
+                                         const glm::vec3 &sunDirection, int mapSize,
+                                         std::optional<float> groundHeight = std::nullopt);
 };

@@ -7,7 +7,6 @@
 
 #include <glad/glad.h>
 
-#include <algorithm>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -89,7 +88,7 @@ void RenderSystem::Shutdown()
     shadowMap.Shutdown();
 }
 
-void RenderSystem::DrawShadows(const Camera &cam)
+void RenderSystem::DrawShadows(const Camera &cam, std::optional<float> groundHeight)
 {
     shadowView.reset();
     if (shadowMap.GetSize() == 0 || environment.sunIntensity <= 0.0f || environment.sunShadows <= 0.0f)
@@ -121,14 +120,14 @@ void RenderSystem::DrawShadows(const Camera &cam)
             return;
         }
         const glm::mat4 &world = registry->GetComponent<WorldTransform>(id).matrix;
-        const float scale = std::max({glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[1])),
-                                      glm::length(glm::vec3(world[2]))});
+        const float radius = rc.mesh->boundsRadius * TransformUtils::calculateMaxStretch(world);
         const bool solid = registry->GetComponent<Transform>(id).Color.a >= 1.0f;
-        objects.push_back({glm::vec3(world * glm::vec4(rc.mesh->boundsCenter, 1.0f)), rc.mesh->boundsRadius * scale, solid});
+        objects.push_back({glm::vec3(world * glm::vec4(rc.mesh->boundsCenter, 1.0f)), radius, solid});
         drawables.push_back({rc.mesh.get(), &world});
     });
 
-    const auto view = ShadowView::Fit(objects, cam.Projection * ViewMatrix(cam), environment.sunDirection, shadowMap.GetSize());
+    const auto view = ShadowView::Fit(objects, cam.Projection * ViewMatrix(cam), environment.sunDirection, shadowMap.GetSize(),
+                                      groundHeight);
     if (!view || view->casters.empty() || !shadowMap.Begin(*view))
     {
         return;

@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -154,6 +155,14 @@ public:
      * @brief Get whether rendering is enabled
      */
     bool IsEnabled() const { return m_config.enabled; }
+
+    /**
+     * @brief Height of the ground for RenderSystem::DrawShadows(), or nothing when it shows no shadows
+     */
+    std::optional<float> GetShadowGroundHeight() const
+    {
+        return m_config.enabled && m_config.sunShadowStrength > 0.0f ? std::optional<float>(m_config.planeY) : std::nullopt;
+    }
 
     /**
      * @brief Render tiled background (no-op if disabled/uninitialized)

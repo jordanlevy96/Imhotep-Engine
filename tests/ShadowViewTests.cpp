@@ -123,6 +123,25 @@ TEST_CASE("Small moves shift the map by whole pixels, so shadow edges stay put")
     CHECK_MESSAGE(glm::distance(shift, glm::round(shift)) < 0.01f, "shift ", shift);
 }
 
+TEST_CASE("Shadows on the ground count, also of objects outside the view")
+{
+    const glm::vec3 spot(0, 0, 0);
+    const std::vector<ShadowObject> objects = {{spot - SUN * 60.0f, 1.0f}};
+    const glm::mat4 camera = CameraAt(glm::vec3(0, 5, 20));
+    CHECK_FALSE(ShadowView::Fit(objects, camera, SUN, MAP_SIZE));
+
+    const auto view = ShadowView::Fit(objects, camera, SUN, MAP_SIZE, 0.0f);
+    REQUIRE(view);
+    CHECK(Casts(*view, 0));
+    const float edge = static_cast<float>(ShadowView::MARGIN - 1) / MAP_SIZE;
+    const glm::vec2 at(OnMap(*view, spot));
+    CHECK(glm::all(glm::greaterThan(at, glm::vec2(edge))));
+    CHECK(glm::all(glm::lessThan(at, glm::vec2(1.0f - edge))));
+
+    CHECK_FALSE_MESSAGE(ShadowView::Fit(objects, camera, -SUN, MAP_SIZE, 0.0f), "light from below reaches no ground");
+    CHECK_FALSE_MESSAGE(ShadowView::Fit({{spot + SUN * 60.0f, 1.0f}}, camera, SUN, MAP_SIZE, 0.0f), "below the ground");
+}
+
 TEST_CASE("There is no map when nothing is in view")
 {
     CHECK_FALSE(ShadowView::Fit({}, CameraAt(glm::vec3(0, 5, 20)), SUN, MAP_SIZE));
