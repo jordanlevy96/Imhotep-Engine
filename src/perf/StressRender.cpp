@@ -9,6 +9,7 @@
 #include "components/RenderComponent.h"
 #include "controllers/ResourceManager.h"
 #include "controllers/WindowManager.h"
+#include "systems/RenderSystem.h"
 
 #include <exception>
 
@@ -42,6 +43,7 @@ namespace imhotep::perf
     void CloseStressRenderContext()
     {
         // Meshes and shaders delete GL objects, so free them while the context is current.
+        RenderSystem::Shutdown();
         ResourceManager::GetInstance().Shutdown();
         WindowManager::GetInstance().Shutdown();
     }

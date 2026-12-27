@@ -100,6 +100,7 @@ void main()
 
 #shader fragment
 #version 330 core
+#include "include/SunShadow.glsl"
 
 in vec2 vUV;
 flat in float vLayer;
@@ -129,6 +130,7 @@ uniform vec4 u_majorLineColor;
 
 uniform float u_farDistance;
 uniform float u_horizonLinePixels;
+uniform float u_sunShadowStrength;
 
 float saturate(float x) { return clamp(x, 0.0, 1.0); }
 
@@ -228,6 +230,12 @@ void main()
         float d = abs(vForwardDist - farD);
         float horizonAlpha = 1.0 - smoothstep(halfW, halfW + aa, d);
         color = mix(color, u_majorLineColor, horizonAlpha);
+    }
+
+    // Shadows of the scene's objects. The ground glows by itself, so its shadows have a strength of their own.
+    if (u_sunShadowStrength > 0.0)
+    {
+        color.rgb *= mix(1.0, SunReaching(vWorldPos, vec3(0.0, 1.0, 0.0)), u_sunShadowStrength);
     }
 
     FragColor = vec4(color.rgb, 1.0);

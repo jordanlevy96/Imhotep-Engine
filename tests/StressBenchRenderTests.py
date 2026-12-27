@@ -40,6 +40,13 @@ assert 0.0 < render["covered_pixel_fraction"] < 1.0, render  # something drawn, 
 assert report["systems"][3]["entities"] == 501
 assert report["not_measured"] == []
 
+result = run("--render", "--shadows", "--entities", "200", "--ticks", "3", "--warmup", "1", "--width", "320", "--height", "240")
+assert result.returncode == 0, result.stderr
+report = json.loads(result.stdout)
+assert report["config"]["shadows"] is True
+shadow_map = report["systems"][3]
+assert (shadow_map["name"], shadow_map["entities"], shadow_map["samples"]) == ("ShadowMap", 200, 3), shadow_map
+
 for bad in (["--render", "--width", "10"], ["--render", "--height", "abc"]):
     rejected = run(*bad)
     assert rejected.returncode != 0, bad

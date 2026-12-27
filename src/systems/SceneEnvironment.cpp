@@ -33,16 +33,18 @@ namespace
         }
     }
 
-    void Read(const YAML::Node &node, const std::string &name, float &value, float min)
+    void Read(const YAML::Node &node, const std::string &name, float &value, float min,
+              float max = INFINITY)
     {
         if (!node)
         {
             return;
         }
         const float number = node.IsScalar() ? node.as<float>(NAN) : NAN;
-        if (!std::isfinite(number) || number < min)
+        if (!std::isfinite(number) || number < min || number > max)
         {
-            throw YAML::Exception(node.Mark(), "'" + name + "' must be a number" + (min == 0.0f ? ", 0 or more" : ""));
+            const char *range = max == 1.0f ? " from 0 to 1" : min == 0.0f ? ", 0 or more" : "";
+            throw YAML::Exception(node.Mark(), "'" + name + "' must be a number" + range);
         }
         value = number;
     }
@@ -73,9 +75,10 @@ SceneEnvironment SceneEnvironment::FromScene(const YAML::Node &scene)
 
     if (const YAML::Node sun = node["sun"])
     {
-        RequireMapOf(sun, "sun", {"direction", "color", "intensity"});
+        RequireMapOf(sun, "sun", {"direction", "color", "intensity", "shadows"});
         environment.sunIntensity = 1.0f; // A sun with only a direction should shine.
         Read(sun["intensity"], "sun.intensity", environment.sunIntensity, 0.0f);
+        Read(sun["shadows"], "sun.shadows", environment.sunShadows, 0.0f, 1.0f);
         ReadColor(sun["color"], "sun.color", environment.sunColor);
         if (const YAML::Node direction = sun["direction"])
         {

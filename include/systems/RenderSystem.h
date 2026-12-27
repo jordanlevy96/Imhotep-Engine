@@ -10,6 +10,8 @@
 #include "components/Tween.h"
 #include "systems/SceneEnvironment.h"
 
+#include <string>
+
 /**
  * @brief Static system for rendering 3D entities with meshes, shaders, and lighting
  *
@@ -17,16 +19,17 @@
  * Supports hierarchical transformations (parent/child relationships) and lighting.
  *
  * **Rendering Pipeline:**
- * 1. Process entities with Lighting component (setup light uniforms)
- * 2. Render entities with RenderComponent (meshes with shaders)
- * 3. Apply camera transformations (view/projection matrices)
- * 4. Handle parent transforms for hierarchical entities
+ * 1. DrawShadows(): draw what the sun reaches into the shadow map
+ * 2. Process entities with Lighting component (setup light uniforms)
+ * 3. Render entities with RenderComponent (meshes with shaders)
+ * 4. Apply camera transformations (view/projection matrices)
+ * 5. Handle parent transforms for hierarchical entities
  *
  * **Performance:**
  * - Typical cost: 2-3ms per frame (depends on entity count)
  * - Batching not yet implemented (each entity = 1 draw call)
  *
- * @note All methods are static. The only state is the current scene's environment.
+ * @note All methods are static. The only state is the current scene's environment and the shadow map.
  * @note Rendering occurs on main thread with active OpenGL context
  */
 class RenderSystem
@@ -39,6 +42,35 @@ public:
      * @note Must be called from main thread with OpenGL context active
      */
     static void Update(Camera *cam, float delta);
+
+    /**
+     * @brief Make the sun's shadow map. Without this call, or with size 0, nothing casts a shadow.
+     * @param resourcePath Folder holding shaders/, ending in '/'
+     * @param mapSize Width and height of the map in pixels (Config::ShadowMapSize)
+     */
+    static void InitializeShadows(const std::string &resourcePath, int mapSize);
+
+    /**
+     * @brief Draw the shadows that the next Update() with this camera shows
+     *
+     * Solid objects with a lit shader cast shadows. See-through ones and unlit ones, such as light markers, don't.
+     *
+     * @note Call it before starting on the picture itself (SceneTarget::Begin): graphics cards that draw in tiles, like
+     *       Apple's, are slow to leave a half-drawn picture and come back to it.
+     */
+    static void DrawShadows(const Camera &cam);
+
+    /**
+     * @brief Let a shader that includes SunShadow.glsl read this frame's shadows
+     * @param shader Shader in use, drawn between DrawShadows() and the end of Update()
+     */
+    static void SetShadowUniforms(const Shader &shader);
+
+    /**
+     * @brief Free the shadow map
+     * @note Call while the OpenGL context is current. Does nothing if there is no map.
+     */
+    static void Shutdown();
 
     /**
      * @brief Set the sun, ambient light and exposure for every lit object, until the next call

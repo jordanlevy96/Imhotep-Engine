@@ -15,6 +15,7 @@
 
 #include "controllers/EngineCore.h"
 #include "controllers/ResourceManager.h"
+#include "systems/RenderSystem.h"
 #include "systems/SkyBackgroundRenderer.h"
 #include "systems/SplashScreen.h"
 #include "systems/TiledBackgroundRenderer.h"
@@ -111,6 +112,7 @@ bool EngineCore::Initialize(const std::string &configPath, Config &conf, Camera 
     stbi_set_flip_vertically_on_load(true);
     glEnable(GL_DEPTH_TEST);
     glFrontFace(GL_CW);
+    RenderSystem::InitializeShadows(conf.ResourcePath, conf.ShadowMapSize);
 
     // Load scene at the end of initialization (after all systems are ready)
     if (!LoadScene(conf.ScenePath))
@@ -267,6 +269,7 @@ void EngineCore::Shutdown()
     // Drop cached mesh/shader owners before destroying the GL context. Lua may
     // still hold shared RenderComponents, so the VM is also shut down before
     // the window to release those final references safely.
+    RenderSystem::Shutdown();
     ResourceManager::GetInstance().Shutdown();
 
     if (m_scriptManager)

@@ -87,6 +87,10 @@ TiledBackground = {
     mountainFadeDistance = 45.0,
     mountainRiseExponent = 0.65,
     skirtDepth = 0.5,
+
+    -- Shadows of the scene's objects on the ground: 0 = none, 1 = black. Needs a sun in the scene's environment.
+    sunShadowStrength = 0.6,
+
     mountainGridScale = 4.0,
     mountainMajorStrength = 0.0,
 
@@ -140,6 +144,7 @@ TiledBackground = {
             mountainFadeDistance = self.mountainFadeDistance,
             mountainRiseExponent = self.mountainRiseExponent,
             skirtDepth = self.skirtDepth,
+            sunShadowStrength = self.sunShadowStrength,
             mountainGridScale = self.mountainGridScale,
             mountainMajorStrength = self.mountainMajorStrength,
 

@@ -83,6 +83,22 @@ Mesh::Mesh(const std::string &filepath)
         throw std::runtime_error("Mesh contains no faces: " + filepath);
     }
 
+    constexpr size_t FLOATS_PER_VERTEX = 6;
+    glm::vec3 low(vertices[0], vertices[1], vertices[2]);
+    glm::vec3 high = low;
+    for (size_t v = 0; v < vertices.size(); v += FLOATS_PER_VERTEX)
+    {
+        const glm::vec3 position(vertices[v], vertices[v + 1], vertices[v + 2]);
+        low = glm::min(low, position);
+        high = glm::max(high, position);
+    }
+    boundsCenter = (low + high) * 0.5f;
+    for (size_t v = 0; v < vertices.size(); v += FLOATS_PER_VERTEX)
+    {
+        const glm::vec3 position(vertices[v], vertices[v + 1], vertices[v + 2]);
+        boundsRadius = glm::max(boundsRadius, glm::distance(boundsCenter, position));
+    }
+
     glGenVertexArrays(1, &VAO);
     glGenBuffers(1, &VBO);
     glGenBuffers(1, &EBO);

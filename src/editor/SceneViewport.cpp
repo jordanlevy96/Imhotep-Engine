@@ -133,6 +133,8 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
         return;
     }
 
+    RenderSystem::DrawShadows(*m_camera);
+
     // Save scissor state before enabling
     GLboolean prevScissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
     GLint prevScissorBox[4] = {0, 0, 0, 0};

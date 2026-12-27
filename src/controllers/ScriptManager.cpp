@@ -662,6 +662,7 @@ namespace LuaBindings
             setNumber("mountainFadeDistance", [&](float v) { c.mountainFadeDistance = v; });
             setNumber("mountainRiseExponent", [&](float v) { c.mountainRiseExponent = v; });
             setNumber("skirtDepth", [&](float v) { c.skirtDepth = v; });
+            setNumber("sunShadowStrength", [&](float v) { c.sunShadowStrength = v; });
             setNumber("mountainGridScale", [&](float v) { c.mountainGridScale = v; });
             setNumber("mountainMajorStrength", [&](float v) { c.mountainMajorStrength = v; });
 

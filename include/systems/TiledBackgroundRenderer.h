@@ -79,6 +79,8 @@ struct TiledBackgroundConfig
     float mountainGridScale = 4.0f;     ///< Multiplies gridSpacing for the mountain region (reduces line moiré at distance)
     float mountainMajorStrength = 0.0f; ///< [0..1] Major-line strength on mountains (0 disables magenta major lines)
 
+    float sunShadowStrength = 0.0f;     ///< [0..1] How dark the shadows of the scene's objects are on the ground (0 disables)
+
     // Mountain "composition" (optional)
     //
     // For the synthwave background, it can be useful to bias the height field so there are two dominant mountain ranges
