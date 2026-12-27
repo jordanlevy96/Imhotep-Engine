@@ -22,14 +22,14 @@ Already in line with the target: simulation is separate from drawing, game logic
 
 - **Input once per frame.** `ProcessInput` runs before the tick loop, so several ticks in one frame share one input sample.
 - **Unused VARIABLE mode.** Nothing calls `Game::SetGameMode`. Pause and speed work in the normal loop, so this mode only adds drawing at a separate rate.
-- **Per-draw overhead.** `RenderEntity<RenderComponent>` copies the component (including its uniform map) and rebuilds the view matrix for every entity. No sorting, batching or instancing.
+- **Per-draw overhead.** `RenderEntity<RenderComponent>` copies the component (including its uniform map) for every entity. No sorting, batching or instancing.
 
 ## Suggested order
 
 1. **Orthographic camera** (small). Add a projection mode to `Camera` with `SetOrthographic`, expose it to Lua, and let the editor viewport switch modes.
 2. **Timing fixes** (small). Done: fractional milliseconds, a limit per frame, pause and speed ([game time](../architecture/API_CONTRACTS.md#pause-and-game-speed)). Left: decide whether VARIABLE mode is worth keeping.
 3. **Sprites** (medium). Load texture coordinates in `Mesh`, add a shared quad mesh and a sprite component (texture, source rect, tint), and draw sprites sorted by depth. Reuse `ResourceManager` and the existing shader path.
-4. **Batching** (medium to large, only when counts grow). Compute the view matrix once per frame, stop copying `RenderComponent`, then instance draws per mesh and shader.
+4. **Batching** (medium to large, only when counts grow). Stop copying `RenderComponent`, then instance draws per mesh and shader.
 
 ## Not checked
 

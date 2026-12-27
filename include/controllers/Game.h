@@ -10,6 +10,7 @@
 #include "controllers/Registry.h"
 #include "controllers/EngineCore.h"
 #include "systems/HTMLRendererMT.h"
+#include "systems/SceneTarget.h"
 #include "util/Config.h"
 #include <functional>
 #include <limits>
@@ -273,6 +274,9 @@ private:
 
     /// Core engine helper
     EngineCore m_core;
+
+    /// Smooths the edges of the 3D scene; the UI is drawn over it
+    SceneTarget m_sceneTarget;
 
     SimulationSpeed m_simSpeed = SimulationSpeed::NORMAL;    ///< Current sim speed
     SimulationSpeed m_resumeSpeed = SimulationSpeed::NORMAL; ///< Speed to go back to after a pause

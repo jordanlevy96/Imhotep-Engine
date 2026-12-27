@@ -7,6 +7,17 @@ function GraphicsDemo:ready()
     GameManager.camera:SetPerspective(45)
     GameManager.camera.transform.Pos = vec3(0, 5, 14)
     GameManager.camera:SetYawPitch(90, -21)
+
+    -- A plain gradient behind the shapes, so edges show against something.
+    BackgroundSky.Configure({
+        topColor = { r = 0.16, g = 0.19, b = 0.25 },
+        bottomColor = { r = 0.36, g = 0.40, b = 0.46 },
+        horizonGlow = 0.0,
+        sunRadius = 0.0,
+        sunGlow = 0.0,
+        mountainsEnabled = false
+    })
+    BackgroundSky.Enable(true)
 end
 
 function GraphicsDemo:process(_deltaMs)

@@ -4,6 +4,7 @@
  */
 #include "util/Shader.h"
 
+#include <filesystem>
 #include <iostream>
 #include <fstream>
 #include <string>
@@ -11,6 +12,26 @@
 #include <stdexcept>
 
 static const int ERR_LOG_SIZE = 512;
+
+/// Text of the file an `#include "path"` line names, relative to the shader. Included files can't include others.
+static std::string readInclude(const std::string &line, const std::string &shaderPath)
+{
+    const size_t open = line.find('"');
+    const size_t close = line.rfind('"');
+    if (open == std::string::npos || close == open)
+    {
+        throw std::runtime_error("Shader include needs a path in quotes: " + shaderPath);
+    }
+    const auto path = std::filesystem::path(shaderPath).parent_path() / line.substr(open + 1, close - open - 1);
+    std::ifstream stream(path);
+    if (!stream.is_open())
+    {
+        throw std::runtime_error("Failed to open file: " + path.string() + ", included by " + shaderPath);
+    }
+    std::stringstream text;
+    text << stream.rdbuf() << '\n';
+    return text.str();
+}
 
 static ShaderProgramSource parseShader(const std::string &filepath)
 {
@@ -38,6 +59,10 @@ static ShaderProgramSource parseShader(const std::string &filepath)
         else if (line.find("#shader fragment") != std::string::npos)
         {
             type = ShaderType::FRAGMENT;
+        }
+        else if (type != ShaderType::NONE && line.rfind("#include", 0) == 0)
+        {
+            ss[(int)type] << readInclude(line, filepath);
         }
         else if (type != ShaderType::NONE)
         {

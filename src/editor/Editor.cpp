@@ -8,6 +8,7 @@
 #include "systems/ScriptSystem.h"
 #include "systems/TweenSystem.h"
 #include "systems/HierarchySystem.h"
+#include "systems/RenderSystem.h"
 #include "systems/TemplateParser.h"
 #include "controllers/Game.h"
 #include "controllers/ScriptManager.h"
@@ -128,6 +129,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint)
 
     // Initialize scene viewport (800x600 for now) with camera from EngineCore
     m_viewport = new SceneViewport();
+    m_viewport->SetAntiAliasing(conf.AntiAliasing);
     Camera *camera = m_core.GetCamera();
     if (!m_viewport->Initialize(800, 600, camera))
     {
@@ -2145,6 +2147,7 @@ bool Editor::ApplySceneOperation(const std::function<bool(const SceneSession::Pr
                                  const std::string &selectedName)
 {
     std::unordered_map<EntityID, std::string> staged;
+    SceneEnvironment environment;
     auto discardPreview = [&]()
     {
         for (const auto &[id, name] : staged)
@@ -2157,6 +2160,7 @@ bool Editor::ApplySceneOperation(const std::function<bool(const SceneSession::Pr
         {
             try
             {
+                environment = SceneEnvironment::FromScene(scene);
                 std::unordered_map<std::string, EntityID> names;
                 for (const auto &object : scene["scene"]["objects"])
                 {
@@ -2237,6 +2241,7 @@ bool Editor::ApplySceneOperation(const std::function<bool(const SceneSession::Pr
         });
     if (opened)
     {
+        RenderSystem::SetEnvironment(environment);
         for (const auto &[id, name] : m_authoredEntities)
         {
             m_registry->DestroyEntity(id);

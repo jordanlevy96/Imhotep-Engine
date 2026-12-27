@@ -1,5 +1,6 @@
 /** @file SceneDocument.cpp Authored YAML scene validation and persistence. */
 #include "editor/SceneDocument.h"
+#include "systems/SceneEnvironment.h"
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -815,6 +816,14 @@ std::vector<SceneProblem> SceneDocument::FindProblems(const std::string &resourc
             problems.push_back({script.Mark().line + 1, "",
                                 "'scripts' entries must be existing .lua files inside the resource directory; '" + path + "' is not.", ""});
         }
+    }
+    try
+    {
+        SceneEnvironment::FromScene(m_scene);
+    }
+    catch (const YAML::Exception &error)
+    {
+        problems.push_back({error.mark.line + 1, "", error.msg + ".", ""});
     }
     const auto &types = AuthorableComponentTypes();
     for (const auto &object : m_scene["scene"]["objects"])

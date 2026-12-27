@@ -17,6 +17,7 @@ struct Config
 {
     float WindowWidth = 800;              ///< Initial window width (default: 800)
     float WindowHeight = 600;             ///< Initial window height (default: 600)
+    int AntiAliasing = 4;                 ///< Samples per pixel for smooth edges: 0 (off), 2, 4 or 8
     float targetFPS = 60;                 ///< Target frames per second (default: 60)
     std::string ResourcePath = "../res/"; ///< Base path for resources
     std::string LogPath = "../logs/";     ///< Base path for logs

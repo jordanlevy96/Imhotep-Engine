@@ -45,6 +45,8 @@ add_library(core SHARED
     "src/controllers/WindowManager.cpp"
     "src/systems/HierarchySystem.cpp"
     "src/systems/RenderSystem.cpp"
+    "src/systems/SceneEnvironment.cpp"
+    "src/systems/SceneTarget.cpp"
     "src/systems/ScriptSystem.cpp"
     "src/systems/TweenSystem.cpp"
     "src/systems/HTMLRendererMT.cpp"
@@ -314,6 +316,7 @@ target_link_libraries(engine PUBLIC core)
 pybind11_add_module(imhotep_scene_session
     "src/editor/python/scene_session_bindings.cpp"
     "src/editor/SceneDocument.cpp"
+    "src/systems/SceneEnvironment.cpp"
     "src/editor/SceneSession.cpp"
 )
 target_include_directories(imhotep_scene_session PRIVATE include ${core_INCLUDE_DIRS})
@@ -355,6 +358,7 @@ add_executable(imhotep-scene-inspect
     "src/mcp/SceneInspect.cpp"
     "src/mcp/SceneCheck.cpp"
     "src/editor/SceneDocument.cpp"
+    "src/systems/SceneEnvironment.cpp"
 )
 target_include_directories(imhotep-scene-inspect PRIVATE include ${core_INCLUDE_DIRS})
 target_link_libraries(imhotep-scene-inspect PRIVATE yaml-cpp::yaml-cpp lua)
@@ -539,6 +543,11 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-registry-lighting-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.registry-lighting COMMAND imhotep-registry-lighting-tests)
 
+    add_executable(imhotep-scene-environment-tests "tests/SceneEnvironmentTests.cpp" "src/systems/SceneEnvironment.cpp")
+    target_include_directories(imhotep-scene-environment-tests PRIVATE include ${core_INCLUDE_DIRS})
+    target_link_libraries(imhotep-scene-environment-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
+    add_test(NAME engine.scene-environment COMMAND imhotep-scene-environment-tests)
+
     add_executable(imhotep-editor-template-tests
         "tests/EditorTemplateTests.cpp"
         "src/editor/UITemplateManager.cpp"
@@ -552,9 +561,10 @@ if(IMHOTEP_BUILD_TESTS)
     add_executable(imhotep-editor-scene-tests
         "tests/EditorSceneDocumentTests.cpp"
         "src/editor/SceneDocument.cpp"
+        "src/systems/SceneEnvironment.cpp"
         "src/editor/SceneSession.cpp"
     )
-    target_include_directories(imhotep-editor-scene-tests PRIVATE include)
+    target_include_directories(imhotep-editor-scene-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-editor-scene-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     target_compile_definitions(imhotep-editor-scene-tests PRIVATE
         IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
@@ -564,9 +574,10 @@ if(IMHOTEP_BUILD_TESTS)
     add_executable(imhotep-editor-scene-mutation-tests
         "tests/EditorSceneMutationTests.cpp"
         "src/editor/SceneDocument.cpp"
+        "src/systems/SceneEnvironment.cpp"
         "src/editor/SceneSession.cpp"
     )
-    target_include_directories(imhotep-editor-scene-mutation-tests PRIVATE include)
+    target_include_directories(imhotep-editor-scene-mutation-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-editor-scene-mutation-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     add_test(NAME editor.scene-session-mutation COMMAND imhotep-editor-scene-mutation-tests)
 
@@ -603,9 +614,10 @@ if(IMHOTEP_BUILD_TESTS)
         "tests/EditorPlayTests.cpp"
         "src/editor/PlaySession.cpp"
         "src/editor/SceneDocument.cpp"
+        "src/systems/SceneEnvironment.cpp"
         "src/editor/SceneSession.cpp"
     )
-    target_include_directories(imhotep-editor-play-tests PRIVATE include)
+    target_include_directories(imhotep-editor-play-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-editor-play-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     target_compile_definitions(imhotep-editor-play-tests PRIVATE
         IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
@@ -690,7 +702,7 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --render-capture @OUT_DIR@/editor.ppm --render-capture-select Cube1
         CAPTURE_FILE editor.ppm)
 
-    # Lit shapes, turned 120 degrees: lighting must follow the rotation.
+    # Lit shapes, turned 120 degrees: lighting that follows rotation, sun, color and smooth edges.
     imhotep_add_render_test(graphics-demo
         TARGET imhotep
         ARGS --config ../res/conf/graphics_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 160

@@ -1,4 +1,4 @@
-# Lit shapes turning in place. Used by res/conf/graphics_demo.yaml and the render.graphics-demo test.
+# Lit shapes turning in place, under a white lamp on the left and a warm sun on the right. Used by res/conf/graphics_demo.yaml and the render.graphics-demo test.
 name: "GraphicsDemo"
 
 capabilities:
@@ -6,6 +6,16 @@ capabilities:
 
 scripts:
   - "scripts/tests/GraphicsDemoInput.lua"
+
+environment:
+  sun:
+    direction: { x: -0.8, y: -0.5, z: -0.35 }
+    color: { r: 1.0, g: 0.88, b: 0.70 }
+    intensity: 0.6
+  ambient:
+    sky: { r: 0.42, g: 0.48, b: 0.60 }
+    ground: { r: 0.34, g: 0.30, b: 0.28 }
+  exposure: 0.7
 
 scene:
   objects:

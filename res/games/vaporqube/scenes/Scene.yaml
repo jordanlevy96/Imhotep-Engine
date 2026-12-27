@@ -13,6 +13,17 @@ scripts:
   - "games/vaporqube/scripts/GameLogic.lua"
   - "games/vaporqube/scripts/GameInput.lua"
 
+# Light on the blocks: "light" from the front, a low warm sun, cool sky above and pink glow from the ground.
+environment:
+  sun:
+    direction: { x: 0.75, y: -0.35, z: -0.55 }
+    color: { r: 1.0, g: 0.62, b: 0.45 }
+    intensity: 0.35
+  ambient:
+    sky: { r: 0.35, g: 0.50, b: 0.70 }
+    ground: { r: 0.60, g: 0.25, b: 0.55 }
+  exposure: 0.65
+
 scene:
   objects:
     - name: "light"

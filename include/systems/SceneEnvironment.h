@@ -1,0 +1,49 @@
+/**
+ * @file SceneEnvironment.h
+ * @brief Scene-wide light: a sun, light from the surroundings, and exposure
+ */
+
+#pragma once
+
+#include <glm/glm.hpp>
+
+namespace YAML
+{
+    class Node;
+}
+
+/**
+ * @brief The light every lit object in a scene receives, on top of the light its Lighting component names
+ *
+ * Read from the scene file's optional `environment` block, where every field is optional:
+ * @code{.yaml}
+ * environment:
+ *   sun:
+ *     direction: { x: -0.5, y: -1, z: -0.6 }  # the way the light travels
+ *     color: { r: 1.0, g: 0.95, b: 0.85 }
+ *     intensity: 1.0                          # 0, the default, is no sun
+ *   ambient:                                  # light on the sides no lamp reaches
+ *     sky: { r: 0.5, g: 0.5, b: 0.55 }        # on surfaces facing up
+ *     ground: { r: 0.35, g: 0.35, b: 0.35 }   # on surfaces facing down
+ *   exposure: 1.0                             # brightness of all lit objects
+ * @endcode
+ *
+ * @note Colors are display values, like Transform.Color. Shaders convert them (res/shaders/include/Lighting.glsl).
+ * @see RenderSystem::SetEnvironment
+ */
+struct SceneEnvironment
+{
+    glm::vec3 sunDirection = glm::vec3(0.0f, -1.0f, 0.0f); ///< The way the sun's light travels
+    glm::vec3 sunColor = glm::vec3(1.0f);
+    float sunIntensity = 0.0f;
+    glm::vec3 ambientSky = glm::vec3(0.5f, 0.5f, 0.55f);
+    glm::vec3 ambientGround = glm::vec3(0.35f);
+    float exposure = 1.0f;
+
+    /**
+     * @brief Read the `environment` block of a scene file
+     * @param scene Root node of the scene file; without the block, the result is the defaults
+     * @throws YAML::Exception, with the line, for an unknown field or a value the engine can't use
+     */
+    static SceneEnvironment FromScene(const YAML::Node &scene);
+};
