@@ -110,6 +110,16 @@ public:
     void Resize(int width, int height);
 
     /**
+     * @brief Set how many framebuffer pixels one CSS pixel covers (default 1)
+     *
+     * At WindowManager::GetPixelRatio(), text and controls keep their size on Retina/HiDPI displays and
+     * are drawn at full resolution. At 1, a CSS pixel is a framebuffer pixel, so they come out half as
+     * big on a Retina display. Event handlers get their x and y in CSS pixels.
+     */
+    void SetPixelRatio(float ratio);
+    float GetPixelRatio() const { return m_pixelRatio; }
+
+    /**
      * @brief Handle mouse click event with hit-testing
      * @param x Mouse X coordinate (window space)
      * @param y Mouse Y coordinate (window space)
@@ -148,7 +158,7 @@ public:
      * @param width Out: width
      * @param height Out: height
      * @return true if element was found in the current interactive element set
-     * @note Coordinates are in framebuffer/litehtml space (top-left origin)
+     * @note Coordinates are in framebuffer space (top-left origin)
      */
     bool TryGetInteractiveElementBounds(const std::string &elemId, int &x, int &y, int &width, int &height) const;
 
@@ -161,7 +171,7 @@ public:
      * @param width Out: width
      * @param height Out: height
      * @return true if a matching element was found in the current interactive element set
-     * @note Coordinates are in framebuffer/litehtml space (top-left origin)
+     * @note Coordinates are in framebuffer space (top-left origin)
      */
     bool TryFindInteractiveElementBoundsByHandler(const std::string &eventType,
                                                  const std::string &handlerExpr,
@@ -238,6 +248,7 @@ private:
     struct FrameBuffer {
         uint32_t width = 0;             ///< Buffer width in pixels
         uint32_t height = 0;            ///< Buffer height in pixels
+        float pixelRatio = 1.0f;        ///< Buffer pixels per CSS pixel
         uint64_t frameNumber = 0;       ///< Incremented on each render
         std::vector<uint8_t> pixels;    ///< RGBA pixel data
     };
@@ -262,7 +273,10 @@ private:
     /// Current hit-test elements (cheap shared snapshot, safe to use without locks).
     InteractiveSnapshot GetInteractiveSnapshot() const;
 
-    /// Dispatch one event to an element's handler, if it has one for eventType.
+    /// Hand the current size and pixel ratio to the render thread.
+    void RequestLayout();
+
+    /// Dispatch one event to an element's handler, if it has one for eventType. x and y: framebuffer pixels.
     bool DispatchToElement(const InteractiveElement& elem, const char* eventType,
                            float x, float y, int button) const;
 
@@ -280,6 +294,7 @@ private:
 
     int m_width = 800;                  ///< Current viewport width
     int m_height = 600;                 ///< Current viewport height
+    float m_pixelRatio = 1.0f;          ///< Framebuffer pixels per CSS pixel
 
     /// Thread synchronization
     std::unique_ptr<std::thread> m_renderThread;    ///< Background render thread
@@ -296,6 +311,7 @@ private:
     bool m_needsResize = false;         ///< Resize pending flag
     int m_newWidth = 0;                 ///< New width for resize
     int m_newHeight = 0;                ///< New height for resize
+    float m_newPixelRatio = 1.0f;       ///< New pixel ratio, applied with the size
 
     /// Frame buffers (double buffered)
     FrameBuffer m_frontBuffer;          ///< Read by main thread (protected by m_bufferMutex)

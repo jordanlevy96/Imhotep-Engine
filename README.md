@@ -64,6 +64,7 @@ cd build
 | `--scenario-test [--scenario-seed <n>]` | game | Run the seeded VaporQube input scenario |
 | `--scenario-capture-dir <dir>` with `--scenario-capture-tick <1..5>` (up to 4) or `--scenario-capture-video-frames <1..300>` | game | Save scenario frames as JPEGs to an existing directory |
 | `--mcp-snapshot-socket <path>` | editor | Serve live scene snapshots to the [MCP server](docs/guides/MCP_SERVER.md) |
+| `--simulate-pixel-ratio <1..4>` | editor | Lay the UI out as on a Retina/HiDPI display with that many pixels per window unit (tests) |
 | `--render-capture <file.ppm>` [`--render-capture-select <name>`] [`--render-capture-frames <n>`] | editor | Draw fixed frames, save the last one and exit (render tests) |
 
 On a crash, both executables print a stack trace to stderr and the log; see [Logging](docs/guides/CODE_CONVENTIONS.md#logging).

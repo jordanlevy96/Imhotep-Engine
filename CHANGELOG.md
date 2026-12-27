@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Runtime log level** (#25): `--log-level` (game and editor) and the `IMHOTEP_LOG_LEVEL` environment variable override the CMake default
 - **UI templates** (#26): `v-for` accepts any expression and exposes loop variables to nested `v-for`, `v-if`, and `:class`; `:attr` / `v-bind:attr` bindings
 - `Game` frame API (`StepFrame`, `Render`, `EndFrame`, `ShouldClose`, `IsTestMode`) and `Registry::AttachLighting` (#23)
+- **Editor menus**: File, Edit, View and Tools open lists of commands with their shortcuts. A menu item is one line in `res/ui/state/editor.lua`
+- **Quit dialog**: closing the editor with unsaved changes offers Save and quit, Quit without saving, or Cancel
+- The mouse wheel scrolls the editor's object list
+- **Editor window tests** (`render.editor-window`): the real editor driven with test mouse and keyboard input, at 1 and 2 pixels per window unit (`--simulate-pixel-ratio`)
 
 ### Changed
 - Lit objects are brighter and show their color on shaded sides: light adds up in linear color, highlights are compressed instead of clipped, and ambient light went from 10% to a soft sky and ground color
@@ -58,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lighting ignored rotation: a turned object kept the shading it had before, and `OutlinedCube.shader` hid faces of turned cubes. Shading now follows rotation and uneven scale. See it with `imhotep --config ../res/conf/graphics_demo.yaml`
 - Games ran slower than real time because each frame dropped its fraction of a millisecond: 4% at 60 and 120 Hz, 13% at 144 Hz. VaporQube now runs that much faster at normal speed
 - After a stall, a game no longer runs every missed tick at once; one frame adds at most 250 ms of game time
+- Editor text and controls were half their size on Retina displays. They now keep their size and are drawn at full resolution (`HTMLRendererMT::SetPixelRatio`). Games are unchanged
+- The editor could not be closed without saving once a scene had changes
+- The editor's File, Edit and Tools menus did nothing, and its UI templates view had no way to pick or create a template
 - Pressing numpad Enter or Insert crashed the engine. They now arrive as `KP_ENTER` and `INSERT`, and a key without a name arrives as `UNKNOWN`
 - A Lua script that raised an error every tick made healthy scripts skip ticks with "C stack overflow" after about 200 errors
 - Lua's `pairs()` visited string keys in a different order on every run, so seeded runs could differ
