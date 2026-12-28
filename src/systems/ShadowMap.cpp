@@ -46,7 +46,6 @@ void ShadowMap::Initialize(const std::string &shaderPath, int size)
     }
 
     m_shader = ResourceManager::GetInstance().GetShader(shaderPath);
-    m_worldUniform = glGetUniformLocation(m_shader->ID, "model");
     m_size = size;
 }
 
@@ -77,16 +76,30 @@ bool ShadowMap::Begin(const ShadowView &view)
     return true;
 }
 
-void ShadowMap::Draw(const Mesh &mesh, const glm::mat4 &world)
+void ShadowMap::Draw(const std::vector<Caster> &casters)
 {
-    glUniformMatrix4fv(m_worldUniform, 1, GL_FALSE, &world[0][0]);
-    glBindVertexArray(mesh.VAO);
-    glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(mesh.indices.size()), GL_UNSIGNED_INT, nullptr);
+    m_items.clear();
+    for (const Caster &caster : casters)
+    {
+        DrawItem item;
+        item.mesh = caster.mesh;
+        m_items.push_back(item);
+    }
+    m_plan.Build(m_items);
+    m_sorted.clear();
+    for (const std::size_t index : m_plan.Order())
+    {
+        m_sorted.push_back(*casters[index].world);
+    }
+    m_worlds.Upload(m_sorted.data(), m_sorted.size());
+    for (const DrawBatch &batch : m_plan.Batches())
+    {
+        m_worlds.Draw(*casters[m_plan.Order()[batch.first]].mesh, batch.first, batch.count);
+    }
 }
 
 void ShadowMap::End()
 {
-    glBindVertexArray(0);
     glUseProgram(0);
     glPolygonOffset(0.0f, 0.0f);
     glDisable(GL_POLYGON_OFFSET_FILL);
@@ -115,6 +128,7 @@ void ShadowMap::Bind(int unit) const
 void ShadowMap::Shutdown()
 {
     m_shader.reset();
+    m_worlds.Shutdown();
     m_size = 0;
     if (m_framebuffer != 0) // Programs that never opened a window have no OpenGL functions to call.
     {

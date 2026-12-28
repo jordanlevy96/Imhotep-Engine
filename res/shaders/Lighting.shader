@@ -1,5 +1,7 @@
 #shader vertex
 #version 330 core
+#include "include/Object.glsl"
+
 layout (location = 0) in vec3 aPos;
 layout (location = 1) in vec3 aNormal;
 // layout (location = 2) in vec2 aTexCoord;
@@ -8,13 +10,12 @@ layout (location = 1) in vec3 aNormal;
 out vec3 FragPos;
 out vec3 Normal;
 
-uniform mat4 model;
-uniform mat3 normalMatrix;
 uniform mat4 view;
 uniform mat4 projection;
 
 void main()
 {
+    SetObjectColor();
     FragPos = vec3(model * vec4(aPos, 1.0));
     Normal = normalMatrix * aNormal;
     // TexCoord = aTexCoord;
@@ -32,7 +33,7 @@ out vec4 FragColor;
 in vec3 Normal;
 in vec3 FragPos;
 
-uniform vec4 objectColor;
+flat in vec4 objectColor;
 
 // uniform sampler2D texture_diffuse1;
 // uniform sampler2D texture2;

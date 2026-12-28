@@ -47,6 +47,8 @@ add_library(core SHARED
     "src/systems/RenderSystem.cpp"
     "src/systems/SceneEnvironment.cpp"
     "src/systems/SceneTarget.cpp"
+    "src/systems/DrawPlan.cpp"
+    "src/systems/InstanceBuffer.cpp"
     "src/systems/ShadowMap.cpp"
     "src/systems/ShadowView.cpp"
     "src/systems/ScriptSystem.cpp"
@@ -554,6 +556,11 @@ if(IMHOTEP_BUILD_TESTS)
     target_include_directories(imhotep-shadow-view-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-shadow-view-tests PRIVATE imhotep_test_support)
     add_test(NAME engine.shadow-view COMMAND imhotep-shadow-view-tests)
+
+    add_executable(imhotep-draw-plan-tests "tests/DrawPlanTests.cpp" "src/systems/DrawPlan.cpp")
+    target_include_directories(imhotep-draw-plan-tests PRIVATE include ${core_INCLUDE_DIRS})
+    target_link_libraries(imhotep-draw-plan-tests PRIVATE imhotep_test_support)
+    add_test(NAME engine.draw-plan COMMAND imhotep-draw-plan-tests)
 
     add_executable(imhotep-editor-template-tests
         "tests/EditorTemplateTests.cpp"

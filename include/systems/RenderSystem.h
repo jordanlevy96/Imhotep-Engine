@@ -21,14 +21,15 @@
  *
  * **Rendering Pipeline:**
  * 1. DrawShadows(): draw what the sun reaches into the shadow map
- * 2. Process entities with Lighting component (setup light uniforms)
- * 3. Render entities with RenderComponent (meshes with shaders)
- * 4. Apply camera transformations (view/projection matrices)
- * 5. Handle parent transforms for hierarchical entities
+ * 2. Update(): sort the entities with a RenderComponent into batches (DrawPlan)
+ * 3. Send what is the same for a whole shader or batch as uniforms: camera, environment, shadows, light
+ * 4. Draw each batch in one call, with the place and color of each object from a buffer (InstanceBuffer)
  *
  * **Performance:**
- * - Typical cost: 2-3ms per frame (depends on entity count)
- * - Batching not yet implemented (each entity = 1 draw call)
+ * - Objects with the same mesh, shader and light share a draw call
+ * - See-through objects are drawn after the solid ones, in the order they were made, and share a call only with their
+ *   neighbors in that order
+ * - An object with uniforms of its own (RenderComponent::AddUniform) takes a call of its own
  *
  * @note All methods are static. The only state is the current scene's environment and the shadow map.
  * @note Rendering occurs on main thread with active OpenGL context
@@ -80,23 +81,22 @@ public:
      */
     static void SetEnvironment(const SceneEnvironment &environment);
 
-    /**
-     * @brief Render a single entity based on component type
-     * @tparam T Component type (RenderComponent or Lighting)
-     * @param id Entity ID to render
-     * @param cam Camera the frame is drawn from
-     * @note Expects the camera and environment uniforms that Update() sets once per frame
-     * @note Template specializations handle different component types
-     * @note Made public to allow custom rendering (e.g., selection highlighting in editor)
-     */
-    template <typename T>
-    static void RenderEntity(EntityID id, Camera *cam);
-
 private:
     /**
-     * @brief Send what is the same for every object (camera, environment) to each shader in use, once per frame
+     * @brief Draw every entity with a RenderComponent, alike ones together
      */
-    static void SetFrameUniforms(const Camera &cam);
+    static void DrawObjects(const Camera &cam);
+
+    /**
+     * @brief Send what is the same for every object (camera, environment, shadows) to a shader in use
+     */
+    static void SetFrameUniforms(const Shader &shader, const Camera &cam);
+
+    /**
+     * @brief Send the light that shines on the next objects to a shader in use
+     * @param light Entity with the light's place and color, or ENTITY_NULL for none
+     */
+    static void SetLightUniforms(const Shader &shader, EntityID light);
 
     /**
      * @brief Apply uniform values to active shader program

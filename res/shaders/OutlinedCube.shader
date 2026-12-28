@@ -1,5 +1,7 @@
 #shader vertex
 #version 330 core
+#include "include/Object.glsl"
+
 layout (location = 0) in vec3 aPos;
 layout (location = 1) in vec3 aNormal;
 
@@ -8,13 +10,12 @@ out vec3 Normal;
 out vec3 LocalPos;
 out vec3 LocalNormal;
 
-uniform mat4 model;
-uniform mat3 normalMatrix;
 uniform mat4 view;
 uniform mat4 projection;
 
 void main()
 {
+    SetObjectColor();
     FragPos = vec3(model * vec4(aPos, 1.0));
     Normal = normalMatrix * aNormal;
     LocalPos = aPos;
@@ -34,7 +35,7 @@ in vec3 FragPos;
 in vec3 LocalPos;
 in vec3 LocalNormal;
 
-uniform vec4 objectColor;
+flat in vec4 objectColor;
 
 void main()
 {

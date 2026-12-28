@@ -28,7 +28,8 @@
  *
  * **Uniforms:**
  * Custom shader uniforms can be added per-entity using AddUniform().
- * Common uniforms (model matrix, view, projection) are set by RenderSystem.
+ * An entity that has any is drawn in a call of its own, which is slower in large numbers.
+ * RenderSystem sends the common values (place, color, camera, light).
  *
  * **Usage:**
  * @code

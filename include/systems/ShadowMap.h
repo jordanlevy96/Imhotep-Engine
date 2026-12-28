@@ -5,12 +5,15 @@
 
 #pragma once
 
+#include "systems/DrawPlan.h"
+#include "systems/InstanceBuffer.h"
 #include "systems/ShadowView.h"
 
 #include <glad/glad.h>
 
 #include <memory>
 #include <string>
+#include <vector>
 
 class Mesh;
 class Shader;
@@ -21,7 +24,7 @@ class Shader;
  * @code
  * if (map.Begin(view))
  * {
- *     map.Draw(mesh, worldMatrix); // for each caster
+ *     map.Draw(casters);
  *     map.End();
  * }
  * map.Bind(shadowTextureUnit); // then draw the scene with a sampler2DShadow on that unit
@@ -32,6 +35,13 @@ class Shader;
 class ShadowMap
 {
 public:
+    /// An object that casts a shadow
+    struct Caster
+    {
+        const Mesh *mesh;
+        const glm::mat4 *world;
+    };
+
     /**
      * @param shaderPath ShadowDepth.shader
      * @param size Width and height in pixels, up to what the driver offers
@@ -47,7 +57,8 @@ public:
      */
     bool Begin(const ShadowView &view);
 
-    void Draw(const Mesh &mesh, const glm::mat4 &world);
+    /// Draw objects into the map, those with the same mesh in one call
+    void Draw(const std::vector<Caster> &casters);
 
     /// Go back to the framebuffer, viewport and tests in use at Begin()
     void End();
@@ -59,10 +70,15 @@ public:
 
 private:
     std::shared_ptr<Shader> m_shader;
-    GLint m_worldUniform = -1;
     int m_size = 0;
     GLuint m_depth = 0;
     GLuint m_framebuffer = 0;
+
+    InstanceBuffer m_worlds{sizeof(glm::mat4), {{4, 4, 0}, {5, 4, 16}, {6, 4, 32}, {7, 4, 48}}};
+    // Kept between frames to reuse their memory.
+    DrawPlan m_plan;
+    std::vector<DrawItem> m_items;
+    std::vector<glm::mat4> m_sorted;
 
     struct
     {

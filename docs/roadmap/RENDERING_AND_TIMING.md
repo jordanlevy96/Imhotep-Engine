@@ -12,7 +12,7 @@ Keep one ECS simulation, independent of rendering, with one 3D transform. Treat 
 |------|-------|-------|
 | Transform | One 3D type: `Pos`, `Rotation` (quaternion), `Scale`, plus `Color`. `HierarchySystem` writes `WorldTransform` each frame. | `include/components/Transform.h`, `src/systems/HierarchySystem.cpp` |
 | Camera | Perspective only, owned by `Game` (`Game::cam`), not an ECS entity. The only orthographic projection is in `SplashScreen`. | `include/Camera.h`, `src/Camera.cpp` |
-| Rendering | One forward path: each `RenderComponent` entity gets its own shader bind and draw call. | `src/systems/RenderSystem.cpp` |
+| Rendering | One forward path. `RenderComponent` entities with the same mesh, shader and light share a draw call. | `src/systems/RenderSystem.cpp`, `src/systems/DrawPlan.cpp` |
 | 2D | No sprites. `Mesh` has no texture coordinates. VaporQube plays on the X/Y plane at `z = 0` with cubes. | `src/util/Mesh.cpp`, `res/games/vaporqube/scripts/` |
 | Loop | Lua `process` runs on a fixed 60 Hz tick; hierarchy and render run once per frame, tweens after each tick and once per frame. No physics. | `src/controllers/Game.cpp`, `src/util/FrameTiming.cpp` |
 
@@ -22,14 +22,14 @@ Already in line with the target: simulation is separate from drawing, game logic
 
 - **Input once per frame.** `ProcessInput` runs before the tick loop, so several ticks in one frame share one input sample.
 - **Unused VARIABLE mode.** Nothing calls `Game::SetGameMode`. Pause and speed work in the normal loop, so this mode only adds drawing at a separate rate.
-- **Per-draw overhead.** `RenderEntity<RenderComponent>` copies the component (including its uniform map) for every entity. No sorting, batching or instancing.
+- **No culling.** Every object is sent to the graphics card, also those outside the view.
 
 ## Suggested order
 
 1. **Orthographic camera** (small). Add a projection mode to `Camera` with `SetOrthographic`, expose it to Lua, and let the editor viewport switch modes.
 2. **Timing fixes** (small). Done: fractional milliseconds, a limit per frame, pause and speed ([game time](../architecture/API_CONTRACTS.md#pause-and-game-speed)). Left: decide whether VARIABLE mode is worth keeping.
 3. **Sprites** (medium). Load texture coordinates in `Mesh`, add a shared quad mesh and a sprite component (texture, source rect, tint), and draw sprites sorted by depth. Reuse `ResourceManager` and the existing shader path.
-4. **Batching** (medium to large, only when counts grow). Stop copying `RenderComponent`, then instance draws per mesh and shader.
+4. **Batching** (medium to large). Done: instanced draws per mesh, shader and light.
 
 ## Not checked
 

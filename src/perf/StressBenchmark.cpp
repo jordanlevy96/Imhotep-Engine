@@ -50,7 +50,7 @@ namespace imhotep::perf
                 RenderSystem::DrawShadows(*camera);
             }
             {
-                // CPU side: clear plus one draw call per entity (uniform upload, bind, draw).
+                // CPU side: clear, sort the entities into batches, upload and draw them.
                 ScopedSystemTimer timer(timings, "RenderSystem");
                 glClearColor(kStressClearColor[0], kStressClearColor[1], kStressClearColor[2], 1.0f);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
