@@ -68,92 +68,6 @@ namespace
         }
         return std::clamp(lod, 0, lodCount - 1);
     }
-
-    std::uint32_t Hash2D(std::int32_t x, std::int32_t y)
-    {
-        // Deterministic integer hash (FNV-1a style). Good enough for background noise.
-        std::uint32_t h = 2166136261u;
-        h = (h ^ static_cast<std::uint32_t>(x)) * 16777619u;
-        h = (h ^ static_cast<std::uint32_t>(y)) * 16777619u;
-        return h;
-    }
-
-    float Hash01(std::int32_t x, std::int32_t y)
-    {
-        // 24-bit mantissa for stable [0..1) float conversion.
-        const std::uint32_t h = Hash2D(x, y);
-        return static_cast<float>(h & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
-    }
-
-    float Fade(float t)
-    {
-        // Smoothstep polynomial used in classic value noise.
-        return t * t * (3.0f - 2.0f * t);
-    }
-
-    float Lerp(float a, float b, float t)
-    {
-        return a + (b - a) * t;
-    }
-
-    float ValueNoise2D(float x, float y)
-    {
-        const std::int32_t xi = static_cast<std::int32_t>(std::floor(x));
-        const std::int32_t yi = static_cast<std::int32_t>(std::floor(y));
-        const float xf = x - static_cast<float>(xi);
-        const float yf = y - static_cast<float>(yi);
-
-        const float a = Hash01(xi, yi);
-        const float b = Hash01(xi + 1, yi);
-        const float c = Hash01(xi, yi + 1);
-        const float d = Hash01(xi + 1, yi + 1);
-
-        const float u = Fade(xf);
-        const float v = Fade(yf);
-
-        return Lerp(Lerp(a, b, u), Lerp(c, d, u), v);
-    }
-
-    float Fbm2D(float x, float y, int octaves)
-    {
-        float v = 0.0f;
-        float a = 0.5f;
-        float f = 1.0f;
-        for (int i = 0; i < octaves; i++)
-        {
-            v += a * ValueNoise2D(x * f, y * f);
-            f *= 2.0f;
-            a *= 0.5f;
-        }
-        return v;
-    }
-
-    float RidgedFbm2D(float x, float y, int octaves)
-    {
-        // Ridged multifractal style noise (good for mountain-like silhouettes).
-        // Produces sharper peaks than plain FBM.
-        float v = 0.0f;
-        float a = 0.5f;
-        float f = 1.0f;
-        float weight = 1.0f;
-
-        for (int i = 0; i < octaves; i++)
-        {
-            float n = ValueNoise2D(x * f, y * f);
-            // Map [0..1] to ridges: peak at 0.5, valleys at 0 and 1.
-            float ridge = 1.0f - std::abs(2.0f * n - 1.0f);
-            ridge = ridge * ridge; // sharpen
-
-            ridge *= weight;
-            weight = std::clamp(ridge * 2.0f, 0.0f, 1.0f);
-
-            v += ridge * a;
-            f *= 2.0f;
-            a *= 0.5f;
-        }
-
-        return v;
-    }
 }
 
 TiledBackgroundRenderer::~TiledBackgroundRenderer() = default;
@@ -419,6 +333,11 @@ void TiledBackgroundRenderer::RecreateCacheIfNeeded()
     m_slots.assign(static_cast<size_t>(m_config.cacheSlots), TileSlot{});
     m_keyToSlot.clear();
     m_pendingUploads.clear();
+
+    const float noiseScale = (m_config.mountainFeatureSize > 0.0f) ? (1.0f / m_config.mountainFeatureSize) : m_config.mountainNoiseScale;
+    m_terrainHeights = WithValley(MakeTerrainNoise(m_config.mountainSource, {noiseScale, m_config.mountainDetail}),
+                                  {m_config.mountainSideStrength, m_config.mountainSideOffsetX,
+                                   m_config.mountainSideWidthX, m_config.mountainSideBase});
 
     m_cacheDirty = false;
 }
@@ -1273,9 +1192,15 @@ void TiledBackgroundRenderer::Render(Camera *camera, float deltaMs)
     glGetBooleanv(GL_DEPTH_WRITEMASK, &wasDepthMask);
 
     glDisable(GL_CULL_FACE);
-    glDepthMask(GL_FALSE);
+    glDepthMask(m_config.mountainOcclusion ? GL_TRUE : GL_FALSE);
 
     DrawTiles(camera, instances);
+
+    if (m_config.mountainOcclusion)
+    {
+        // The depth was only for the tiles among themselves; the rest of the scene still draws over all of them.
+        glClear(GL_DEPTH_BUFFER_BIT);
+    }
 
     if (wasCullEnabled)
     {
@@ -1347,93 +1272,7 @@ void TiledBackgroundRenderer::GenerateTileRGBA8(const TileKey &key, std::vector<
 
 void TiledBackgroundRenderer::GenerateTileHeightR16(const TileKey &key, std::vector<std::uint16_t> &outPixels) const
 {
-    const int w = m_config.heightResolution;
-    const int h = m_config.heightResolution;
-
-    outPixels.resize(static_cast<size_t>(w * h));
-
-    // If noiseScale is zero, treat as flat.
-    const float scale = (m_config.mountainFeatureSize > 0.0f) ? (1.0f / m_config.mountainFeatureSize) : m_config.mountainNoiseScale;
-    if (scale <= 0.0f)
-    {
-        std::fill(outPixels.begin(), outPixels.end(), 0);
-        return;
-    }
-
     const float tileSize = GetTileWorldSizeForLOD(key.lod);
-    const float x0 = static_cast<float>(key.x) * tileSize;
-    const float z0 = static_cast<float>(key.y) * tileSize;
-
-    const float ruggedness = std::clamp(m_config.mountainDetail, 0.0f, 1.0f);
-
-    for (int y = 0; y < h; y++)
-    {
-        const float v = (h == 1) ? 0.0f : (static_cast<float>(y) / static_cast<float>(h - 1));
-        const float worldZ = z0 + v * tileSize;
-
-        for (int x = 0; x < w; x++)
-        {
-            const float u = (w == 1) ? 0.0f : (static_cast<float>(x) / static_cast<float>(w - 1));
-            const float worldX = x0 + u * tileSize;
-
-            const float nx = worldX * scale;
-            const float nz = worldZ * scale;
-
-            // Mountain "shape" is driven by two components:
-            // - a low-frequency range mask (broad massing)
-            // - a high-frequency ridge field (peaks / crags)
-            //
-            // mountainDetail (ruggedness) blends between smooth hills (0) and sharp ridges (1).
-            // As ruggedness increases, we also increase ridge frequency so distant silhouettes read less like a smooth band.
-            const float rangeMask = std::pow(Clamp01(Fbm2D(nx * 0.25f, nz * 0.25f, 3)), 1.35f);
-
-            const float warpAmp = ruggedness * 0.75f;
-            const float wx = (Fbm2D(nx * 0.50f + 10.1f, nz * 0.50f + 32.7f, 2) - 0.5f) * warpAmp;
-            const float wz = (Fbm2D(nx * 0.50f + 91.7f, nz * 0.50f + 7.3f, 2) - 0.5f) * warpAmp;
-
-            const float smooth = Fbm2D(nx + wx, nz + wz, 4);
-
-            const float ridgeFreq = Lerp(1.0f, 4.0f, ruggedness);
-            const float ridged = RidgedFbm2D((nx + wx) * ridgeFreq + 12.3f, (nz + wz) * ridgeFreq + 4.7f, 5);
-
-            float n = Lerp(smooth, ridged, ruggedness);
-            n *= (0.35f + 0.65f * rangeMask);
-
-            // Final shaping: emphasize peaks while keeping valleys near the horizon flatter.
-            float height01 = Clamp01(std::pow(Clamp01(n), 1.85f));
-
-            // Optional composition: bias towards two dominant ranges (left/right) with a center valley.
-            // This is applied in world space so it stays stable per tile key.
-            if (m_config.mountainSideStrength > 0.0f)
-            {
-                const float strength = std::clamp(m_config.mountainSideStrength, 0.0f, 1.0f);
-                const float valleyHalfWidth = std::max(0.0f, m_config.mountainSideOffsetX);
-                const float falloffWidth = std::max(0.0001f, m_config.mountainSideWidthX);
-                const float base = std::clamp(m_config.mountainSideBase, 0.0f, 1.0f);
-
-                // World-X valley mask:
-                // - Inside |X| <= valleyHalfWidth, reduce amplitude to "base"
-                // - Over falloffWidth, smoothly transition to full amplitude (1.0)
-                //
-                // This yields two broad mountain masses (left/right) that are visible near the horizon, without requiring
-                // huge offsets that may land outside the camera frustum at u_farDistance.
-                const float absX = std::abs(worldX);
-
-                // Use a "soft edge" around the valley boundary:
-                // - When falloffWidth >= valleyHalfWidth, the valley becomes a smooth bowl (no flat trench).
-                // - When falloffWidth < valleyHalfWidth, there is a flatter center band before ramping up.
-                const float start = std::max(0.0f, valleyHalfWidth - falloffWidth);
-                const float end = valleyHalfWidth + falloffWidth;
-                const float denom = std::max(end - start, 0.0001f);
-                const float uMask = Clamp01((absX - start) / denom);
-                const float t = Fade(uMask); // smoothstep(0..1)
-
-                const float mask = Lerp(base, 1.0f, t);
-                height01 *= Lerp(1.0f, mask, strength);
-                height01 = Clamp01(height01);
-            }
-
-            outPixels[static_cast<size_t>(y * w + x)] = static_cast<std::uint16_t>(std::lround(height01 * 65535.0f));
-        }
-    }
+    FillHeightTile(m_terrainHeights, static_cast<float>(key.x) * tileSize, static_cast<float>(key.y) * tileSize,
+                   tileSize, m_config.heightResolution, outPixels);
 }

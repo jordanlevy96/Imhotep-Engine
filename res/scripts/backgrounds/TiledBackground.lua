@@ -79,6 +79,12 @@ TiledBackground = {
     -- Baseline tuning (good starting point):
     -- - Keep mountainExtraDistance reasonably large so you see an actual mountain surface, not just a thin horizon band.
     -- - Keep mountainFadeDistance <= mountainExtraDistance for a clean rise after the horizon.
+    --
+    -- Where the heights come from:
+    -- - mountainSource: "folds" = long folds that run away from the camera; "peaks" = separate peaks and passes.
+    -- - mountainOcclusion: near mountains hide the ones behind them. Off, far ones can show through.
+    mountainSource = "folds",
+    mountainOcclusion = false,
     mountainExtraDistance = 100.0,
     mountainHeight = 240.0,
     mountainFeatureSize = 100.0,
@@ -103,13 +109,27 @@ TiledBackground = {
     mountainSideWidthX = 40.0,
     mountainSideBase = 0.02,
 
+    -- Looks to choose from: terrain picks one of terrains, and its settings replace the ones above.
+    -- "folds" is VaporQube's look and changes nothing.
+    terrain = "folds",
+    terrains = {
+        folds = {},
+        peaks = {
+            mountainSource = "peaks",
+            mountainOcclusion = true,
+            mountainHeight = 200.0,
+            mountainFeatureSize = 110.0,
+            mountainDetail = 0.4
+        }
+    },
+
     ready = function(self)
         if not BackgroundTiles then
             log_error("[TiledBackground] BackgroundTiles API not found")
             return
         end
 
-        BackgroundTiles.Configure({
+        local settings = {
             enabled = self.enabled,
             planeY = self.planeY,
             farDistance = self.farDistance,
@@ -132,6 +152,8 @@ TiledBackground = {
 
             horizonLinePixels = self.horizonLinePixels,
 
+            mountainSource = self.mountainSource,
+            mountainOcclusion = self.mountainOcclusion,
             mountainExtraDistance = self.mountainExtraDistance,
             mountainHeight = self.mountainHeight,
             mountainFeatureSize = self.mountainFeatureSize,
@@ -147,9 +169,23 @@ TiledBackground = {
             mountainSideOffsetX = self.mountainSideOffsetX,
             mountainSideWidthX = self.mountainSideWidthX,
             mountainSideBase = self.mountainSideBase
-        })
+        }
+        local look = self.terrains[self.terrain]
+        if not look then
+            log_warning("[TiledBackground] No terrain named '" .. tostring(self.terrain) .. "'; using the settings as they are")
+        end
+        for name, value in pairs(look or {}) do
+            settings[name] = value
+        end
+        BackgroundTiles.Configure(settings)
 
         BackgroundTiles.Enable(self.enabled)
+    end,
+
+    -- Change the look while the game runs.
+    setTerrain = function(self, name)
+        self.terrain = name
+        self:ready()
     end,
 
     process = function(self, _deltaMs)

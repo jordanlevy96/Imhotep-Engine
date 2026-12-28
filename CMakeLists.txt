@@ -57,6 +57,7 @@ add_library(core SHARED
     "src/systems/SceneModule.cpp"
     "src/systems/SceneContext.cpp"
     "src/systems/SceneLoader.cpp"
+    "src/systems/TerrainHeight.cpp"
     "src/systems/TiledBackgroundRenderer.cpp"
     "src/systems/SkyBackgroundRenderer.cpp"
     "src/systems/SplashScreen.cpp"
@@ -533,6 +534,10 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-game-clock-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.game-clock COMMAND imhotep-game-clock-tests)
 
+    add_executable(imhotep-terrain-height-tests "tests/TerrainHeightTests.cpp")
+    target_link_libraries(imhotep-terrain-height-tests PRIVATE imhotep_test_support core)
+    add_test(NAME engine.terrain-height COMMAND imhotep-terrain-height-tests)
+
     add_executable(imhotep-script-manager-shutdown-tests
         "tests/ScriptManagerShutdownTests.cpp"
     )
@@ -707,6 +712,12 @@ if(IMHOTEP_BUILD_TESTS)
         TARGET imhotep
         ARGS --config ../res/conf/graphics_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 160
         CAPTURE_FILE demo.png)
+
+    # VaporQube's ground and sky with the "peaks" terrain. The default "folds" are in vaporqube-scenario.
+    imhotep_add_render_test(terrain-peaks
+        TARGET imhotep
+        ARGS --config ../res/conf/terrain_demo.yaml --capture-frame @OUT_DIR@/terrain.png --capture-frames 30
+        CAPTURE_FILE terrain.png)
 
     # Play runs with a log (--play). Draws nothing, but loading needs OpenGL, so it runs with the render tests.
     if(Python3_Interpreter_FOUND)
