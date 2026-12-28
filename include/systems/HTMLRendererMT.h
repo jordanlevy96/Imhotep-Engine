@@ -273,6 +273,9 @@ private:
     /// Current hit-test elements (cheap shared snapshot, safe to use without locks).
     InteractiveSnapshot GetInteractiveSnapshot() const;
 
+    /// The element that got the last mousedown, in the current page, or null.
+    const InteractiveElement *FindCaptured(const InteractiveSnapshot &elements) const;
+
     /// Hand the current size and pixel ratio to the render thread.
     void RequestLayout();
 
@@ -331,6 +334,7 @@ private:
     std::shared_ptr<const EventHandlerMap> m_eventHandlers;      ///< From TemplateParser
     std::string m_lastHoveredElement;                            ///< Track hover state for mouseout events
     std::string m_mouseCaptureElement;                           ///< Element that received last mousedown (for mouseup capture)
+    std::string m_mouseCaptureHandler;                           ///< Its mousedown handler: a page that changed during a drag may number its elements anew
     int m_mouseCaptureButton = -1;                               ///< Mouse button captured for mouseup
 
     /// OpenGL resources (main thread only)

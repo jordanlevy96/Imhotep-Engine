@@ -1437,6 +1437,7 @@ void HTMLRendererMT::Shutdown()
     }
     m_lastHoveredElement.clear();
     m_mouseCaptureElement.clear();
+    m_mouseCaptureHandler.clear();
     m_mouseCaptureButton = -1;
 
     // Clean up OpenGL resources
@@ -1608,6 +1609,29 @@ bool HTMLRendererMT::DispatchToElement(const InteractiveElement &elem, const cha
     return true;
 }
 
+const HTMLRendererMT::InteractiveElement *HTMLRendererMT::FindCaptured(const InteractiveSnapshot &elements) const
+{
+    if (m_mouseCaptureElement.empty() || !elements)
+    {
+        return nullptr;
+    }
+    const InteractiveElement *captured = nullptr;
+    for (const auto &elem : *elements)
+    {
+        const auto handler = elem.handlers.find("mousedown");
+        if (handler == elem.handlers.end() || handler->second != m_mouseCaptureHandler)
+        {
+            continue;
+        }
+        if (elem.id == m_mouseCaptureElement)
+        {
+            return &elem;
+        }
+        captured = captured ? captured : &elem;
+    }
+    return captured;
+}
+
 bool HTMLRendererMT::HandleClickEvent(float x, float y, int button)
 {
     glm::vec2 fb = WindowToFramebuffer(x, y);
@@ -1657,6 +1681,7 @@ bool HTMLRendererMT::HandleMouseButtonEvent(float x, float y, int button, int ac
                 {
                     // Capture for a matching mouseup even if the cursor leaves the element.
                     m_mouseCaptureElement = it->id;
+                    m_mouseCaptureHandler = it->handlers.at("mousedown");
                     m_mouseCaptureButton = button;
                 }
                 break;
@@ -1664,22 +1689,17 @@ bool HTMLRendererMT::HandleMouseButtonEvent(float x, float y, int button, int ac
         }
 
         // Released outside the element: deliver mouseup to the captured element.
-        if (!handled && action == InputActions::Release && !m_mouseCaptureElement.empty() && m_mouseCaptureButton == button)
+        const InteractiveElement *captured = FindCaptured(elements);
+        if (!handled && action == InputActions::Release && captured && m_mouseCaptureButton == button)
         {
-            for (const auto &elem : *elements)
-            {
-                if (elem.id == m_mouseCaptureElement)
-                {
-                    handled = DispatchToElement(elem, eventType, fb.x, fb.y, button);
-                    break;
-                }
-            }
+            handled = DispatchToElement(*captured, eventType, fb.x, fb.y, button);
         }
     }
 
     if (action == InputActions::Release)
     {
         m_mouseCaptureElement.clear();
+        m_mouseCaptureHandler.clear();
         m_mouseCaptureButton = -1;
     }
 
@@ -1786,19 +1806,8 @@ void HTMLRendererMT::UpdateHoverState(float x, float y)
     }
 
     // A pressed element keeps getting moves outside its bounds, so a drag doesn't end at its edge.
-    const InteractiveElement *moved = hovered;
-    if (!m_mouseCaptureElement.empty() && elements)
-    {
-        for (const auto &elem : *elements)
-        {
-            if (elem.id == m_mouseCaptureElement && elem.handlers.count("mousemove") > 0)
-            {
-                moved = &elem;
-                break;
-            }
-        }
-    }
-
+    const InteractiveElement *captured = FindCaptured(elements);
+    const InteractiveElement *moved = captured && captured->handlers.count("mousemove") > 0 ? captured : hovered;
     if (moved)
     {
         DispatchToElement(*moved, "mousemove", fb.x, fb.y, -1);

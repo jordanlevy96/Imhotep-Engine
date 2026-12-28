@@ -87,9 +87,10 @@ namespace
                         REQUIRE_MESSAGE(recreated.AssignLuaScript(name, resources, component["script"].as<std::string>(), component["shader"].as<std::string>(""), component["model"].as<std::string>("")),
                                         "Tetris script failed");
                     if (name == "FlyingProps")
-                        for (const auto &property : SceneDocument::FlyingPropsProperties())
-                            REQUIRE_MESSAGE(recreated.SetFlyingPropsProperty(name, resources, property, component[property].as<std::string>()),
-                                            "FlyingProps field failed");
+                        for (const auto &field : component)
+                            if (field.first.as<std::string>() != "type" && field.first.as<std::string>() != "script")
+                                REQUIRE_MESSAGE(recreated.SetScriptField(name, resources, field.first.as<std::string>(), field.second.as<std::string>()),
+                                                "FlyingProps field failed");
                 }
             }
             REQUIRE_MESSAGE(recreated.Save(authoredCopy.string()), "Tetris save/reopen failed");
@@ -390,29 +391,22 @@ TEST_CASE_FIXTURE(RecreatedSceneFixture, "The VaporQube scene can be recreated t
     }
     const auto actualProps = complete["scene"]["objects"][4]["components"][0];
     const auto expectedProps = reference["scene"]["objects"][4]["components"][0];
-    for (const auto &property : SceneDocument::FlyingPropsProperties())
+    CHECK_MESSAGE(expectedProps.size() == 20, "FlyingProps fields missing from the reference");
+    for (const auto &field : expectedProps)
     {
-        if (property == "models") CHECK_MESSAGE(actualProps[property].as<std::string>() == expectedProps[property].as<std::string>(),
-                      "model list changed");
-        else CHECK_MESSAGE(actualProps[property].as<double>() == expectedProps[property].as<double>(),
-                      "numeric property changed");
+        const auto key = field.first.as<std::string>();
+        CHECK_MESSAGE(actualProps[key].as<std::string>() == field.second.as<std::string>(), key, " changed");
     }
 }
 
 TEST_CASE_FIXTURE(RecreatedSceneFixture, "Rejected properties and scale text change nothing")
 {
     const auto clean = YAML::Dump(recreated.Snapshot());
-    CHECK_MESSAGE(!recreated.SetFlyingPropsProperty("GameGrid", resources, "speed", "12"), "unrelated script edited");
-    CHECK_MESSAGE(!recreated.SetFlyingPropsProperty("FlyingProps", resources, "ready", "12"),
-                  "method field overwritten");
-    CHECK_MESSAGE(!recreated.SetFlyingPropsProperty("FlyingProps", resources, "speed", "nan"),
-                  "nonfinite property accepted");
-    CHECK_MESSAGE(!recreated.SetFlyingPropsProperty("FlyingProps", resources, "maxProps", "2.5"),
-                  "fractional prop count accepted");
-    CHECK_MESSAGE(!recreated.SetFlyingPropsProperty("FlyingProps", resources, "models", "cube.obj,"),
-                  "empty model accepted");
-    CHECK_MESSAGE(!recreated.SetFlyingPropsProperty("FlyingProps", resources, "models", "../missing.obj"),
-                  "missing model accepted");
+    CHECK_MESSAGE(!recreated.SetScriptField("light", resources, "speed", "12"), "field given to an object without a script");
+    CHECK_MESSAGE(!recreated.SetScriptField("missing", resources, "speed", "12"), "field given to a missing object");
+    CHECK_MESSAGE(!recreated.SetScriptField("FlyingProps", resources, "script", "init.lua"), "script swapped as a setting");
+    CHECK_MESSAGE(!recreated.SetScriptField("FlyingProps", resources, "shader", "missing.shader"), "missing shader accepted");
+    CHECK_MESSAGE(recreated.SetScriptField("FlyingProps", resources, "maxProps", "24"), "same value rejected");
     CHECK_MESSAGE(YAML::Dump(recreated.Snapshot()) == clean, "rejected property changed document");
     CHECK_MESSAGE(!recreated.IsDirty(), "rejected property changed document");
     CHECK_MESSAGE(!recreated.SetScaleText("light", 0, "-"), "invalid scale draft accepted");
@@ -425,4 +419,32 @@ TEST_CASE_FIXTURE(RecreatedSceneFixture, "Rejected properties and scale text cha
     CHECK_MESSAGE(!recreated.SetScaleText("light", 1, "1e100"), "overflow scale accepted");
     recreated.DiscardInvalidTransformDrafts("light");
     CHECK_MESSAGE(!recreated.IsDirty(), "scale draft discard did not restore clean state");
+}
+
+TEST_CASE_FIXTURE(RecreatedSceneFixture, "A slider's drag is one undo step, and a reset removes the field")
+{
+    const auto field = [&] { return recreated.Snapshot()["scene"]["objects"][3]["components"][0]["mountainHeight"]; };
+    const auto saved = YAML::Dump(recreated.Snapshot());
+    const auto depth = recreated.GetUndoDepth();
+    for (const char *value : {"250", "300", "310"})
+    {
+        REQUIRE(recreated.SetScriptField("TiledBackground", resources, "mountainHeight", value));
+    }
+    recreated.EndEditGroup();
+    CHECK(recreated.GetUndoDepth() == depth + 1);
+    CHECK(field().as<double>() == 310.0);
+
+    REQUIRE(recreated.SetScriptField("TiledBackground", resources, "mountainHeight", "320"));
+    recreated.EndEditGroup();
+    CHECK(recreated.GetUndoDepth() == depth + 2);
+    REQUIRE(recreated.Undo());
+    CHECK(field().as<double>() == 310.0);
+
+    REQUIRE(recreated.SetScriptField("TiledBackground", resources, "mountainHeight", std::nullopt));
+    CHECK_FALSE(field());
+    CHECK(YAML::Dump(recreated.Snapshot()) == saved);
+    REQUIRE(recreated.Undo());
+    REQUIRE(recreated.Undo());
+    CHECK(YAML::Dump(recreated.Snapshot()) == saved);
+    CHECK_FALSE(recreated.IsDirty());
 }

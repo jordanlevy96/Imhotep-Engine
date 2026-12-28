@@ -562,6 +562,14 @@ void WindowManager::SendTestKey(const std::string &keyName, int mods)
     DispatchInput(event);
 }
 
+void WindowManager::SendTestText(const std::string &text)
+{
+    InputEvent event;
+    event.type = InputTypes::Char;
+    event.input = text;
+    DispatchInput(event);
+}
+
 void WindowManager::resize_callback(GLFWwindow *window, int fbWidth, int fbHeight)
 {
     // Update OpenGL viewport to match new framebuffer size

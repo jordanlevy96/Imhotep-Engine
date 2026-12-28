@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Script settings in the editor**: a Lua script lists its settings in a `controls` table, one line each, and the editor shows them as sliders, colors, buttons or text, with undo, saved in the scene file ([format](docs/architecture/API_CONTRACTS.md#script-settings)). The sky, the tiled ground and the flying props have them. This replaces the FlyingProps-only property list
+- The editor's scene view shows a scene's sky and ground, from the place `editorCamera` names, and `imhotep-editor --scene <file>` opens a scene at the start
 - **Sun, ambient light and exposure**: a scene's optional `environment` block lights every lit object, in the game and the editor ([fields](docs/architecture/API_CONTRACTS.md#light-and-color)). VaporQube and the editor test scene use it
 - **Smooth edges**: the 3D scene is drawn with 4 samples per pixel; `window.antiAliasing` in the game config changes or turns it off
 - Shaders can share code with `#include "include/Lighting.glsl"`
@@ -48,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Editor window tests** (`render.editor-window`): the real editor driven with test mouse and keyboard input, at 1 and 2 pixels per window unit (`--simulate-pixel-ratio`)
 
 ### Changed
+- Scene fields of a Lua script keep the type of the script's own value (number or boolean) instead of always being text, and `sunPos.y` sets a field inside a table
+- Terrain settings a scene gives win over the look it names with `terrain`
+- A drag in the UI goes on when the page changes under it
 - Lit objects are brighter and show their color on shaded sides: light adds up in linear color, highlights are compressed instead of clipped, and ambient light went from 10% to a soft sky and ground color
 - `OutlinedCube.shader` no longer paints faces black when they are seen at a flat angle, so VaporQube's blocks show their sides
 - `WindowManager` is the only code that calls GLFW. It gains `HasWindow`, `PollEvents`, `SwapBuffers`, `SetVSync`, `ShouldClose`, `CancelClose`, `GetFramebufferSize` and clipboard access, and other targets can no longer include GLFW. Input events use Imhotep's own `InputMods`, `InputActions` and `MouseButtons`, with the same numbers as before

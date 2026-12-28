@@ -189,6 +189,9 @@ public:
     /// Presses a key by KeyName(); mods are InputMods.
     void SendTestKey(const std::string &keyName, int mods = 0);
 
+    /// Types text into whatever takes characters.
+    void SendTestText(const std::string &text);
+
 private:
     WindowManager() {};
 

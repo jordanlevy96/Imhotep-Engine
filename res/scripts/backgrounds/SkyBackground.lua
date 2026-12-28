@@ -4,6 +4,33 @@
 -- This is intentionally lightweight: heavy lifting lives in C++/GLSL.
 
 SkyBackground = {
+    -- The editor calls ready() to show the sky, and again after each change to a setting below.
+    editorPreview = true,
+
+    -- The settings the editor offers, one line each (docs/architecture/API_CONTRACTS.md, Script settings).
+    controls = {
+        { group = "Sun", key = "sunPos.y", label = "Sun height", min = 0, max = 1, hint = "0 is the bottom of the screen, 1 the top." },
+        { group = "Sun", key = "sunPos.x", label = "Sun left to right", min = 0, max = 1 },
+        { group = "Sun", key = "sunRadius", label = "Sun size", min = 0, max = 0.5 },
+        { group = "Sun", key = "sunGlow", label = "Glow around the sun", min = 0, max = 1 },
+        { group = "Stripes", key = "sunStripeCount", label = "Stripes", min = 0, max = 30, digits = 0,
+          hint = "How many dark stripes cross the sun. 0 is none." },
+        { group = "Stripes", key = "sunStripeFill", label = "Stripe gaps", min = 0, max = 1,
+          hint = "Low makes the dark stripes thick. High makes them thin." },
+        { group = "Stripes", key = "sunStripeTopClear", label = "Clear top", min = 0, max = 1,
+          hint = "How much of the sun, from its top, has no stripes." },
+        { group = "Stripes", key = "sunHorizonMix", label = "Horizon color in the sun", min = 0, max = 1,
+          hint = "How much the bottom of the sun takes on the horizon's color." },
+        { group = "Sky", key = "horizonY", label = "Horizon height", min = 0, max = 1,
+          hint = "Where the horizon glow sits. Without glow it changes nothing." },
+        { group = "Sky", key = "horizonGlow", label = "Horizon glow", min = 0, max = 0.5,
+          hint = "How far the horizon's color spreads." },
+        { group = "Colors", key = "topColor", label = "Top of the sky", color = true },
+        { group = "Colors", key = "horizonColor", label = "Horizon", color = true },
+        { group = "Colors", key = "bottomColor", label = "Below the horizon", color = true },
+        { group = "Colors", key = "sunColor", label = "Sun", color = true }
+    },
+
     enabled = true,
 
     -- Colors are in linear RGB [0..1].
