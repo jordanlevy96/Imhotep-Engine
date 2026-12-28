@@ -208,6 +208,18 @@ TEST_CASE_FIXTURE(EditorWindow, "Controls keep their size on a Retina display")
     CHECK(Find("beginResizeLeft($event)", "mousedown").x == doctest::Approx(panel * 2).epsilon(0.02));
 }
 
+TEST_CASE_FIXTURE(EditorWindow, "Waiting for the page also waits for its new size")
+{
+    const Box standard = Find("toggleMenu(\"file\")");
+    const std::string html = ReactiveUI::GetInstance().GetRenderedHTML();
+    const auto before = page.LoadHTMLAndGetRevision(html);
+    page.SetPixelRatio(2.0f);
+    const auto after = page.LoadHTMLAndGetRevision(html); // The same page, so only its size is new.
+    CHECK(after > before);
+    REQUIRE(page.WaitForHTMLRevision(after, std::chrono::seconds(5)));
+    CHECK(Find("toggleMenu(\"file\")").height == doctest::Approx(standard.height * 2).epsilon(0.05));
+}
+
 TEST_CASE_FIXTURE(EditorWindow, "Clicks and drags land where the mouse is, at 1x and 2x")
 {
     for (const float ratio : {1.0f, 2.0f})
@@ -431,7 +443,8 @@ TEST_CASE_FIXTURE(EditorWindow, "With changes, the editor asks and can quit with
 
 TEST_CASE_FIXTURE(EditorWindow, "A script's slider changes the scene view while it moves, as one undo step, at 1x and 2x")
 {
-    TemporaryDirectory folder("e"); // A long path would run out of its panel, into the pictures below.
+    // The scene's path shows in the side panel. macOS has long names in it, which once ran out over the scene.
+    TemporaryDirectory folder("a-folder-with-a-name-much-wider-than-the-side-panel");
     for (const float ratio : {1.0f, 2.0f})
     {
         CAPTURE(ratio);
@@ -474,7 +487,7 @@ TEST_CASE_FIXTURE(EditorWindow, "A script's slider changes the scene view while 
 
 TEST_CASE_FIXTURE(EditorWindow, "Settings can be chosen, typed and scrolled")
 {
-    TemporaryDirectory folder("e");
+    TemporaryDirectory folder("imhotep-editor-window");
     OpenVaporQube(folder.Path() / "Scene.yaml", "TiledBackground");
     const std::string folds = Picture();
     Click("chooseControl(\"terrain=peaks\")");
@@ -523,7 +536,7 @@ TEST_CASE_FIXTURE(EditorWindow, "Settings can be chosen, typed and scrolled")
 TEST_CASE_FIXTURE(EditorWindow, "The sky and ground leave with their scene")
 {
     const std::string before = Picture();
-    TemporaryDirectory folder("e");
+    TemporaryDirectory folder("imhotep-editor-window");
     OpenVaporQube(folder.Path() / "Scene.yaml", "SkyBackground");
     CHECK(Picture() != before);
     State()->SetValue("data.scene.path", std::string("../res/scenes/EditorTest.yaml"));

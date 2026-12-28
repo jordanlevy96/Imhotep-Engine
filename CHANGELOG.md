@@ -71,6 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Games ran slower than real time because each frame dropped its fraction of a millisecond: 4% at 60 and 120 Hz, 13% at 144 Hz. VaporQube now runs that much faster at normal speed
 - After a stall, a game no longer runs every missed tick at once; one frame adds at most 250 ms of game time
 - Editor text and controls were half their size on Retina displays. They now keep their size and are drawn at full resolution (`HTMLRendererMT::SetPixelRatio`). Games are unchanged
+- Long folder names in a scene's path ran out of the editor's side panel, over the scene. The UI renderer now supports `overflow: hidden`
+- `WaitForHTMLRevision` could return before a page had its new size or pixel ratio
 - The editor could not be closed without saving once a scene had changes
 - The editor's File, Edit and Tools menus did nothing, and its UI templates view had no way to pick or create a template
 - Pressing numpad Enter or Insert crashed the engine. They now arrive as `KP_ENTER` and `INSERT`, and a key without a name arrives as `UNKNOWN`
