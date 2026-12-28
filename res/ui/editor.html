@@ -39,6 +39,8 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
+            position: relative;
+            z-index: 60;
             padding: 4px 8px;
             background: linear-gradient(180deg, #23262d 0%, #1d2026 100%);
             border-bottom: 1px solid #0f1114;
@@ -71,13 +73,103 @@
             color: #ffffff;
         }
 
-        .menu-item.active {
-            color: #ffffff;
+        .menu-item.open {
             background: #2f6fd6;
+            color: #ffffff;
         }
 
-        .menu-item.active:hover, .menu-item.active.hovered {
-            background: #3b7ce3;
+        /*
+         * Clicks go to the element with the highest z-index of its own, so everything
+         * that can be clicked above the backdrop sets one.
+         */
+        .menu {
+            position: relative;
+        }
+
+        .menu-item {
+            z-index: 60;
+        }
+
+        .menu-backdrop {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 50;
+        }
+
+        .menu-list {
+            position: absolute;
+            left: 0;
+            top: 100%;
+            width: 250px;
+            padding: 4px;
+            background: #23262d;
+            border: 1px solid #434957;
+            border-radius: 6px;
+            z-index: 70;
+        }
+
+        .menu-entry {
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-size: 0.88em;
+            color: #dfe2e8;
+            cursor: pointer;
+            user-select: none;
+            z-index: 71;
+        }
+
+        .menu-entry.hovered {
+            background: #2f6fd6;
+            color: #ffffff;
+        }
+
+        .menu-entry.current {
+            font-weight: 700;
+        }
+
+        .menu-entry.disabled {
+            background: #23262d;
+            color: #6f7580;
+        }
+
+        .menu-key {
+            float: right;
+            color: #8b919c;
+        }
+
+        /* ---- Quit dialog ---- */
+        .dialog-backdrop {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(10, 11, 13, 0.65);
+            z-index: 100;
+        }
+
+        .dialog {
+            position: absolute;
+            left: 50%;
+            top: 25%;
+            width: 400px;
+            margin-left: -217px;
+            padding: 14px 16px 10px 16px;
+            background: #23262d;
+            border: 1px solid #434957;
+            border-radius: 8px;
+        }
+
+        .dialog-title {
+            font-weight: 700;
+            color: #eef0f3;
+        }
+
+        .dialog .btn {
+            z-index: 101;
         }
 
         .font-size {
@@ -325,16 +417,6 @@
             margin-bottom: 10px;
         }
 
-        .ui-editor-selector {
-            width: 100%;
-            padding: 4px;
-            background: #16181d;
-            color: #c9ccd3;
-            border: 1px solid #2c3038;
-            border-radius: 5px;
-            margin-bottom: 10px;
-        }
-
         .ui-editor-tabs {
             display: flex;
             margin-bottom: 5px;
@@ -367,7 +449,8 @@
 
         .ui-editor-code {
             width: 100%;
-            height: 300px;
+            min-height: 300px;
+            white-space: pre-wrap;
             padding: 8px;
             background: #16181d;
             color: #d4d7dd;
@@ -379,13 +462,8 @@
             box-sizing: border-box;
         }
 
-        .ui-editor-buttons {
-            margin-top: 10px;
-            display: flex;
-        }
-
         .ui-editor-button {
-            padding: 6px 14px;
+            padding: 5px 14px;
             margin-right: 6px;
             background: linear-gradient(180deg, #3b7ce3 0%, #2f6fd6 100%);
             color: #ffffff;
@@ -404,14 +482,12 @@
         }
 
         .ui-editor-preview {
-            margin-top: 10px;
+            position: relative;
             padding: 10px;
             background: #16181d;
             border: 1px solid #2c3038;
             border-radius: 5px;
-            min-height: 200px;
-            max-height: 400px;
-            overflow-y: auto;
+            min-height: 400px;
         }
 
         .ui-editor-error {
@@ -428,13 +504,9 @@
             border-radius: 5px;
         }
 
-        .ui-editor-new-template input {
-            width: 200px;
-            padding: 4px;
-            background: #1f2228;
-            color: #c9ccd3;
-            border: 1px solid #2c3038;
-            margin-right: 5px;
+        .ui-editor-new-template .inspector-input {
+            width: 220px;
+            margin: 6px 0;
         }
 
         /* ---- Inspector ---- */
@@ -631,10 +703,12 @@
         <div class="menu-bar">
             <div class="menu-left">
                 <span class="brand">Imhotep</span>
-                <span class="menu-item" v-bind:class="data.hovered.menuItem == 'file' and 'hovered' or ''" @mouseenter="onMenuHover('file')" @mouseleave="onMenuLeave">File</span>
-                <span class="menu-item" v-bind:class="data.hovered.menuItem == 'edit' and 'hovered' or ''" @mouseenter="onMenuHover('edit')" @mouseleave="onMenuLeave">Edit</span>
-                <span class="menu-item" @click="toggleView" v-bind:class="(data.activeView == 'ui' and 'active' or '') .. (data.hovered.menuItem == 'view' and ' hovered' or '')" @mouseenter="onMenuHover('view')" @mouseleave="onMenuLeave">View</span>
-                <span class="menu-item" v-bind:class="data.hovered.menuItem == 'tools' and 'hovered' or ''" @mouseenter="onMenuHover('tools')" @mouseleave="onMenuLeave">Tools</span>
+                <div v-for="menu in data.menus" class="menu">
+                    <div class="menu-item" v-bind:class="(data.openMenu == menu.id and 'open' or '') .. (data.hovered.menuItem == menu.id and ' hovered' or '')" @click="toggleMenu(menu.id)" @mouseenter="onMenuHover(menu.id)" @mouseleave="onMenuLeave">{{ menu.label }}</div>
+                    <div v-if="data.openMenu == menu.id" class="menu-list">
+                        <div v-for="item in menu.items" class="menu-entry" v-bind:class="(item.needs and not data[item.needs[1]][item.needs[2]] and 'disabled' or '') .. (item.view == data.activeView and not item.action and not item.tab and ' current' or '') .. (data.hovered.menuItem == item.id and ' hovered' or '')" @click="runMenuItem(item.id)" @mouseenter="onMenuHover(item.id)" @mouseleave="onMenuLeave"><span class="menu-key">{{ item.key and data.commandKey .. '+' .. item.key or '' }}</span>{{ item.label }}</div>
+                    </div>
+                </div>
             </div>
             <div class="menu-right">
                 <span class="menu-item" v-bind:class="data.hovered.menuItem == 'fontDown' and 'hovered' or ''" @click="decreaseFont" @mouseenter="onMenuHover('fontDown')" @mouseleave="onMenuLeave">A-</span>
@@ -645,7 +719,7 @@
 
 	        <div class="content">
 	            <div v-if="data.activeView == 'scene'" class="main-row">
-	            <div class="scene-tree" style="width: {{ data.layout.leftWidth }}px;">
+	            <div class="scene-tree" style="width: {{ data.layout.leftWidth < data.layout.maxPanelWidth and data.layout.leftWidth or data.layout.maxPanelWidth }}px;">
                 <div class="tabs"><span class="tab" v-bind:class="data.scene.sidebarTab == 'scene' and 'active' or ''" @click="setSceneSidebarTab('scene')">Scene</span>
                     <span class="tab" v-bind:class="data.scene.sidebarTab == 'game' and 'active' or ''" @click="setSceneSidebarTab('game')">Game</span>
                     <span class="tab" v-bind:class="data.scene.sidebarTab == 'modules' and 'active' or ''" @click="setSceneSidebarTab('modules')">Modules</span></div>
@@ -714,7 +788,8 @@
                     <span v-if="data.focusedField ~= 'data.scene.objectName'">{{ data.scene.objectName }}</span>
                 </div>
                 <div class="btn-row"><span class="btn" @click="addSceneObject">Add Object</span></div>
-	            <div v-for="entity in data.entities"
+                <div v-if="data.firstEntity > 0" class="hint">{{ data.firstEntity }} more above</div>
+	            <div v-for="entity in data.visibleEntities"
 	                 v-bind:class="'entity-item' .. (data.selectedEntityId == entity.id and ' selected' or '') .. (data.hovered.entityId == entity.id and ' hovered' or '')"
 	                 @click="selectEntity(entity.id)"
 	                 @mouseenter="onEntityHover(entity.id)"
@@ -736,7 +811,7 @@
              @mousedown="beginResizeInspector($event)"
              @mouseup="endResize"></div>
 
-        <div class="inspector" style="width: {{ data.layout.inspectorWidth }}px;">
+        <div class="inspector" style="width: {{ data.layout.inspectorWidth < data.layout.maxPanelWidth and data.layout.inspectorWidth or data.layout.maxPanelWidth }}px;">
             <h3>Inspector</h3>
             <div v-if="data.selectedEntityId ~= nil">
                 <div class="inspector-header">
@@ -871,13 +946,12 @@
         <div v-if="data.activeView == 'ui'" class="ui-editor">
             <div class="ui-editor-header">
                 <h3>UI Editor</h3>
-                <select class="ui-editor-selector" v-model="data.uiEditor.currentTemplate" @change="loadTemplate">
-                    <option value="">-- Select Template --</option>
-                    <option v-for="tpl in data.uiEditor.templates" v-bind:value="tpl.name">{{ tpl.name }}</option>
-                </select>
+                <div class="btn-row"><span v-for="tpl in data.uiEditor.templates" class="btn" v-bind:class="data.uiEditor.currentTemplate == tpl.name and 'primary' or ''" @click="selectTemplate(tpl.name)">{{ tpl.name }}</span>
+                    <span class="btn" v-bind:class="data.uiEditor.currentTemplate == '' and 'primary' or ''" @click="selectTemplate('')">New template</span></div>
+                <div v-if="data.uiEditor.errorMessage" class="ui-editor-error">{{ data.uiEditor.errorMessage }}</div>
             </div>
 
-            <div v-if="data.uiEditor.currentTemplate">
+            <div v-if="data.uiEditor.currentTemplate ~= ''">
                 <div class="ui-editor-tabs">
                     <div class="ui-editor-tab"
                          :class="{active: data.uiEditor.activeTab == 'html'}"
@@ -888,38 +962,31 @@
                     <div class="ui-editor-tab"
                          :class="{active: data.uiEditor.activeTab == 'lua'}"
                          @click="switchTab('lua')">Lua</div>
+                    <div class="ui-editor-tab"
+                         :class="{active: data.uiEditor.activeTab == 'preview'}"
+                         @click="previewTemplate">Preview</div>
+                    <button class="ui-editor-button"
+                            :class="{pressing: data.pressedButton == 'save'}"
+                            @click="saveTemplate"
+                            @mousedown="onButtonPress('save')"
+                            @mouseup="onButtonRelease">Save</button>
                 </div>
 
                 <textarea v-if="data.uiEditor.activeTab == 'html'" class="ui-editor-code" v-model="data.uiEditor.htmlCode" @input="onCodeChange"></textarea>
                 <textarea v-if="data.uiEditor.activeTab == 'css'" class="ui-editor-code" v-model="data.uiEditor.cssCode" @input="onCodeChange"></textarea>
                 <textarea v-if="data.uiEditor.activeTab == 'lua'" class="ui-editor-code" v-model="data.uiEditor.luaCode" @input="onCodeChange"></textarea>
 
-                <div class="ui-editor-buttons">
-                    <button class="ui-editor-button"
-                            :class="{pressing: data.pressedButton == 'save'}"
-                            @click="saveTemplate"
-                            @mousedown="onButtonPress('save')"
-                            @mouseup="onButtonRelease">Save</button>
-                    <button class="ui-editor-button"
-                            :class="{pressing: data.pressedButton == 'preview'}"
-                            @click="previewTemplate"
-                            @mousedown="onButtonPress('preview')"
-                            @mouseup="onButtonRelease">Preview</button>
-                </div>
-
-                <div v-if="data.uiEditor.errorMessage" class="ui-editor-error">
-                    {{ data.uiEditor.errorMessage }}
-                </div>
-
-                <div class="ui-editor-preview">
-                    <h4>Live Preview</h4>
-                    <div v-html="data.uiEditor.previewHTML"></div>
-                </div>
+                <!-- The template's CSS applies to the whole page, so it is in the page only while its preview shows. -->
+                <div v-if="data.uiEditor.activeTab == 'preview'" class="ui-editor-preview" v-html="data.uiEditor.previewHTML"></div>
             </div>
-            <div v-if="not data.uiEditor.currentTemplate">
+            <div v-if="data.uiEditor.currentTemplate == ''">
                 <div class="ui-editor-new-template">
                     <h4>Create New Template</h4>
-                    <input type="text" v-model="data.uiEditor.newTemplateName" @click="focusInput('data.uiEditor.newTemplateName')" placeholder="Template name" />
+                    <div class="field-label">Template name</div>
+                    <div class="inspector-input" @click="focusInput('data.uiEditor.newTemplateName')">
+                        <span v-if="data.focusedField == 'data.uiEditor.newTemplateName'">{{ data.inspectorDisplay }}</span>
+                        <span v-if="data.focusedField ~= 'data.uiEditor.newTemplateName'">{{ data.uiEditor.newTemplateName }}</span>
+                    </div>
                     <button class="ui-editor-button"
                             :class="{pressing: data.pressedButton == 'create'}"
                             @click="createTemplate"
@@ -929,13 +996,27 @@
             </div>
         </div>
         </div>
-
-        <div v-if="data.resizing.active"
-             class="resize-overlay"
-             @mousemove="onMouseMove($event)"
-             @mouseup="endResize"
-             @mouseleave="endResize"
-             @click="noop"></div>
     </div>
+
+    <!-- Overlays stay outside .app: litehtml would give them a share of its flex column. -->
+    <div v-if="data.openMenu ~= ''" class="menu-backdrop" @click="closeMenu"></div>
+
+    <div v-if="data.quitDialog" class="dialog-backdrop" @click="noop">
+        <div class="dialog">
+            <div class="dialog-title">Save your changes before quitting?</div>
+            <div class="path">{{ data.scene.currentPath ~= '' and data.scene.currentPath or data.scene.path }}</div>
+            <div class="ui-editor-error" v-if="data.scene.error ~= ''">{{ data.scene.error }}</div>
+            <div class="btn-row"><span class="btn primary" @click="saveAndQuit">Save and quit</span>
+                <span class="btn danger" @click="quitWithoutSaving">Quit without saving</span>
+                <span class="btn" @click="cancelQuit">Cancel</span></div>
+        </div>
+    </div>
+
+    <div v-if="data.resizing.active"
+         class="resize-overlay"
+         @mousemove="onMouseMove($event)"
+         @mouseup="endResize"
+         @mouseleave="endResize"
+         @click="noop"></div>
 </body>
 </html>
