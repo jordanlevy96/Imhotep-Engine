@@ -43,6 +43,7 @@ add_library(core SHARED
     "src/controllers/ResourceManager.cpp"
     "src/controllers/ScriptManager.cpp"
     "src/controllers/WindowManager.cpp"
+    "src/systems/Glow.cpp"
     "src/systems/HierarchySystem.cpp"
     "src/systems/RenderSystem.cpp"
     "src/systems/SceneEnvironment.cpp"
@@ -695,6 +696,22 @@ if(IMHOTEP_BUILD_TESTS)
         TARGET imhotep
         ARGS --scenario-test --scenario-seed 1 --scenario-capture-dir @OUT_DIR@ --scenario-capture-tick 4
         CAPTURE_FILE scenario-seed-1-tick-4.ppm)
+
+    # VaporQube as in vaporqube-scenario, with neon glow. That test shows that nothing changes without it.
+    imhotep_add_render_test(vaporqube-glow
+        TARGET imhotep
+        ARGS --glow 2 --scenario-test --scenario-seed 1 --scenario-capture-dir @OUT_DIR@ --scenario-capture-tick 4
+        CAPTURE_FILE scenario-seed-1-tick-4.ppm)
+
+    # Glow on simple shapes, by numbers. Needs OpenGL, so it runs with the render tests.
+    add_executable(imhotep-glow-tests "tests/GlowTests.cpp")
+    target_link_libraries(imhotep-glow-tests PRIVATE imhotep_test_support core)
+    add_test(NAME render.glow COMMAND imhotep-glow-tests)
+    set_tests_properties(render.glow PROPERTIES LABELS render TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    if(NOT APPLE AND NOT WIN32)
+        set_tests_properties(render.glow PROPERTIES
+            ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+    endif()
 
     # Editor with the default test scene open and Cube1 selected.
     imhotep_add_render_test(editor-selection

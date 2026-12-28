@@ -68,6 +68,8 @@ scripts/render-tests.sh -R editor  # extra arguments go to ctest
 
 On Linux without a display the script uses `xvfb-run`. A failure leaves `actual.png`, `diff.png` (changed pixels in magenta) and `compare.png` (reference | actual | diff) in `build/render-tests/<test>/`.
 
+`render.vaporqube-glow` is the VaporQube frame again with `--glow 2`, and `render.glow` checks glow by numbers on simple shapes. `./imhotep-glow-tests -ns -tc="Cost*"` (from `build/`) prints what glow costs per frame on your machine.
+
 - **References per platform**: `tests/render/references/<linux|macos|windows>/<test>.png`. macOS draws with a different GPU, fonts and Retina scale, so its frames can't match Linux's. A platform with no reference yet reports the test as skipped; run `--update` there once and commit the images.
 - **Linux uses software OpenGL** (Mesa llvmpipe, forced through `LIBGL_ALWAYS_SOFTWARE`), the same renderer as CI, so results don't depend on the local GPU. Runs are pixel-exact; the default tolerance (channel change over 8 on more than 0.02% of pixels) only absorbs small driver updates.
 - **Intended visual changes** (new UI style, shader changes): run `--update` and commit the new references in the same PR, so the reviewer sees the image change.
