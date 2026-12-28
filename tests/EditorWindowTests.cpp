@@ -440,14 +440,15 @@ TEST_CASE_FIXTURE(EditorWindow, "A script's slider changes the scene view while 
         const auto path = folder.Path() / ("Scene" + std::to_string(static_cast<int>(ratio)) + ".yaml");
         OpenVaporQube(path, "SkyBackground");
         REQUIRE(Get<std::string>("data.scene.assignmentMode") == "settings");
-        const std::string before = Picture();
+        const bool pictures = ratio == 1.0f; // They take long to draw in software, and one size is enough.
+        const std::string before = pictures ? Picture() : "";
 
         // The first move makes the scene dirty, which adds buttons to the page and renumbers its elements. The drag goes on.
         REQUIRE_FALSE(Get<bool>("data.scene.dirty"));
         Drag("sunPos.y", 0.6f, 0.8f);
         CHECK(std::stod(Setting("sunPos.y")) == doctest::Approx(0.8).epsilon(0.02));
         const std::string moved = Setting("sunPos.y");
-        CHECK(Picture() != before);
+        CHECK((!pictures || Picture() != before));
 
         // Past the end of the slider and off the panel, it stays at its end.
         Drag("sunRadius", 0.24f, 2.5f);
@@ -461,11 +462,11 @@ TEST_CASE_FIXTURE(EditorWindow, "A script's slider changes the scene view while 
 
         Key("Z", InputMods::Control);
         CHECK(Setting("sunPos.y") == "0.60");
-        CHECK(Picture() == before);
+        CHECK((!pictures || Picture() == before));
         Key("Y", InputMods::Control);
         Click("resetControl(\"sunPos.y\")");
         CHECK(Setting("sunPos.y") == "0.60");
-        CHECK(Picture() == before);
+        CHECK((!pictures || Picture() == before));
         Click("saveScene");
         CHECK(ReadFile(path) != doctest::Contains("sunPos.y"));
     }
