@@ -330,7 +330,17 @@ glm::vec2 WindowManager::GetSize() const
     {
         glfwGetWindowSize(m_window, &width, &height);
     }
+    if (m_simulatedPixelRatio > 0.0f)
+    {
+        return glm::vec2(GetFramebufferSize()) / m_simulatedPixelRatio;
+    }
     return glm::vec2(width, height);
+}
+
+float WindowManager::GetPixelRatio() const
+{
+    const float width = GetSize().x;
+    return width > 0.0f ? static_cast<float>(GetFramebufferSize().x) / width : 1.0f;
 }
 
 glm::ivec2 WindowManager::GetFramebufferSize() const
@@ -420,8 +430,37 @@ void WindowManager::UnregisterInputHandler(size_t id)
     }
 }
 
-// Input handling is done via Lua - converts to native Lua table for proper queue handling
-#define APPEND_EVENT(event) sm.AddInputEventToQueue(event);
+bool WindowManager::DispatchToHandlers(const InputEvent &event)
+{
+    for (auto it = m_inputHandlers.rbegin(); it != m_inputHandlers.rend(); ++it)
+    {
+        const auto &[id, handler] = *it;
+        if (handler(event))
+        {
+            LOG_TRACE_L2("[WindowManager] Input consumed by handler ID {}", id);
+            return true;
+        }
+    }
+    return false;
+}
+
+void WindowManager::DispatchInput(const InputEvent &event)
+{
+    if (!DispatchToHandlers(event))
+    {
+        // Lua reads input from a queue of native tables.
+        ScriptManager::GetInstance().AddInputEventToQueue(event);
+    }
+}
+
+glm::vec2 WindowManager::FromNative(glm::vec2 native) const
+{
+    const glm::vec2 size = GetSize();
+    int width = 0;
+    int height = 0;
+    glfwGetWindowSize(m_window, &width, &height);
+    return width > 0 && height > 0 ? native * size / glm::vec2(width, height) : native;
+}
 
 void WindowManager::key_callback(GLFWwindow *window, int key, int scancode, int action, int mods)
 {
@@ -440,59 +479,35 @@ void WindowManager::key_callback(GLFWwindow *window, int key, int scancode, int 
         event.action = action;
 
         LOG_TRACE_L2("[WindowManager] Key event: key={}, action={}, mods={}", KeyName(key), action, mods);
-
-        // Try C++ handlers first
-        for (auto it = wm.m_inputHandlers.rbegin(); it != wm.m_inputHandlers.rend(); ++it)
-        {
-            const auto &[id, handler] = *it;
-            if (handler(event))
-            {
-                LOG_DEBUG("[WindowManager] Key input consumed by handler ID {}", id);
-                return; // Event consumed, don't send to Lua
-            }
-        }
-
-        // Fall through to Lua if no C++ handler consumed event
-        ScriptManager &sm = ScriptManager::GetInstance();
-        APPEND_EVENT(event)
+        wm.DispatchInput(event);
     }
 }
 
 void WindowManager::click_callback(GLFWwindow *window, int button, int action, int mods)
 {
-    if (GetInstance().ShouldIgnorePhysicalInput())
+    WindowManager &wm = GetInstance();
+    if (wm.ShouldIgnorePhysicalInput())
     {
         return;
     }
-
-    // Log all click events for debugging
-    LOG_TRACE_L2("[WindowManager] click_callback triggered: button={}, action={}, mods={}", button, action, mods);
 
     // Get cursor position at time of click
     double xpos, ypos;
     glfwGetCursorPos(window, &xpos, &ypos);
 
-    LOG_TRACE_L2("[WindowManager] Mouse click detected: button={}, pos=({}, {})", button, xpos, ypos);
+    LOG_TRACE_L2("[WindowManager] Mouse button: button={}, action={}, pos=({}, {})", button, action, xpos, ypos);
+    wm.EmitMouseButton(wm.FromNative(glm::vec2(xpos, ypos)), button, action, mods);
+}
 
+void WindowManager::EmitMouseButton(glm::vec2 position, int button, int action, int mods)
+{
     // Always emit a MouseButton event (press + release) for fine-grained UI input (@mousedown/@mouseup).
     // This is handled by C++ systems (HTMLRendererMT) and is not queued to Lua by default.
-    {
-        InputEvent mouseButtonEvent;
-        mouseButtonEvent.type = InputTypes::MouseButton;
-        mouseButtonEvent.input = glm::vec4(xpos, ypos, static_cast<float>(button), static_cast<float>(action));
-        mouseButtonEvent.mods = mods;
-
-        WindowManager &wm = GetInstance();
-        for (auto it = wm.m_inputHandlers.rbegin(); it != wm.m_inputHandlers.rend(); ++it)
-        {
-            const auto &[id, handler] = *it;
-            if (handler(mouseButtonEvent))
-            {
-                LOG_TRACE_L2("[WindowManager] MouseButton input consumed by handler ID {}", id);
-                break;
-            }
-        }
-    }
+    InputEvent mouseButtonEvent;
+    mouseButtonEvent.type = InputTypes::MouseButton;
+    mouseButtonEvent.input = glm::vec4(position, static_cast<float>(button), static_cast<float>(action));
+    mouseButtonEvent.mods = mods;
+    DispatchToHandlers(mouseButtonEvent);
 
     // Only emit Click on GLFW_PRESS to avoid double-triggering on press+release.
     if (action != GLFW_PRESS)
@@ -502,35 +517,16 @@ void WindowManager::click_callback(GLFWwindow *window, int button, int action, i
 
     InputEvent event;
     event.type = InputTypes::Click;
-    event.input = glm::vec3(xpos, ypos, button);
+    event.input = glm::vec3(position, button);
     event.mods = mods;
     event.action = action;
-
-    // Try C++ handlers first
-    WindowManager &wm = GetInstance();
-    LOG_TRACE_L3("[WindowManager] Trying {} C++ handlers for click event", wm.m_inputHandlers.size());
-    for (auto it = wm.m_inputHandlers.rbegin(); it != wm.m_inputHandlers.rend(); ++it)
-    {
-        const auto &[id, handler] = *it;
-        LOG_TRACE_L3("[WindowManager] Calling handler ID {}", id);
-        bool consumed = handler(event);
-        LOG_TRACE_L3("[WindowManager] Handler ID {} returned {}", id, consumed ? "true (consumed)" : "false (pass through)");
-        if (consumed)
-        {
-            LOG_TRACE_L2("[WindowManager] Click input consumed by handler ID {}", id);
-            return; // Event consumed, don't send to Lua
-        }
-    }
-
-    // Fall through to Lua if no C++ handler consumed event
-    LOG_TRACE_L3("[WindowManager] No handlers consumed click, adding to Lua queue");
-    ScriptManager &sm = ScriptManager::GetInstance();
-    APPEND_EVENT(event)
+    DispatchInput(event);
 }
 
 void WindowManager::cursorPos_callback(GLFWwindow *window, double xpos, double ypos)
 {
-    if (GetInstance().ShouldIgnorePhysicalInput())
+    WindowManager &wm = GetInstance();
+    if (wm.ShouldIgnorePhysicalInput())
     {
         return;
     }
@@ -540,26 +536,30 @@ void WindowManager::cursorPos_callback(GLFWwindow *window, double xpos, double y
     {
         LOG_TRACE_L1("[WindowManager] Cursor moved to ({}, {})", xpos, ypos);
     }
+    wm.EmitCursor(wm.FromNative(glm::vec2(xpos, ypos)));
+}
 
+void WindowManager::EmitCursor(glm::vec2 position)
+{
     InputEvent event;
     event.type = InputTypes::Cursor;
-    event.input = glm::vec2(xpos, ypos);
+    event.input = position;
+    DispatchInput(event);
+}
 
-    // Try C++ handlers first
-    WindowManager &wm = GetInstance();
-    for (auto it = wm.m_inputHandlers.rbegin(); it != wm.m_inputHandlers.rend(); ++it)
-    {
-        const auto &[id, handler] = *it;
-        if (handler(event))
-        {
-            LOG_DEBUG("[WindowManager] Cursor input consumed by handler ID {}", id);
-            return; // Event consumed, don't send to Lua
-        }
-    }
+void WindowManager::SendTestMouseButton(glm::vec2 position, bool pressed, int button)
+{
+    EmitMouseButton(position, button, pressed ? GLFW_PRESS : GLFW_RELEASE, 0);
+}
 
-    // Fall through to Lua if no C++ handler consumed event
-    ScriptManager &sm = ScriptManager::GetInstance();
-    APPEND_EVENT(event)
+void WindowManager::SendTestKey(const std::string &keyName, int mods)
+{
+    InputEvent event;
+    event.type = InputTypes::Key;
+    event.input = keyName;
+    event.mods = mods;
+    event.action = GLFW_PRESS;
+    DispatchInput(event);
 }
 
 void WindowManager::resize_callback(GLFWwindow *window, int fbWidth, int fbHeight)
@@ -585,30 +585,21 @@ void WindowManager::resize_callback(GLFWwindow *window, int fbWidth, int fbHeigh
 
 void WindowManager::scroll_callback(GLFWwindow *window, double xoffset, double yoffset)
 {
-    if (GetInstance().ShouldIgnorePhysicalInput())
+    WindowManager &wm = GetInstance();
+    if (wm.ShouldIgnorePhysicalInput())
     {
         return;
     }
 
+    wm.EmitScroll(glm::vec2(xoffset, yoffset));
+}
+
+void WindowManager::EmitScroll(glm::vec2 offset)
+{
     InputEvent event;
     event.type = InputTypes::Scroll;
-    event.input = glm::vec2(xoffset, yoffset);
-
-    // Try C++ handlers first
-    WindowManager &wm = GetInstance();
-    for (auto it = wm.m_inputHandlers.rbegin(); it != wm.m_inputHandlers.rend(); ++it)
-    {
-        const auto &[id, handler] = *it;
-        if (handler(event))
-        {
-            LOG_DEBUG("[WindowManager] Scroll input consumed by handler ID {}", id);
-            return; // Event consumed, don't send to Lua
-        }
-    }
-
-    // Fall through to Lua if no C++ handler consumed event
-    ScriptManager &sm = ScriptManager::GetInstance();
-    APPEND_EVENT(event)
+    event.input = offset;
+    DispatchInput(event);
 }
 
 void WindowManager::char_callback(GLFWwindow *window, unsigned int codepoint)
@@ -653,18 +644,5 @@ void WindowManager::char_callback(GLFWwindow *window, unsigned int codepoint)
     }
     event.input = std::string(utf8, len);
 
-    // Try C++ handlers first
-    WindowManager &wm = GetInstance();
-    for (auto it = wm.m_inputHandlers.rbegin(); it != wm.m_inputHandlers.rend(); ++it)
-    {
-        const auto &[id, handler] = *it;
-        if (handler(event))
-        {
-            return; // Event consumed
-        }
-    }
-
-    // Fall through to Lua if no C++ handler consumed event
-    ScriptManager &sm = ScriptManager::GetInstance();
-    APPEND_EVENT(event)
+    GetInstance().DispatchInput(event);
 }

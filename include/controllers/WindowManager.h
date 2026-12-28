@@ -113,6 +113,18 @@ public:
      */
     glm::ivec2 GetFramebufferSize() const;
 
+    /**
+     * @brief Framebuffer pixels per window unit: 2 on Retina displays, 1 on standard ones and without a window
+     */
+    float GetPixelRatio() const;
+
+    /**
+     * @brief Test aid: report another GetPixelRatio(), as if the same framebuffer were on a Retina display
+     * @param ratio Pixels per window unit; 0 goes back to the display's own ratio
+     * @note GetSize() and mouse positions change to match. The framebuffer keeps its size.
+     */
+    void SetSimulatedPixelRatio(float ratio) { m_simulatedPixelRatio = ratio > 0.0f ? ratio : 0.0f; }
+
     /// Text on the system clipboard, or "" when it holds none.
     std::string GetClipboardText() const;
 
@@ -169,6 +181,14 @@ public:
     /// Calls while overrides are disabled have no effect.
     void SetTestKeyPressed(const std::string &keyName, bool pressed);
 
+    /// Test input that reaches the same handlers as the real mouse and keyboard. Positions are in window units.
+    void SendTestCursor(glm::vec2 position) { EmitCursor(position); }
+    void SendTestMouseButton(glm::vec2 position, bool pressed, int button = 0);
+    void SendTestScroll(glm::vec2 offset) { EmitScroll(offset); }
+
+    /// Presses a key by KeyName(); mods are InputMods.
+    void SendTestKey(const std::string &keyName, int mods = 0);
+
 private:
     WindowManager() {};
 
@@ -192,8 +212,23 @@ private:
     /// Character input callback (for text fields)
     static void char_callback(GLFWwindow *window, unsigned int codepoint);
 
+    /// Offer an event to the C++ handlers, newest first. True once one consumes it.
+    bool DispatchToHandlers(const InputEvent &event);
+
+    /// DispatchToHandlers(), then the Lua queue if nothing consumed the event.
+    void DispatchInput(const InputEvent &event);
+
+    void EmitMouseButton(glm::vec2 position, int button, int action, int mods);
+    void EmitCursor(glm::vec2 position);
+    void EmitScroll(glm::vec2 offset);
+
+    /// GLFW window units to the units GetSize() reports (they differ only with a simulated pixel ratio).
+    glm::vec2 FromNative(glm::vec2 native) const;
+
     /// Input handler storage (handler ID, callback)
     std::vector<std::pair<size_t, InputHandler>> m_inputHandlers;
+
+    float m_simulatedPixelRatio = 0.0f; ///< 0: use the display's own
 
     bool m_testInputOverridesEnabled = false;
     std::unordered_set<std::string> m_testPressedKeys;

@@ -336,8 +336,7 @@ target_link_libraries(imhotep PRIVATE core)
 set_target_properties(imhotep PROPERTIES ENABLE_EXPORTS ON)
 
 # Editor executable
-add_executable(imhotep-editor
-    "src/editor/main.cpp"
+set(IMHOTEP_EDITOR_SOURCES
     "src/editor/Editor.cpp"
     "src/editor/SceneViewport.cpp"
     "src/editor/SelectionOutline.cpp"
@@ -347,6 +346,7 @@ add_executable(imhotep-editor
     "src/editor/PlaySession.cpp"
     "src/editor/EditorSnapshotIpc.cpp"
 )
+add_executable(imhotep-editor "src/editor/main.cpp" ${IMHOTEP_EDITOR_SOURCES})
 target_link_libraries(imhotep-editor PRIVATE core)
 set_target_properties(imhotep-editor PROPERTIES ENABLE_EXPORTS ON)
 target_compile_definitions(imhotep-editor PRIVATE IMHOTEP_PLAY_EXECUTABLE="$<TARGET_FILE:imhotep>")
@@ -591,17 +591,7 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-editor-scene-mutation-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     add_test(NAME editor.scene-session-mutation COMMAND imhotep-editor-scene-mutation-tests)
 
-    add_executable(imhotep-editor-snapshot-tests
-        "tests/EditorSnapshotTests.cpp"
-        "src/editor/Editor.cpp"
-        "src/editor/SceneViewport.cpp"
-        "src/editor/SelectionOutline.cpp"
-        "src/editor/UITemplateManager.cpp"
-        "src/editor/SceneDocument.cpp"
-        "src/editor/SceneSession.cpp"
-        "src/editor/PlaySession.cpp"
-        "src/editor/EditorSnapshotIpc.cpp"
-    )
+    add_executable(imhotep-editor-snapshot-tests "tests/EditorSnapshotTests.cpp" ${IMHOTEP_EDITOR_SOURCES})
     target_include_directories(imhotep-editor-snapshot-tests PRIVATE ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-editor-snapshot-tests PRIVATE imhotep_test_support core)
     target_compile_definitions(imhotep-editor-snapshot-tests PRIVATE
@@ -734,6 +724,27 @@ if(IMHOTEP_BUILD_TESTS)
             set_tests_properties(render.play-runs PROPERTIES
                 ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
         endif()
+    endif()
+
+    # The same editor as on a Retina/HiDPI display: an 800x450 window with 2 pixels per unit.
+    imhotep_add_render_test(editor-hidpi
+        TARGET imhotep-editor
+        ARGS --render-capture @OUT_DIR@/editor.ppm --render-capture-select Cube1 --simulate-pixel-ratio 2
+        CAPTURE_FILE editor.ppm)
+
+    # The editor in a real window, driven with test mouse and keyboard input. Compares state, not pixels.
+    add_executable(imhotep-editor-window-tests "tests/EditorWindowTests.cpp" ${IMHOTEP_EDITOR_SOURCES})
+    target_include_directories(imhotep-editor-window-tests PRIVATE ${core_INCLUDE_DIRS})
+    target_link_libraries(imhotep-editor-window-tests PRIVATE imhotep_test_support core)
+    target_compile_definitions(imhotep-editor-window-tests PRIVATE
+        IMHOTEP_PLAY_EXECUTABLE="$<TARGET_FILE:imhotep>")
+    add_dependencies(imhotep-editor-window-tests imhotep)
+    add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests)
+    set_tests_properties(render.editor-window PROPERTIES
+        LABELS render TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    if(NOT APPLE AND NOT WIN32)
+        set_tests_properties(render.editor-window PROPERTIES
+            ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
     endif()
 
     # MCP feedback tools end to end: game --capture-frame, and live Editor screenshots and timings

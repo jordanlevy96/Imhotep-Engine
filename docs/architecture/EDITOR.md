@@ -10,6 +10,14 @@ The Scene view can create, open, and save scene YAML. It supports adding objects
 
 The Game view can select an existing game configuration and play the saved scene in a separate process. The editor tracks and stops the process it starts. Runtime gameplay uses its own registry and Lua state; unsaved editor changes do not become the runtime scene.
 
+## Menus and closing
+
+The menu bar is data: `menus` at the top of `res/ui/state/editor.lua`. Most items run the same method as a button. Shortcut keys are in `Editor::HandleEditorInput`.
+
+Closing with unsaved changes (window button, Esc, Ctrl/Cmd+Q or File > Quit) asks: Save and quit, Quit without saving, or Cancel. A failed save keeps the editor open and shows why. Esc first closes an open menu.
+
+Side panels take at most 38% of the window's width each. The mouse wheel scrolls the object list.
+
 ## Undo and redo
 
 `SceneSession` keeps the last 100 scene states, shared with the MCP session tools.
@@ -38,4 +46,4 @@ The viewport is hidden when the active view is not `scene`. Its size follows the
 - `res/ui/editor.html`, `res/ui/styles/editor.css`, and `res/ui/state/editor.lua` — editor interface.
 - `res/conf/editor_settings.yaml` — editor configuration.
 
-The editor and viewport use the main thread's OpenGL context. Keep their OpenGL work on that thread. The UI Template view still has gaps in text editing and error recovery; selecting a template and seeing a preview does not guarantee that every editing control works end to end.
+The editor and viewport use the main thread's OpenGL context. Keep their OpenGL work on that thread. The UI Template view shows, previews and creates templates, but their code can't be edited there yet. A template's CSS also restyles the editor while its preview shows.

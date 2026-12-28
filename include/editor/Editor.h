@@ -14,9 +14,11 @@
 #include "perf/SystemTimings.h"
 #include <unordered_map>
 #include "util/Config.h"
+#include "util/FrameTiming.h"
 #include <chrono>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 /** Editor window and authoring controller. */
@@ -36,6 +38,9 @@ public:
     bool Initialize(const std::string &snapshotIpcEndpoint = "");
 
     void Run();
+
+    /// One pass of Run()'s loop: input, updates, drawing. False once the editor should close.
+    bool RunFrame();
 
     void Shutdown();
 
@@ -74,10 +79,22 @@ private:
     void Render();
     void LoadEditorUI();
     void UpdateSceneTree();
+    /// Keeps the side panels to a share of the window, which may have changed size.
+    void UpdatePanelLimit();
+    /// The mouse wheel over the left panel scrolls the object list.
+    bool HandleScroll(const InputEvent &event);
+    /// Calls one of the page's own Lua methods (res/ui/state/editor.lua) and redraws the page.
+    template <typename... Args> void CallUIMethod(const char *name, Args &&...args);
     void UpdateSystems(double deltaTime);
     bool HandleEditorInput(const InputEvent &event);
     bool HandleTextInput(const InputEvent &event);
     bool HandleUIClick(float x, float y, int button);
+    /// Closes the editor, or asks what to do first when the scene has unsaved changes.
+    void RequestQuit();
+    void SetQuitDialogOpen(bool open);
+    bool IsQuitDialogOpen() const;
+    /// A menu or dialog is drawn over the scene viewport, so clicks there belong to it.
+    bool IsOverlayOpen() const;
     void SelectEntity(EntityID entityId);
     void UpdateInspector();
     void ApplyInspectorEdits();
@@ -136,11 +153,15 @@ private:
     EntityID m_selectedEntityId = ENTITY_NULL;
 
     // Timing for game loop (FrameTiming manages timing internally)
+    std::optional<FrameTiming> m_timing; ///< Set by Initialize(), because creating one needs the logger
     double m_delta = 0.0;
 
     // Input handler IDs
     size_t m_keyboardHandlerId = std::numeric_limits<size_t>::max();
     size_t m_clickHandlerId = std::numeric_limits<size_t>::max();
+    size_t m_scrollHandlerId = std::numeric_limits<size_t>::max();
+    float m_cursorX = 0.0f;    ///< Window units
+    float m_scrollRows = 0.0f; ///< Part of a row still to scroll
 
     // UI Editor state
     std::chrono::steady_clock::time_point m_lastCodeChange;
