@@ -18,7 +18,9 @@ vec3 BrightPart(ivec2 pixel)
     // The strongest channel, not the average: pure magenta or blue is as bright as neon gets, but averages low.
     float brightness = max(color.r, max(color.g, color.b));
     // From nothing at the threshold to all of it at full brightness, so nothing pops in.
-    float amount = clamp((brightness - threshold) / max(1.0 - threshold, 0.001), 0.0, 1.0);
+    // Capped below 1, so that a threshold of 1 still lets full brightness glow.
+    float start = min(threshold, 0.99);
+    float amount = clamp((brightness - start) / (1.0 - start), 0.0, 1.0);
     // Light only adds up correctly in linear values.
     return pow(color, vec3(DISPLAY_GAMMA)) * amount;
 }

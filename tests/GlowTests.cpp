@@ -130,6 +130,15 @@ TEST_CASE("Colors below the threshold draw exactly the picture without glow")
     CHECK(DrawSquare(kMagenta, Strong()).rgb != DrawSquare(kMagenta, {}).rgb);
 }
 
+TEST_CASE("With a threshold of 1, only full brightness glows")
+{
+    GlowSettings glow = Strong();
+    glow.threshold = 1.0f;
+    const float almost[3] = {0.97f, 0.0f, 0.7f};
+    CHECK(DrawSquare(kMagenta, glow).At(kSize / 2 + 24, kSize / 2)[0] > 60);
+    CHECK(DrawSquare(almost, glow).rgb == DrawSquare(almost, {}).rgb);
+}
+
 TEST_CASE("Glow stays inside the scene's rectangle, with and without anti-aliasing")
 {
     for (int samples : {0, 4})
