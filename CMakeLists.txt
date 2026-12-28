@@ -538,6 +538,11 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-terrain-height-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.terrain-height COMMAND imhotep-terrain-height-tests)
 
+    add_executable(imhotep-terrain-panel-tests "tests/TerrainPanelTests.cpp")
+    target_link_libraries(imhotep-terrain-panel-tests PRIVATE imhotep_test_support core)
+    target_compile_definitions(imhotep-terrain-panel-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    add_test(NAME engine.terrain-panel COMMAND imhotep-terrain-panel-tests)
+
     add_executable(imhotep-script-manager-shutdown-tests
         "tests/ScriptManagerShutdownTests.cpp"
     )

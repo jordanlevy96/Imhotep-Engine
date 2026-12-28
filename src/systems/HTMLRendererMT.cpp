@@ -1600,6 +1600,7 @@ bool HTMLRendererMT::DispatchToElement(const InteractiveElement &elem, const cha
     eventData.x = x / m_pixelRatio;
     eventData.y = y / m_pixelRatio;
     eventData.button = button;
+    eventData.across = elem.width > 0 ? (x - static_cast<float>(elem.x)) / static_cast<float>(elem.width) : 0.0f;
     eventData.elemId = elem.id;
     eventData.eventType = eventType;
 
@@ -1784,8 +1785,22 @@ void HTMLRendererMT::UpdateHoverState(float x, float y)
         m_lastHoveredElement = newHoveredElement;
     }
 
-    if (hovered)
+    // A pressed element keeps getting moves outside its bounds, so a drag doesn't end at its edge.
+    const InteractiveElement *moved = hovered;
+    if (!m_mouseCaptureElement.empty() && elements)
     {
-        DispatchToElement(*hovered, "mousemove", fb.x, fb.y, -1);
+        for (const auto &elem : *elements)
+        {
+            if (elem.id == m_mouseCaptureElement && elem.handlers.count("mousemove") > 0)
+            {
+                moved = &elem;
+                break;
+            }
+        }
+    }
+
+    if (moved)
+    {
+        DispatchToElement(*moved, "mousemove", fb.x, fb.y, -1);
     }
 }

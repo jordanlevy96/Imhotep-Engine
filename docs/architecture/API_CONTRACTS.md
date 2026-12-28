@@ -64,13 +64,16 @@ To look at it all, from `build/`: `./imhotep --config ../res/conf/graphics_demo.
 |---|---|
 | `folds` (default) | Long folds that run away from the camera. VaporQube's look, pinned by `engine.terrain-height` |
 | `peaks` | Separate peaks and passes; near mountains hide the ones behind them |
+| `mine` | The look saved with the sliders, once there is one |
 
 - A scene picks one with `terrain: "peaks"` under its `TiledBackground` script, and Lua with `TiledBackground:setTerrain("peaks")`. To add a look, add its settings to `terrains`.
 - `mountainOcclusion` is what hides the far mountains. It is off for `folds`, because it changes their look a little.
 - `mountainSource` is the noise the heights are made of, `"folds"` or `"peaks"`.
 - A new source, such as a height map image, is a function from world X and Z to a height between 0 and 1 (`TerrainHeights` in `TerrainHeight.h`). The valley, height tiles and drawing work on any source.
 
-To look at it, from `build/`: `./imhotep --config ../res/conf/terrain_demo.yaml`. Space switches between the two.
+**Sliders.** From `build/`: `./imhotep --config ../res/conf/terrain_demo.yaml` shows the ground from VaporQube's camera, with a button per look and a slider for each of eight settings. Moving one changes nothing on disk. **Save as mine** writes `res/scripts/backgrounds/TerrainMine.lua`, which a game uses only when its scene says `terrain: "mine"`. A new slider is one line in `SLIDERS` in `res/ui/state/terrain.lua`.
+
+`BackgroundTiles.Configure` can be called every frame. It rebuilds only what changed: most settings go straight to the shader, those that shape the mountains refill the height tiles in view, and tile sizes and counts rebuild all tiles.
 
 ## Lua scene-module contract
 

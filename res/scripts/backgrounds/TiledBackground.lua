@@ -110,7 +110,7 @@ TiledBackground = {
     mountainSideBase = 0.02,
 
     -- Looks to choose from: terrain picks one of terrains, and its settings replace the ones above.
-    -- "folds" is VaporQube's look and changes nothing.
+    -- "folds" is VaporQube's look and changes nothing. "mine" is there once the terrain sliders have saved one.
     terrain = "folds",
     terrains = {
         folds = {},
@@ -123,12 +123,8 @@ TiledBackground = {
         }
     },
 
-    ready = function(self)
-        if not BackgroundTiles then
-            log_error("[TiledBackground] BackgroundTiles API not found")
-            return
-        end
-
+    -- Every setting, with the look that terrain names applied.
+    settings = function(self)
         local settings = {
             enabled = self.enabled,
             planeY = self.planeY,
@@ -177,9 +173,39 @@ TiledBackground = {
         for name, value in pairs(look or {}) do
             settings[name] = value
         end
-        BackgroundTiles.Configure(settings)
+        return settings
+    end,
+
+    ready = function(self)
+        if not BackgroundTiles then
+            log_error("[TiledBackground] BackgroundTiles API not found")
+            return
+        end
+
+        self.terrains.mine = self:loadMine()
+        BackgroundTiles.Configure(self:settings())
 
         BackgroundTiles.Enable(self.enabled)
+    end,
+
+    -- Where the terrain sliders (res/ui/state/terrain.lua) save a look.
+    minePath = function()
+        return GameManager.conf.resPath .. "scripts/backgrounds/TerrainMine.lua"
+    end,
+
+    -- The saved look, or nil.
+    loadMine = function(self)
+        local file = io.open(self.minePath(), "r")
+        if not file then
+            return nil
+        end
+        file:close()
+        local ok, look = pcall(dofile, self.minePath())
+        if not ok or type(look) ~= "table" then
+            log_error("[TiledBackground] Can't read " .. self.minePath() .. ": " .. tostring(look))
+            return nil
+        end
+        return look
     end,
 
     -- Change the look while the game runs.
