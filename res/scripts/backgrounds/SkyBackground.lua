@@ -27,7 +27,7 @@ SkyBackground = {
           hint = "How far the horizon's color spreads." },
         { group = "Colors", key = "topColor", label = "Top of the sky", color = true },
         { group = "Colors", key = "horizonColor", label = "Horizon", color = true },
-        { group = "Colors", key = "bottomColor", label = "Below the horizon", color = true },
+        { group = "Colors", key = "bottomColor", label = "Bottom of the sky", color = true },
         { group = "Colors", key = "sunColor", label = "Sun", color = true }
     },
 
