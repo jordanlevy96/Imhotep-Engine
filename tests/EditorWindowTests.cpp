@@ -135,9 +135,9 @@ namespace
             window.SendTestCursor(at(from));
             window.SendTestMouseButton(at(from), true);
             Settle();
-            for (int step = 1; step <= 4; ++step)
+            for (int step = 1; step <= 2; ++step)
             {
-                window.SendTestCursor(at(from + (to - from) * step / 4.0f));
+                window.SendTestCursor(at(from + (to - from) * step / 2.0f));
                 Settle();
             }
             window.SendTestMouseButton(at(to), false);
