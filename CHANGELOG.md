@@ -10,13 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Script settings in the editor**: a Lua script lists its settings in a `controls` table, one line each, and the editor shows them as sliders, colors, buttons or text, with undo, saved in the scene file ([format](docs/architecture/API_CONTRACTS.md#script-settings)). The sky, the tiled ground and the flying props have them. This replaces the FlyingProps-only property list
-- The editor's scene view shows a scene's sky and ground, from the place `editorCamera` names, and `imhotep-editor --scene <file>` opens a scene at the start
 - **Sun, ambient light and exposure**: a scene's optional `environment` block lights every lit object, in the game and the editor ([fields](docs/architecture/API_CONTRACTS.md#light-and-color)). VaporQube and the editor test scene use it
 - **Smooth edges**: the 3D scene is drawn with 4 samples per pixel; `window.antiAliasing` in the game config changes or turns it off
 - Shaders can share code with `#include "include/Lighting.glsl"`
 - **A second terrain**: `terrain: "peaks"` gives the tiled background separate peaks in place of long folds, and near mountains hide the ones behind them ([settings](docs/architecture/API_CONTRACTS.md#terrain)). The first terrain stays the default and looks the same
 - **Terrain sliders**: drag mountain height, ruggedness and six more settings and see the land change, switch between looks, and save one as `mine`. Run `imhotep --config ../res/conf/terrain_demo.yaml`
+- **Script settings in the editor**: a Lua script lists its settings in a `controls` table, one line each, and the editor shows them as sliders, colors, buttons or text, with undo, saved in the scene file ([format](docs/architecture/API_CONTRACTS.md#script-settings)). The sky, the tiled ground and the flying props have them. This replaces the FlyingProps-only property list
+- The editor's scene view shows a scene's sky and ground, from the place `editorCamera` names, and `imhotep-editor --scene <file>` opens a scene at the start
 - UI handlers with an argument also get the event, events say where on the element the cursor is (`across`), and a pressed element keeps getting `mousemove` outside its bounds
 - **Pause and game speed**: Lua can pause, resume and set the speed of any game (`GameManager:TogglePause()`, `GameManager:SetSimulationSpeed(SimulationSpeed.FAST)`). Scripts, tweens and the sky follow game time; input, UI and camera keep running. Demo: `imhotep --config ../res/conf/clock_demo.yaml`
 - **Scene checks and play runs**: `imhotep-scene-inspect --check` (MCP `check_scene`) lists every mistake in a scene with its file and line. `imhotep --play <ticks>` (MCP `play_scene`) plays a scene with no visible window and prints script logs, warnings and errors by tick; the same seed gives the same report
@@ -50,13 +50,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Editor window tests** (`render.editor-window`): the real editor driven with test mouse and keyboard input, at 1 and 2 pixels per window unit (`--simulate-pixel-ratio`)
 
 ### Changed
-- Scene fields of a Lua script keep the type of the script's own value (number or boolean) instead of always being text, and `sunPos.y` sets a field inside a table
-- Terrain settings a scene gives win over the look it names with `terrain`
-- A drag in the UI goes on when the page changes under it
 - Lit objects are brighter and show their color on shaded sides: light adds up in linear color, highlights are compressed instead of clipped, and ambient light went from 10% to a soft sky and ground color
 - `OutlinedCube.shader` no longer paints faces black when they are seen at a flat angle, so VaporQube's blocks show their sides
 - `WindowManager` is the only code that calls GLFW. It gains `HasWindow`, `PollEvents`, `SwapBuffers`, `SetVSync`, `ShouldClose`, `CancelClose`, `GetFramebufferSize` and clipboard access, and other targets can no longer include GLFW. Input events use Imhotep's own `InputMods`, `InputActions` and `MouseButtons`, with the same numbers as before
 - C++ tests use doctest 2.5.3 in place of a hand-written check helper per file. A failure shows the file, line and values, and no longer hides later checks. CTest names are unchanged
+- Scene fields of a Lua script keep the type of the script's own value (number or boolean) instead of always being text, and `sunPos.y` sets a field inside a table
+- Terrain settings a scene gives win over the look it names with `terrain`
+- A drag in the UI goes on when the page changes under it
 - `SparseSet` moved from `Registry.h` to `util/SparseSet.h`, with its own tests (`engine.sparse-set`)
 - VaporQube click and scenario tests moved from `Game` to `src/games/vaporqube/`, linked only into the game executable; `Game::Initialize` has no VaporQube default config (#23)
 - `CreateCube` takes the light entity name; a missing light logs a warning instead of attaching `ENTITY_NULL` (#23)
