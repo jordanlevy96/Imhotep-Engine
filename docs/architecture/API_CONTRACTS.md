@@ -56,6 +56,22 @@ To look at it all, from `build/`: `./imhotep --config ../res/conf/graphics_demo.
 
 `strict: true` makes duplicate-role and missing-dependency validation fatal. Capability failures and script load/execution failures are always fatal. Contract-extraction warnings such as an unknown custom role are logged but are not promoted by strict mode.
 
+### Terrain
+
+`TiledBackground.lua` holds the settings of the tiled ground and its mountains, each with a comment. `terrain` picks a look from its `terrains` table, whose settings replace the others:
+
+| | |
+|---|---|
+| `folds` (default) | Long folds that run away from the camera. VaporQube's look, pinned by `engine.terrain-height` |
+| `peaks` | Separate peaks and passes; near mountains hide the ones behind them |
+
+- A scene picks one with `terrain: "peaks"` under its `TiledBackground` script, and Lua with `TiledBackground:setTerrain("peaks")`. To add a look, add its settings to `terrains`.
+- `mountainOcclusion` is what hides the far mountains. It is off for `folds`, because it changes their look a little.
+- `mountainSource` is the noise the heights are made of, `"folds"` or `"peaks"`.
+- A new source, such as a height map image, is a function from world X and Z to a height between 0 and 1 (`TerrainHeights` in `TerrainHeight.h`). The valley, height tiles and drawing work on any source.
+
+To look at it, from `build/`: `./imhotep --config ../res/conf/terrain_demo.yaml`. Space switches between the two.
+
 ## Lua scene-module contract
 
 A scene script may return a module table with `_contract`:

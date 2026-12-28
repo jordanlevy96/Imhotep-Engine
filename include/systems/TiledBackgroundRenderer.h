@@ -14,6 +14,7 @@
 #pragma once
 
 #include "Camera.h"
+#include "systems/TerrainHeight.h"
 
 #include <glm/glm.hpp>
 
@@ -68,6 +69,8 @@ struct TiledBackgroundConfig
     //
     // Mountains are rendered by extending tile selection beyond farDistance and displacing vertices in the shader using
     // a height texture layer.
+    TerrainSource mountainSource = TerrainSource::Folds; ///< Where the heights come from (see TerrainHeight.h)
+    bool mountainOcclusion = false;     ///< Near mountains hide the ones behind them; off keeps the first look, where far ones can show through
     float mountainExtraDistance = 0.0f; ///< Extra distance beyond farDistance to render displaced terrain (world units)
     float mountainHeight = 26.0f;       ///< Peak height above planeY (world units)
     float mountainNoiseScale = 0.012f;  ///< Procedural noise scale (world units -> noise space); prefer mountainFeatureSize for tuning
@@ -213,6 +216,7 @@ private:
     };
 
     TiledBackgroundConfig m_config{};
+    TerrainHeights m_terrainHeights; ///< Built from m_config with the tile cache
 
     bool m_initialized = false;
     bool m_cacheDirty = true;

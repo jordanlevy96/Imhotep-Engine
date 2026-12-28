@@ -654,6 +654,18 @@ namespace LuaBindings
             setNumber("horizonLinePixels", [&](float v) { c.horizonLinePixels = v; });
 
             // Mountains (distant elevation beyond horizon).
+            if (const sol::optional<std::string> source = cfg["mountainSource"])
+            {
+                if (const auto parsed = TerrainSourceFromName(*source))
+                {
+                    c.mountainSource = *parsed;
+                }
+                else
+                {
+                    LOG_WARNING("BackgroundTiles: unknown mountainSource '{}'; using 'folds'", *source);
+                }
+            }
+            setBool("mountainOcclusion", [&](bool v) { c.mountainOcclusion = v; });
             setNumber("mountainExtraDistance", [&](float v) { c.mountainExtraDistance = v; });
             setNumber("mountainHeight", [&](float v) { c.mountainHeight = v; });
             setNumber("mountainNoiseScale", [&](float v) { c.mountainNoiseScale = v; });

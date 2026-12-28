@@ -1,0 +1,27 @@
+# VaporQube's sky and ground without the game, with the "peaks" terrain. Used by res/conf/terrain_demo.yaml and the render.terrain-peaks test.
+name: "TerrainDemo"
+
+capabilities:
+  ui: true
+  input: true
+
+scripts:
+  - "scripts/tests/TerrainDemoInput.lua"
+
+scene:
+  objects:
+    - name: "SkyBackground"
+      components:
+        - type: "LuaScript"
+          script: "scripts/backgrounds/SkyBackground.lua"
+
+    - name: "TiledBackground"
+      components:
+        - type: "LuaScript"
+          script: "scripts/backgrounds/TiledBackground.lua"
+          terrain: "peaks"
+
+    - name: "TerrainDemo"
+      components:
+        - type: "LuaScript"
+          script: "scripts/tests/TerrainDemo.lua"
