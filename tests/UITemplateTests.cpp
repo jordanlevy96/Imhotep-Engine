@@ -158,6 +158,22 @@ TEST_CASE("v-for scopes unwind")
     CHECK_MESSAGE(state->EvaluateAsString("data.prefix") == "#", "state lookup broken after scopes");
 }
 
+TEST_CASE("A handler with an argument gets the event after it")
+{
+    auto state = MakeState(kState);
+    std::string received;
+    state->GetValue("methods").as<sol::table>()["grab"] = [&](sol::table, std::string value, sol::table event)
+    { received = value + " " + event["type"].get<std::string>() + " " + std::to_string(event["across"].get<int>()); };
+    ReactiveUI &ui = ReactiveUI::GetInstance();
+    ui.BindLuaState(state);
+    ReactiveUI::EventData event{};
+    event.across = 1.0f;
+    event.eventType = "mousedown";
+    ui.DispatchEvent("mousedown", "grab('knob')", event);
+    ui.UnbindLuaState();
+    CHECK(received == "knob mousedown 1");
+}
+
 TEST_CASE("Dispatch parses nested parentheses")
 {
     auto state = MakeState(kState);

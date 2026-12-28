@@ -20,10 +20,13 @@
 #include <glad/glad.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cmath>
+#include <future>
 #include <limits>
 #include <queue>
+#include <thread>
 #include <unordered_set>
 
 namespace
@@ -67,6 +70,31 @@ namespace
             return 0;
         }
         return std::clamp(lod, 0, lodCount - 1);
+    }
+
+    /// The way the camera looks, level with the ground.
+    glm::vec3 LevelForward(const Camera &camera)
+    {
+        const glm::vec3 forward(camera.front.x, 0.0f, camera.front.z);
+        const float length = glm::length(forward);
+        return length < 0.0001f ? glm::vec3(0.0f, 0.0f, -1.0f) : forward / length;
+    }
+
+    /// Whether the cached tiles, their colors included, still fit after a change.
+    bool SameTiles(const TiledBackgroundConfig &a, const TiledBackgroundConfig &b)
+    {
+        return a.tileResolution == b.tileResolution && a.heightResolution == b.heightResolution &&
+               a.cacheSlots == b.cacheSlots && a.tileWorldSize == b.tileWorldSize && a.lodCount == b.lodCount &&
+               a.baseColorA == b.baseColorA && a.baseColorB == b.baseColorB;
+    }
+
+    /// Whether the mountains keep their shape. Their height is left out: the shader applies it.
+    bool SameShape(const TiledBackgroundConfig &a, const TiledBackgroundConfig &b)
+    {
+        return a.mountainSource == b.mountainSource && a.mountainNoiseScale == b.mountainNoiseScale &&
+               a.mountainFeatureSize == b.mountainFeatureSize && a.mountainDetail == b.mountainDetail &&
+               a.mountainSideStrength == b.mountainSideStrength && a.mountainSideOffsetX == b.mountainSideOffsetX &&
+               a.mountainSideWidthX == b.mountainSideWidthX && a.mountainSideBase == b.mountainSideBase;
     }
 }
 
@@ -154,6 +182,8 @@ void TiledBackgroundRenderer::Shutdown()
 
     m_shader.reset();
 
+    m_cacheDirty = true;
+    m_meshDirty = true;
     m_slots.clear();
     m_keyToSlot.clear();
     m_pendingUploads.clear();
@@ -163,9 +193,8 @@ void TiledBackgroundRenderer::Shutdown()
 
 void TiledBackgroundRenderer::Configure(const TiledBackgroundConfig &config)
 {
+    const TiledBackgroundConfig previous = m_config;
     m_config = config;
-    m_cacheDirty = true;
-    m_meshDirty = true;
     m_warnedTileOverflow = false;
 
     if (m_config.tileResolution < 4)
@@ -227,12 +256,23 @@ void TiledBackgroundRenderer::Configure(const TiledBackgroundConfig &config)
     m_config.mountainSideWidthX = std::max(0.0001f, m_config.mountainSideWidthX);
     m_config.mountainSideBase = std::clamp(m_config.mountainSideBase, 0.0f, 1.0f);
 
+    m_cacheDirty = m_cacheDirty || !SameTiles(previous, m_config);
+    m_meshDirty = m_meshDirty || previous.meshResolution != m_config.meshResolution;
+    if (!SameShape(previous, m_config))
+    {
+        BuildTerrainHeights();
+        for (TileSlot &slot : m_slots)
+        {
+            slot.heightsStale = true;
+        }
+    }
+
     EnsureInitialized();
     RecreateCacheIfNeeded();
     EnsureDrawResources();
 
     const float derivedNoiseScale = (m_config.mountainFeatureSize > 0.0f) ? (1.0f / m_config.mountainFeatureSize) : m_config.mountainNoiseScale;
-    LOG_INFO("BackgroundTiles: far={} extra={} height={} featureSize={} noiseScale={} fade={} riseExp={} skirtDepth={} mGridScale={} mMajor={}",
+    LOG_DEBUG("BackgroundTiles: far={} extra={} height={} featureSize={} noiseScale={} fade={} riseExp={} skirtDepth={} mGridScale={} mMajor={}",
              m_config.farDistance,
              m_config.mountainExtraDistance,
              m_config.mountainHeight,
@@ -334,12 +374,17 @@ void TiledBackgroundRenderer::RecreateCacheIfNeeded()
     m_keyToSlot.clear();
     m_pendingUploads.clear();
 
+    BuildTerrainHeights();
+
+    m_cacheDirty = false;
+}
+
+void TiledBackgroundRenderer::BuildTerrainHeights()
+{
     const float noiseScale = (m_config.mountainFeatureSize > 0.0f) ? (1.0f / m_config.mountainFeatureSize) : m_config.mountainNoiseScale;
     m_terrainHeights = WithValley(MakeTerrainNoise(m_config.mountainSource, {noiseScale, m_config.mountainDetail}),
                                   {m_config.mountainSideStrength, m_config.mountainSideOffsetX,
                                    m_config.mountainSideWidthX, m_config.mountainSideBase});
-
-    m_cacheDirty = false;
 }
 
 void TiledBackgroundRenderer::SelectVisibleTiles(Camera *camera, std::vector<TileKey> &outKeys)
@@ -353,17 +398,7 @@ void TiledBackgroundRenderer::SelectVisibleTiles(Camera *camera, std::vector<Til
 
     // Conservative view region: oriented rectangle in XZ projected onto an AABB.
     const glm::vec3 camPos = camera->transform.Pos;
-    glm::vec3 forward = camera->front;
-    forward.y = 0.0f;
-    const float forwardLen = glm::length(forward);
-    if (forwardLen < 0.0001f)
-    {
-        forward = glm::vec3(0.0f, 0.0f, -1.0f);
-    }
-    else
-    {
-        forward /= forwardLen;
-    }
+    const glm::vec3 forward = LevelForward(*camera);
 
     glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
 
@@ -798,23 +833,12 @@ void TiledBackgroundRenderer::UploadPendingTiles()
                         pixels.data());
 
         GenerateTileHeightR16(key, heights);
-
-        glBindTexture(GL_TEXTURE_2D_ARRAY, m_heightTextureArray);
-        glTexSubImage3D(GL_TEXTURE_2D_ARRAY,
-                        0,
-                        0,
-                        0,
-                        slot,
-                        m_config.heightResolution,
-                        m_config.heightResolution,
-                        1,
-                        GL_RED,
-                        GL_UNSIGNED_SHORT,
-                        heights.data());
+        UploadHeights(slot, heights);
 
         if (slot >= 0 && slot < static_cast<int>(m_slots.size()))
         {
             m_slots[slot].uploaded = true;
+            m_slots[slot].heightsStale = false;
         }
 
         m_lastStats.uploadsThisFrame++;
@@ -822,6 +846,94 @@ void TiledBackgroundRenderer::UploadPendingTiles()
 
     glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
     glActiveTexture(previousActiveTexture);
+}
+
+void TiledBackgroundRenderer::UploadHeights(int slot, const std::vector<std::uint16_t> &heights) const
+{
+    glBindTexture(GL_TEXTURE_2D_ARRAY, m_heightTextureArray);
+    glTexSubImage3D(GL_TEXTURE_2D_ARRAY,
+                    0,
+                    0,
+                    0,
+                    slot,
+                    m_config.heightResolution,
+                    m_config.heightResolution,
+                    1,
+                    GL_RED,
+                    GL_UNSIGNED_SHORT,
+                    heights.data());
+}
+
+void TiledBackgroundRenderer::RefreshHeights(Camera *camera)
+{
+    // After a change to the mountains, refill the tiles that show them, all in this frame so that no edges come apart.
+    // The flat ground doesn't use its heights, so its tiles wait until the camera gets closer to the mountains.
+    // Tiles past the end of the land only leave a stray pixel on its edge, so they catch up a few per frame.
+    int budgetPastEnd = m_config.maxUploadsPerFrame;
+    std::vector<int> stale;
+    for (int i = 0; i < static_cast<int>(m_slots.size()); i++)
+    {
+        const TileSlot &slot = m_slots[static_cast<size_t>(i)];
+        if (!slot.uploaded || !slot.heightsStale || slot.lastUsedFrame != m_frameIndex)
+        {
+            continue;
+        }
+        const TileSpan span = SpanAhead(slot.key, *camera);
+        if (span.end <= m_config.farDistance)
+        {
+            continue;
+        }
+        if (span.start < m_config.farDistance + m_config.mountainExtraDistance || budgetPastEnd-- > 0)
+        {
+            stale.push_back(i);
+        }
+    }
+    if (stale.empty())
+    {
+        return;
+    }
+
+    // The heights take about 1 ms per tile, so every core makes some. Only this thread talks to OpenGL.
+    std::vector<std::vector<std::uint16_t>> heights(stale.size());
+    std::atomic<std::size_t> next{0};
+    const auto fill = [&]
+    {
+        for (std::size_t i = next++; i < stale.size(); i = next++)
+        {
+            GenerateTileHeightR16(m_slots[static_cast<size_t>(stale[i])].key, heights[i]);
+        }
+    };
+    std::vector<std::future<void>> workers(std::min<std::size_t>(stale.size(), std::max(1u, std::thread::hardware_concurrency())) - 1);
+    for (std::future<void> &worker : workers)
+    {
+        worker = std::async(std::launch::async, fill);
+    }
+    fill();
+    for (std::future<void> &worker : workers)
+    {
+        worker.get();
+    }
+
+    const ScopedUnpackAlignment unpackAlignment(1);
+    glActiveTexture(GL_TEXTURE0);
+    for (std::size_t i = 0; i < stale.size(); i++)
+    {
+        UploadHeights(stale[i], heights[i]);
+        m_slots[static_cast<size_t>(stale[i])].heightsStale = false;
+    }
+    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    m_lastStats.heightRefreshes = static_cast<int>(stale.size());
+}
+
+TiledBackgroundRenderer::TileSpan TiledBackgroundRenderer::SpanAhead(const TileKey &key, const Camera &camera) const
+{
+    const float tileSize = GetTileWorldSizeForLOD(key.lod);
+    const glm::vec3 forward = LevelForward(camera);
+    const glm::vec3 center((static_cast<float>(key.x) + 0.5f) * tileSize, camera.transform.Pos.y,
+                           (static_cast<float>(key.y) + 0.5f) * tileSize);
+    const float ahead = glm::dot(center - camera.transform.Pos, forward);
+    const float reach = 0.5f * tileSize * (std::abs(forward.x) + std::abs(forward.z));
+    return {ahead - reach, ahead + reach};
 }
 
 void TiledBackgroundRenderer::EnsureDrawResources()
@@ -994,17 +1106,7 @@ void TiledBackgroundRenderer::DrawTiles(Camera *camera, const std::vector<TileIn
     const glm::vec3 cameraPos = camera->transform.Pos;
     const glm::mat4 view = glm::lookAt(cameraPos, cameraPos + camera->front, camera->up);
 
-    glm::vec3 forward = camera->front;
-    forward.y = 0.0f;
-    float len = glm::length(forward);
-    if (len < 0.0001f)
-    {
-        forward = glm::vec3(0.0f, 0.0f, -1.0f);
-    }
-    else
-    {
-        forward /= len;
-    }
+    const glm::vec3 forward = LevelForward(*camera);
 
     m_shader->SetMat4("view", view);
     m_shader->SetMat4("projection", camera->Projection);
@@ -1158,6 +1260,7 @@ void TiledBackgroundRenderer::Render(Camera *camera, float deltaMs)
     }
 
     UploadPendingTiles();
+    RefreshHeights(camera);
 
     // Mark which instances have valid data.
     for (TileInstance &inst : instances)

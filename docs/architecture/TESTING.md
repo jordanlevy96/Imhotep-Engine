@@ -56,7 +56,7 @@ Golden-image tests (CTest label `render`) draw a fixed frame and compare it with
 
 | Test | Frame |
 |---|---|
-| `render.terrain-peaks` | VaporQube's sky and ground with the `peaks` terrain, frame 30 (`--config ../res/conf/terrain_demo.yaml`) |
+| `render.terrain-peaks` | VaporQube's sky and ground with the `peaks` terrain and the terrain sliders, frame 30 (`--config ../res/conf/terrain_demo.yaml`) |
 | `render.vaporqube-scenario` | VaporQube, seed 1, scenario tick 4 (`--scenario-test`) |
 | `render.graphics-demo` | Shapes turning under a lamp and a sun, tick 160 (`--config ../res/conf/graphics_demo.yaml`; run it without `--capture-frame` to watch) |
 | `render.editor-selection` | Editor with `EditorTest.yaml` open and Cube1 selected (`imhotep-editor --render-capture`) |
