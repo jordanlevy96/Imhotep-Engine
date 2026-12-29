@@ -3,10 +3,10 @@
 
 #include <yaml-cpp/yaml.h>
 #include <functional>
-#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
+#include <memory>
 
 /** One thing in a scene that would stop the game from loading it as authored. */
 struct SceneProblem
