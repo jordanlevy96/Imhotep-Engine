@@ -843,11 +843,12 @@
                 <div v-for="menu in data.menus" class="menu">
                     <div class="menu-item" v-bind:class="(data.openMenu == menu.id and 'open' or '') .. (data.hovered.menuItem == menu.id and ' hovered' or '')" @click="toggleMenu(menu.id)" @mouseenter="onMenuHover(menu.id)" @mouseleave="onMenuLeave">{{ menu.label }}</div>
                     <div v-if="data.openMenu == menu.id" class="menu-list">
-                        <div v-for="item in menu.items" class="menu-entry" v-bind:class="(item.needs and not data[item.needs[1]][item.needs[2]] and 'disabled' or '') .. (item.view == data.activeView and not item.action and not item.tab and ' current' or '') .. (data.hovered.menuItem == item.id and ' hovered' or '')" @click="runMenuItem(item.id)" @mouseenter="onMenuHover(item.id)" @mouseleave="onMenuLeave"><span class="menu-key">{{ item.key and data.commandKey .. '+' .. item.key or '' }}</span>{{ item.label }}</div>
+                        <div v-for="item in menu.items" class="menu-entry" v-bind:class="(item.needs and not data[item.needs[1]][item.needs[2]] and 'disabled' or '') .. (item.view == data.activeView and not item.action and not item.tab and ' current' or '') .. (data.hovered.menuItem == item.id and ' hovered' or '')" @click="runMenuItem(item.id)" @mouseenter="onMenuHover(item.id)" @mouseleave="onMenuLeave"><span class="menu-key">{{ item.key and data.commandKey .. '+' .. item.key or item.plainKey or '' }}</span>{{ item.label }}</div>
                     </div>
                 </div>
             </div>
             <div class="menu-right">
+                <span v-if="data.viewMoved and data.activeView == 'scene'" class="menu-item" v-bind:class="data.hovered.menuItem == 'resetView' and 'hovered' or ''" @click="resetView" @mouseenter="onMenuHover('resetView')" @mouseleave="onMenuLeave">Reset view</span>
                 <span class="menu-item" v-bind:class="data.hovered.menuItem == 'fontDown' and 'hovered' or ''" @click="decreaseFont" @mouseenter="onMenuHover('fontDown')" @mouseleave="onMenuLeave">A-</span>
                 <span class="menu-item" v-bind:class="data.hovered.menuItem == 'fontUp' and 'hovered' or ''" @click="increaseFont" @mouseenter="onMenuHover('fontUp')" @mouseleave="onMenuLeave">A+</span>
                 <span class="font-size">{{ data.fontSize }}px</span>
@@ -980,6 +981,13 @@
                     <span class="inspector-header-name">{{ data.selectedEntityName }}</span>
                     <span class="inspector-header-id">#{{ data.selectedEntityId }}</span>
                 </div>
+                <div v-if="data.focusedField == 'data.objectName'">
+                    <div class="inspector-input focused" @click="focusInput('data.objectName')">{{ data.inspectorDisplay }}</div>
+                    <div v-if="data.scene.error ~= ''" class="ui-editor-error">{{ data.scene.error }}</div>
+                    <div class="hint">Press Enter to use it. A script that looks this object up by name needs the new name too.</div>
+                </div>
+                <div v-if="data.focusedField ~= 'data.objectName'" class="btn-row"><span class="btn" @click="editObjectName">Rename</span>
+                    <span class="btn danger" @click="deleteObject">Delete</span></div>
 
                 <div class="inspector-section">
                     <div class="inspector-section-header">
@@ -1051,15 +1059,15 @@
                             <div class="inspector-row-values">
                                 <div class="inspector-field">
                                     <span class="inspector-field-label x">X</span>
-                                    <div class="inspector-input" :class="{focused: data.focusedField == 'data.inspector.rotX', hovered: data.hovered.inspectorField == 'rotX'}" @mouseenter="onFieldHover('rotX')" @mouseleave="onFieldLeave"><span v-if="data.focusedField == 'data.inspector.rotX'">{{ data.inspectorDisplay }}</span><span v-if="data.focusedField ~= 'data.inspector.rotX'">{{ data.inspector.rotX }}</span></div>
+                                    <div class="inspector-input" :class="{focused: data.focusedField == 'data.inspector.rotX', hovered: data.hovered.inspectorField == 'rotX'}" @click="focusInput('data.inspector.rotX')" @mouseenter="onFieldHover('rotX')" @mouseleave="onFieldLeave"><span v-if="data.focusedField == 'data.inspector.rotX'">{{ data.inspectorDisplay }}</span><span v-if="data.focusedField ~= 'data.inspector.rotX'">{{ data.inspector.rotX }}</span></div>
                                 </div>
                                 <div class="inspector-field">
                                     <span class="inspector-field-label y">Y</span>
-                                    <div class="inspector-input" :class="{focused: data.focusedField == 'data.inspector.rotY', hovered: data.hovered.inspectorField == 'rotY'}" @mouseenter="onFieldHover('rotY')" @mouseleave="onFieldLeave"><span v-if="data.focusedField == 'data.inspector.rotY'">{{ data.inspectorDisplay }}</span><span v-if="data.focusedField ~= 'data.inspector.rotY'">{{ data.inspector.rotY }}</span></div>
+                                    <div class="inspector-input" :class="{focused: data.focusedField == 'data.inspector.rotY', hovered: data.hovered.inspectorField == 'rotY'}" @click="focusInput('data.inspector.rotY')" @mouseenter="onFieldHover('rotY')" @mouseleave="onFieldLeave"><span v-if="data.focusedField == 'data.inspector.rotY'">{{ data.inspectorDisplay }}</span><span v-if="data.focusedField ~= 'data.inspector.rotY'">{{ data.inspector.rotY }}</span></div>
                                 </div>
                                 <div class="inspector-field">
                                     <span class="inspector-field-label z">Z</span>
-                                    <div class="inspector-input" :class="{focused: data.focusedField == 'data.inspector.rotZ', hovered: data.hovered.inspectorField == 'rotZ'}" @mouseenter="onFieldHover('rotZ')" @mouseleave="onFieldLeave"><span v-if="data.focusedField == 'data.inspector.rotZ'">{{ data.inspectorDisplay }}</span><span v-if="data.focusedField ~= 'data.inspector.rotZ'">{{ data.inspector.rotZ }}</span></div>
+                                    <div class="inspector-input" :class="{focused: data.focusedField == 'data.inspector.rotZ', hovered: data.hovered.inspectorField == 'rotZ'}" @click="focusInput('data.inspector.rotZ')" @mouseenter="onFieldHover('rotZ')" @mouseleave="onFieldLeave"><span v-if="data.focusedField == 'data.inspector.rotZ'">{{ data.inspectorDisplay }}</span><span v-if="data.focusedField ~= 'data.inspector.rotZ'">{{ data.inspector.rotZ }}</span></div>
                                 </div>
                             </div>
                         </div>
@@ -1080,7 +1088,8 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="hint">Rotation is read-only for now.</div>
+                        <div class="hint">Rotation in degrees: X, then Y, then Z.</div>
+                        <div class="hint">In the scene, drag the object or an arrow to move it, and a ring to turn it.</div>
                     </div>
                 </div>
             </div>
@@ -1106,6 +1115,7 @@
             <div v-if="data.inspectorTab == 'object' and data.selectedEntityId == nil" class="inspector-empty">
                 Select an entity to inspect
             </div>
+            <div v-if="data.inspectorTab == 'object' and data.selectedEntityId == nil" class="hint">Drag in the scene to turn the view. Drag with the right button, or with Shift, to slide it. Scroll to zoom.</div>
         </div>
             </div>
 

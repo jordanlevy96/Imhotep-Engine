@@ -10,6 +10,16 @@
 namespace
 {
     std::atomic<uint64_t> gNextSceneSessionId{1};
+    constexpr const char *kAxes[] = {"x", "y", "z"};
+
+    bool SetGroup(SceneDocument &document, const std::string &name, const std::string &group,
+                  const std::array<double, 3> &values)
+    {
+        const auto set = group == "scale"      ? &SceneDocument::SetScale
+                         : group == "rotation" ? &SceneDocument::SetRotation
+                                               : &SceneDocument::SetPosition;
+        return (document.*set)(name, values[0], values[1], values[2]);
+    }
 }
 
 SceneSession::SceneSession()
@@ -387,9 +397,19 @@ bool SceneSession::SetScaleText(const std::string &name, size_t axis, const std:
     return SetTransformText(name, "scale", axis, text);
 }
 
+bool SceneSession::SetRotationText(const std::string &name, size_t axis, const std::string &text)
+{
+    return SetTransformText(name, "rotation", axis, text);
+}
+
+bool SceneSession::SetRotation(const std::string &name, double x, double y, double z)
+{
+    return Edit([&](SceneDocument &document) { return document.SetRotation(name, x, y, z); }, {});
+}
+
 bool SceneSession::SetTransformText(const std::string &name, const std::string &group, size_t axis, const std::string &text)
 {
-    const size_t draftAxis = axis + (group == "scale" ? 3 : 0);
+    const size_t draftAxis = axis + (group == "scale" ? 3 : group == "rotation" ? 6 : 0);
     if (!m_document.IsLoaded())
     {
         m_error = "No scene is open";
@@ -409,49 +429,49 @@ bool SceneSession::SetTransformText(const std::string &name, const std::string &
         m_error = "Transform value must be a finite number; the scene keeps its last valid value.";
         return false;
     }
-    const char *axes[] = {"x", "y", "z"};
     auto candidate = m_document.Clone();
-    const auto snapshot = candidate.Snapshot();
+    auto values = GetTransform(name, group);
+    values[axis] = value;
+    if (!SetGroup(candidate, name, group, values))
+    {
+        m_error = candidate.GetError();
+        return false;
+    }
+    if (!AdvanceRevision())
+    {
+        return false;
+    }
+    Commit(std::move(candidate), name + "/" + group + "/" + kAxes[axis]);
+    m_error.clear();
+    m_invalidTransforms.erase({name, draftAxis});
+    if (!m_invalidTransforms.empty())
+    {
+        m_error = "Another transform field is invalid; fix it before saving.";
+    }
+    return true;
+}
+
+std::array<double, 3> SceneSession::GetTransform(const std::string &name, const std::string &group) const
+{
+    std::array<double, 3> values;
+    values.fill(group == "scale" ? 1.0 : 0.0);
+    const auto snapshot = m_document.Snapshot();
     for (const auto &object : snapshot["scene"]["objects"])
     {
-        if (object["name"].as<std::string>() != name)
+        const auto authored = object["name"].as<std::string>() == name && object["transform"] ? object["transform"][group]
+                                                                                            : YAML::Node();
+        for (size_t i = 0; authored && i < values.size(); ++i)
         {
-            continue;
+            values[i] = authored[kAxes[i]].as<double>(values[i]);
         }
-        const auto transform = object["transform"];
-        const auto position = transform ? transform[group] : YAML::Node();
-        const double fallback = group == "scale" ? 1.0 : 0.0;
-        double coordinates[3] = {fallback, fallback, fallback};
-        for (size_t i = 0; i < 3; ++i)
-        {
-            if (position && position[axes[i]])
-            {
-                coordinates[i] = position[axes[i]].as<double>();
-            }
-        }
-        coordinates[axis] = value;
-        const bool edited = group == "scale" ? candidate.SetScale(name, coordinates[0], coordinates[1], coordinates[2])
-                                             : candidate.SetPosition(name, coordinates[0], coordinates[1], coordinates[2]);
-        if (!edited)
-        {
-            m_error = candidate.GetError();
-            return false;
-        }
-        if (!AdvanceRevision())
-        {
-            return false;
-        }
-        Commit(std::move(candidate), name + "/" + group + "/" + axes[axis]);
-        m_error.clear();
-        m_invalidTransforms.erase({name, draftAxis});
-        if (!m_invalidTransforms.empty())
-        {
-            m_error = "Another transform field is invalid; fix it before saving.";
-        }
-        return true;
     }
-    m_error = "Authored object not found: " + name;
-    return false;
+    return values;
+}
+
+bool SceneSession::SetTransform(const std::string &name, const std::string &group, const std::array<double, 3> &values)
+{
+    return GetTransform(name, group) == values ||
+           Edit([&](SceneDocument &document) { return SetGroup(document, name, group, values); }, {}, name + "/" + group);
 }
 
 void SceneSession::DiscardInvalidTransformDrafts(const std::string &name)
@@ -685,6 +705,16 @@ std::optional<std::string> SceneSession::ResolveForEdit(const AuthoredObjectHand
 bool SceneSession::RemoveObject(const std::string &name, const PreparePreview &prepare)
 {
     return Edit([&](SceneDocument &document) { return document.RemoveObject(name); }, prepare);
+}
+
+bool SceneSession::RenameObject(const std::string &name, const std::string &newName, const PreparePreview &prepare)
+{
+    if (name == newName && m_objectHandles.count(name) > 0)
+    {
+        m_error.clear();
+        return true;
+    }
+    return Edit([&](SceneDocument &document) { return document.RenameObject(name, newName); }, prepare);
 }
 
 bool SceneSession::SetComponent(const std::string &name, const std::string &resourceRoot, const std::string &type,

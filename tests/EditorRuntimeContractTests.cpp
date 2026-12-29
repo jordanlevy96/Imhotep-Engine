@@ -103,7 +103,7 @@ TEST_CASE_FIXTURE(RuntimeContractFixture, "Partial transforms mean the same to t
 {
     const std::string partialTransformScene =
         "scene:\n  objects:\n    - name: partial-transform\n"
-        "      transform:\n        pos: {x: 12}\n        scale: {y: 2}\n        color: {b: 0.25}\n";
+        "      transform:\n        pos: {x: 12}\n        rotation: {z: 90}\n        scale: {y: 2}\n        color: {b: 0.25}\n";
     std::ofstream(root / "res/partial-transform.yaml") << partialTransformScene;
     SceneDocument authoredPartialTransform;
     REQUIRE_MESSAGE(authoredPartialTransform.Load((root / "res/partial-transform.yaml").string()),
@@ -116,6 +116,8 @@ TEST_CASE_FIXTURE(RuntimeContractFixture, "Partial transforms mean the same to t
                   "runtime partial transform defaults differ from authored semantics");
     CHECK_MESSAGE(partialTransform.Scale == glm::vec3(1.0f, 2.0f, 1.0f),
                   "runtime partial transform defaults differ from authored semantics");
+    const glm::vec3 right = partialTransform.Rotation * glm::vec3(1.0f, 0.0f, 0.0f);
+    CHECK_MESSAGE(glm::length(right - glm::vec3(0.0f, 1.0f, 0.0f)) < 1e-5f, "a quarter turn around Z must point right up");
     CHECK_MESSAGE(partialTransform.Color == glm::vec4(1.0f, 1.0f, 0.25f, 1.0f),
                   "runtime partial transform defaults differ from authored semantics");
 }
