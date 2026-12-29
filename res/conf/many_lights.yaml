@@ -1,0 +1,15 @@
+# Shapes with a lamp each, to look at many lights. From build/: ./imhotep --config ../res/conf/many_lights.yaml
+game:
+  resourcePath: ../res/
+  logPath: ../logs/many_lights.log
+  appName: Many lights
+  scenePath: scenes/tests/ManyLights.yaml
+  htmlPath: ui/templates/graphics_demo.html
+  cssPath: ui/styles/graphics_demo.css
+  luaStatePath: ui/state/graphics_demo.lua
+  templateName: GraphicsDemo
+
+window:
+  targetFPS: 60
+  windowWidth: 1000
+  windowHeight: 600

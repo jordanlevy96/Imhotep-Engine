@@ -16,7 +16,7 @@ None of these are bugs; they are per-entity costs that grow with entity count.
 
 - **Copied ID list.** `SparseSet::GetEntities()` returns `entities` by value, so every system copies the full ID list each frame.
 - **Checked lookups inside loops.** Systems iterate IDs and call `Registry::GetComponent<T>(id)`, which checks liveness and membership (and may throw) before `dense[sparse[id]]`. Inside a loop over that same set, the checks cannot fail. Example: `TweenSystem::Update` in `src/systems/TweenSystem.cpp`.
-- **Heavy, copied components.** `RenderComponent` holds `shared_ptr`s and an `unordered_map` of uniforms and is copied per draw in `RenderSystem`. `TweenSystem::Update` copies each `Tween` (including its `std::function`) to read `isActive`. `HierarchyComponent` owns a heap `std::vector` of children.
+- **Heavy, copied components.** `RenderComponent` holds `shared_ptr`s and an `unordered_map` of uniforms (no longer copied per draw). `TweenSystem::Update` copies each `Tween` (including its `std::function`) to read `isActive`. `HierarchyComponent` owns a heap `std::vector` of children.
 - **Fixed component set.** The seven `SparseSet` members and `GetComponentSet<T>` specializations (`src/controllers/Registry.cpp`) are hard-coded, so a game cannot add a component type without editing `Registry`.
 - **IDs never reused.** `RegisterEntity` only increments, so `sparse` arrays grow to the largest ID ever issued. `GetEntityCount` and `GetEntityByName` scan every entity.
 - **Full transform pass.** `HierarchySystem::Update` recomputes every world matrix every frame, recursively, with no dirty flag.
@@ -35,7 +35,7 @@ Lessons from large simulation games (Factorio, Satisfactory), not yet checked ag
 - **Measure first.** Done: see [Baseline](#baseline).
 - **Sleeping entities.** Give the ECS an active flag or active set so systems skip idle entities.
 - **Hot loops in C++.** Calling Lua `process` per entity per tick will be the first limit. Move bulk updates into C++ systems over packed arrays, with Lua setting rules and reacting to events.
-- **Batching.** Draw identical meshes together; see [Rendering and timing](RENDERING_AND_TIMING.md).
+- **Batching.** Done, see [With rendering](#with-rendering) and [Rendering and timing](RENDERING_AND_TIMING.md).
 
 ## Baseline
 
@@ -60,4 +60,15 @@ Costs grow linearly with entity count. Extrapolating, these CPU systems alone wo
 | 10,000 | 1.07 | 91 | 0.3 | 93 | 106 |
 | 50,000 | 4.86 | 347 | 0.5 | 352 | 376 |
 
-Drawing is the limit, not the ECS: about 9 µs per entity here, so a 60 Hz tick holds roughly 1,700 cubes. The cost is per draw call, not per pixel (a 64x64 window costs the same), so batching or instancing identical meshes is the lever. Software GL does its drawing inside the draw calls, which is why `GPU wait` is near zero; on a real GPU (the Mac) expect much lower `RenderSystem` numbers and a real `GPU wait`. Compare only runs with the same `render.gl_renderer` in the JSON.
+Drawing is the limit, not the ECS: about 9 µs per entity here, so a 60 Hz tick holds roughly 1,700 cubes. The cost is per draw call, not per pixel (a 64x64 window costs the same), so drawing identical meshes together is the lever (done, see below). Software GL does its drawing inside the draw calls, which is why `GPU wait` is near zero; on a real GPU (the Mac) expect much lower `RenderSystem` numbers and a real `GPU wait`. Compare only runs with the same `render.gl_renderer` in the JSON.
+
+Drawing alike objects in one call did this to the whole tick (median ms, same kind of machine, before | after):
+
+| Entities | No shadows | With shadows (`--shadows`) |
+|---------:|------:|------:|
+| 1,000 | 6.2 \| 4.0 | 22 \| 7.9 |
+| 5,000 | 27 \| 19 | 72 \| 33 |
+
+A light of its own for every entity costs the same as one for all: it is part of each object's data.
+
+What is left is mostly the software renderer's own work per vertex, which a graphics card does much faster.

@@ -1,4 +1,6 @@
 #include "systems/RenderSystem.h"
+#include "systems/DrawPlan.h"
+#include "systems/InstanceBuffer.h"
 #include "systems/ShadowMap.h"
 #include "controllers/Registry.h"
 #include "components/WorldTransform.h"
@@ -7,6 +9,7 @@
 
 #include <glad/glad.h>
 
+#include <cstddef>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -20,55 +23,32 @@ static std::optional<ShadowView> shadowView; // What shadowMap holds for the nex
 /// Texture unit for the shadow map, away from the first ones that backgrounds and UI use.
 static constexpr int SHADOW_UNIT = 7;
 
+/// What a shader gets for each object, as include/Object.glsl declares it
+struct ObjectData
+{
+    glm::mat4 model;
+    glm::mat3 normalMatrix;
+    glm::vec4 color;
+    glm::vec3 lampColor;
+    glm::vec3 lampPos;
+};
+static InstanceBuffer objectBuffer(sizeof(ObjectData), {
+    {4, 4, offsetof(ObjectData, model)},
+    {5, 4, offsetof(ObjectData, model) + sizeof(glm::vec4)},
+    {6, 4, offsetof(ObjectData, model) + 2 * sizeof(glm::vec4)},
+    {7, 4, offsetof(ObjectData, model) + 3 * sizeof(glm::vec4)},
+    {8, 3, offsetof(ObjectData, normalMatrix)},
+    {9, 3, offsetof(ObjectData, normalMatrix) + sizeof(glm::vec3)},
+    {10, 3, offsetof(ObjectData, normalMatrix) + 2 * sizeof(glm::vec3)},
+    {11, 4, offsetof(ObjectData, color)},
+    {12, 3, offsetof(ObjectData, lampColor)},
+    {13, 3, offsetof(ObjectData, lampPos)},
+});
+
 static glm::mat4 ViewMatrix(const Camera &cam)
 {
     const glm::vec3 &viewer = cam.transform.Pos;
     return glm::lookAt(viewer, viewer + cam.front, cam.up);
-}
-
-template <>
-void RenderSystem::RenderEntity<Lighting>(EntityID id, Camera *cam)
-{
-    Lighting lightComp = registry->GetComponent<Lighting>(id);
-    RenderComponent &rc = registry->GetComponent<RenderComponent>(id);
-    Transform &lightTrans = registry->GetComponent<Transform>(lightComp.LightID);
-    WorldTransform &lightWorld = registry->GetComponent<WorldTransform>(lightComp.LightID);
-
-    // Extract world position from world matrix
-    glm::vec3 worldLightPos = glm::vec3(lightWorld.matrix[3]);
-
-    rc.AddUniform("lightColor", glm::vec3(lightTrans.Color), UniformTypeMap::vec3);
-    rc.AddUniform("lightPos", worldLightPos, UniformTypeMap::vec3);
-}
-
-template <>
-void RenderSystem::RenderEntity<RenderComponent>(EntityID id, Camera *cam)
-{
-    // Get world transform (computed by HierarchySystem)
-    WorldTransform &wt = registry->GetComponent<WorldTransform>(id);
-    Transform &t = registry->GetComponent<Transform>(id); // Only for Color
-    RenderComponent rc = registry->GetComponent<RenderComponent>(id);
-
-    // Color is NOT affected by hierarchy (as per design doc)
-    rc.AddUniform("objectColor", t.Color, UniformTypeMap::vec4);
-    rc.shader->Use();
-
-    // Use pre-computed world matrix directly
-    rc.AddUniform("model", wt.matrix, UniformTypeMap::mat4);
-    rc.AddUniform("normalMatrix", TransformUtils::calculateNormalMatrix(wt.matrix), UniformTypeMap::mat3);
-
-    if (!registry->HasComponent<Lighting>(id))
-    {
-        // Shaders keep uniforms between draws; without this the object would get the last lit object's light.
-        rc.AddUniform("lightColor", glm::vec3(0.0f), UniformTypeMap::vec3);
-    }
-
-    rc.shader->SetUniforms(rc.uniforms);
-
-    glBindVertexArray(rc.mesh->VAO);
-    glDrawElements(GL_TRIANGLES, rc.mesh->indices.size(), GL_UNSIGNED_INT, 0);
-    glBindVertexArray(0);
-    glUseProgram(0);
 }
 
 void RenderSystem::SetEnvironment(const SceneEnvironment &newEnvironment)
@@ -86,6 +66,7 @@ void RenderSystem::Shutdown()
 {
     shadowView.reset();
     shadowMap.Shutdown();
+    objectBuffer.Shutdown();
 }
 
 void RenderSystem::DrawShadows(const Camera &cam, std::optional<float> groundHeight)
@@ -96,16 +77,13 @@ void RenderSystem::DrawShadows(const Camera &cam, std::optional<float> groundHei
         return;
     }
 
-    struct Drawable
-    {
-        const Mesh *mesh;
-        const glm::mat4 *world;
-    };
     // Kept between frames to reuse their memory.
     static std::vector<ShadowObject> objects;
-    static std::vector<Drawable> drawables;
+    static std::vector<ShadowMap::Caster> drawables;
+    static std::vector<ShadowMap::Caster> casters;
     objects.clear();
     drawables.clear();
+    casters.clear();
 
     std::unordered_map<const Shader *, bool> lit;
     registry->ForEach<RenderComponent>([&](EntityID id, RenderComponent &rc)
@@ -134,8 +112,9 @@ void RenderSystem::DrawShadows(const Camera &cam, std::optional<float> groundHei
     }
     for (const std::size_t caster : view->casters)
     {
-        shadowMap.Draw(*drawables[caster].mesh, *drawables[caster].world);
+        casters.push_back(drawables[caster]);
     }
+    shadowMap.Draw(casters);
     shadowMap.End();
     shadowView = view;
 }
@@ -153,29 +132,82 @@ void RenderSystem::SetShadowUniforms(const Shader &shader)
     }
 }
 
-void RenderSystem::SetFrameUniforms(const Camera &cam)
+void RenderSystem::SetFrameUniforms(const Shader &shader, const Camera &cam)
 {
-    const glm::vec3 &viewer = cam.transform.Pos;
-    const glm::mat4 view = ViewMatrix(cam);
+    shader.SetMat4("view", ViewMatrix(cam));
+    shader.SetMat4("projection", cam.Projection);
+    shader.SetVec3("viewPos", cam.transform.Pos);
+    shader.SetVec3("sunColor", environment.sunColor);
+    shader.SetFloat("sunIntensity", environment.sunIntensity);
+    shader.SetVec3("ambientSky", environment.ambientSky);
+    shader.SetVec3("ambientGround", environment.ambientGround);
+    shader.SetFloat("exposure", environment.exposure);
+    SetShadowUniforms(shader);
+}
 
-    std::unordered_set<const Shader *> done;
-    registry->ForEach<RenderComponent>([&](EntityID, RenderComponent &rc)
+void RenderSystem::DrawObjects(const Camera &cam)
+{
+    // Kept between frames to reuse their memory.
+    static std::vector<DrawItem> items;
+    static std::vector<ObjectData> unsorted;
+    static std::vector<ObjectData> sorted;
+    static std::vector<RenderComponent *> components;
+    static DrawPlan plan;
+    items.clear();
+    unsorted.clear();
+    components.clear();
+
+    registry->ForEach<RenderComponent>([&](EntityID id, RenderComponent &rc)
     {
-        if (!done.insert(rc.shader.get()).second)
+        const glm::mat4 &world = registry->GetComponent<WorldTransform>(id).matrix;
+        const glm::vec4 &color = registry->GetComponent<Transform>(id).Color; // Children don't inherit it.
+
+        DrawItem item;
+        item.shader = rc.shader.get();
+        item.mesh = rc.mesh.get();
+        item.solid = color.a >= 1.0f;
+        item.alone = !rc.uniforms.empty();
+        items.push_back(item);
+        ObjectData data{world, TransformUtils::calculateNormalMatrix(world), color, glm::vec3(0.0f), glm::vec3(0.0f)};
+        if (registry->HasComponent<Lighting>(id))
         {
-            return;
+            const EntityID light = registry->GetComponent<Lighting>(id).LightID;
+            data.lampColor = glm::vec3(registry->GetComponent<Transform>(light).Color);
+            data.lampPos = glm::vec3(registry->GetComponent<WorldTransform>(light).matrix[3]);
         }
-        rc.shader->Use();
-        rc.shader->SetMat4("view", view);
-        rc.shader->SetMat4("projection", cam.Projection);
-        rc.shader->SetVec3("viewPos", viewer);
-        rc.shader->SetVec3("sunColor", environment.sunColor);
-        rc.shader->SetFloat("sunIntensity", environment.sunIntensity);
-        rc.shader->SetVec3("ambientSky", environment.ambientSky);
-        rc.shader->SetVec3("ambientGround", environment.ambientGround);
-        rc.shader->SetFloat("exposure", environment.exposure);
-        SetShadowUniforms(*rc.shader);
+        unsorted.push_back(data);
+        components.push_back(&rc);
     });
+    if (items.empty())
+    {
+        return;
+    }
+
+    plan.Build(items);
+    sorted.clear();
+    for (const std::size_t index : plan.Order())
+    {
+        sorted.push_back(unsorted[index]);
+    }
+    objectBuffer.Upload(sorted.data(), sorted.size());
+
+    std::unordered_set<const Shader *> ready;
+    for (const DrawBatch &batch : plan.Batches())
+    {
+        const std::size_t index = plan.Order()[batch.first];
+        const DrawItem &item = items[index];
+        RenderComponent &rc = *components[index];
+        rc.shader->Use();
+        if (ready.insert(item.shader).second)
+        {
+            SetFrameUniforms(*item.shader, cam);
+        }
+        if (item.alone)
+        {
+            rc.shader->SetUniforms(rc.uniforms);
+        }
+        objectBuffer.Draw(*item.mesh, batch.first, batch.count);
+    }
     glUseProgram(0);
 }
 
@@ -195,19 +227,7 @@ void RenderSystem::Update(Camera *cam, float delta)
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    SetFrameUniforms(*cam);
-
-    // Process lighting entities
-    registry->ForEach<Lighting>([cam](EntityID id, Lighting &)
-    {
-        RenderEntity<Lighting>(id, cam);
-    });
-
-    // Process render entities
-    registry->ForEach<RenderComponent>([cam](EntityID id, RenderComponent &)
-    {
-        RenderEntity<RenderComponent>(id, cam);
-    });
+    DrawObjects(*cam);
 
     // Disable blending after rendering
     glDisable(GL_BLEND);

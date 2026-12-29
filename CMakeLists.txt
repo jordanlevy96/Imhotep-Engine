@@ -49,6 +49,8 @@ add_library(core SHARED
     "src/systems/SceneEnvironment.cpp"
     "src/systems/ScriptFields.cpp"
     "src/systems/SceneTarget.cpp"
+    "src/systems/DrawPlan.cpp"
+    "src/systems/InstanceBuffer.cpp"
     "src/systems/ShadowMap.cpp"
     "src/systems/ShadowView.cpp"
     "src/systems/ScriptSystem.cpp"
@@ -577,6 +579,11 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-shadow-view-tests PRIVATE imhotep_test_support)
     add_test(NAME engine.shadow-view COMMAND imhotep-shadow-view-tests)
 
+    add_executable(imhotep-draw-plan-tests "tests/DrawPlanTests.cpp" "src/systems/DrawPlan.cpp")
+    target_include_directories(imhotep-draw-plan-tests PRIVATE include ${core_INCLUDE_DIRS})
+    target_link_libraries(imhotep-draw-plan-tests PRIVATE imhotep_test_support)
+    add_test(NAME engine.draw-plan COMMAND imhotep-draw-plan-tests)
+
     add_executable(imhotep-editor-template-tests
         "tests/EditorTemplateTests.cpp"
         "src/editor/UITemplateManager.cpp"
@@ -742,6 +749,12 @@ if(IMHOTEP_BUILD_TESTS)
         TARGET imhotep
         ARGS --config ../res/conf/graphics_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 160
         CAPTURE_FILE demo.png)
+
+    # A lamp for each shape: every object shows its own light, although alike ones are drawn in one call.
+    imhotep_add_render_test(many-lights
+        TARGET imhotep
+        ARGS --config ../res/conf/many_lights.yaml --capture-frame @OUT_DIR@/lights.png --capture-frames 80
+        CAPTURE_FILE lights.png)
 
     # VaporQube's ground and sky with the "peaks" terrain. The default "folds" are in vaporqube-scenario.
     imhotep_add_render_test(terrain-peaks

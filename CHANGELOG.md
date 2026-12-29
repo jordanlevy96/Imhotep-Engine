@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Sun, ambient light and exposure**: a scene's optional `environment` block lights every lit object, in the game and the editor ([fields](docs/architecture/API_CONTRACTS.md#light-and-color)). VaporQube and the editor test scene use it
 - **Sun shadows**: solid lit objects cast shadows from the scene's sun, in the game and the editor ([settings](docs/architecture/API_CONTRACTS.md#light-and-color)). VaporQube's ground catches them, as dark as its **Ground shadows** slider in the editor says. `imhotep-stress-bench --render --shadows` times them
+- **Faster drawing**: objects with the same mesh and shader are drawn in one call, whatever their color or light, in the picture and in the shadow map. See-through objects are drawn after the solid ones, so they no longer hide solid objects that were made after them. Shaders for scene objects now take `include/Object.glsl` ([contract](docs/architecture/API_CONTRACTS.md#shaders-for-scene-objects)); `RenderSystem::RenderEntity` is gone
 - **Smooth edges**: the 3D scene is drawn with 4 samples per pixel; `window.antiAliasing` in the game config changes or turns it off
 - Shaders can share code with `#include "include/Lighting.glsl"`
 - **A second terrain**: `terrain: "peaks"` gives the tiled background separate peaks in place of long folds, and near mountains hide the ones behind them ([settings](docs/architecture/API_CONTRACTS.md#terrain)). The first terrain stays the default and looks the same
