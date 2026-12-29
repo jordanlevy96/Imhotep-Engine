@@ -22,11 +22,11 @@
  * **Rendering Pipeline:**
  * 1. DrawShadows(): draw what the sun reaches into the shadow map
  * 2. Update(): sort the entities with a RenderComponent into batches (DrawPlan)
- * 3. Send what is the same for a whole shader or batch as uniforms: camera, environment, shadows, light
- * 4. Draw each batch in one call, with the place and color of each object from a buffer (InstanceBuffer)
+ * 3. Send what is the same for every object as uniforms: camera, environment, shadows
+ * 4. Draw each batch in one call, with each object's place, color and light from a buffer (InstanceBuffer)
  *
  * **Performance:**
- * - Objects with the same mesh, shader and light share a draw call
+ * - Objects with the same mesh and shader share a draw call, whatever their color or light
  * - See-through objects are drawn after the solid ones, in the order they were made, and share a call only with their
  *   neighbors in that order
  * - An object with uniforms of its own (RenderComponent::AddUniform) takes a call of its own
@@ -91,12 +91,6 @@ private:
      * @brief Send what is the same for every object (camera, environment, shadows) to a shader in use
      */
     static void SetFrameUniforms(const Shader &shader, const Camera &cam);
-
-    /**
-     * @brief Send the light that shines on the next objects to a shader in use
-     * @param light Entity with the light's place and color, or ENTITY_NULL for none
-     */
-    static void SetLightUniforms(const Shader &shader, EntityID light);
 
     /**
      * @brief Apply uniform values to active shader program

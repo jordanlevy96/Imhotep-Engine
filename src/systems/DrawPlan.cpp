@@ -9,16 +9,14 @@ namespace
 {
     bool Alike(const DrawItem &a, const DrawItem &b)
     {
-        return a.shader == b.shader && a.mesh == b.mesh && a.light == b.light && !a.alone && !b.alone;
+        return a.shader == b.shader && a.mesh == b.mesh && !a.alone && !b.alone;
     }
 
     struct ItemHash
     {
         std::size_t operator()(const DrawItem *item) const
         {
-            std::size_t hash = std::hash<const void *>()(item->shader);
-            hash = hash * 31 + std::hash<const void *>()(item->mesh);
-            return hash * 31 + std::hash<EntityID>()(item->light);
+            return std::hash<const void *>()(item->shader) * 31 + std::hash<const void *>()(item->mesh);
         }
     };
 

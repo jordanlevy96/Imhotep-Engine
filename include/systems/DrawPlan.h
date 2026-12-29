@@ -5,8 +5,6 @@
 
 #pragma once
 
-#include "util/SparseSet.h"
-
 #include <cstddef>
 #include <vector>
 
@@ -20,9 +18,8 @@ struct DrawItem
 {
     const Shader *shader = nullptr;
     const Mesh *mesh = nullptr;
-    EntityID light = ENTITY_NULL; ///< Light entity that shines on the object, if any
-    bool solid = true;            ///< False for see-through objects, whose order shows
-    bool alone = false;           ///< Needs a draw call of its own, such as an object with its own uniforms
+    bool solid = true;  ///< False for see-through objects, whose order shows
+    bool alone = false; ///< Needs a draw call of its own, such as an object with its own uniforms
 };
 
 /// Objects to draw in one call: `count` entries of DrawPlan::Order(), from `first`

@@ -66,7 +66,9 @@ Drawing alike objects in one call did this to the whole tick (median ms, same ki
 
 | Entities | No shadows | With shadows (`--shadows`) |
 |---------:|------:|------:|
-| 1,000 | 6.6 \| 3.7 | 22 \| 7.8 |
-| 5,000 | 32 \| 17 | 75 \| 31 |
+| 1,000 | 6.2 \| 4.0 | 22 \| 7.9 |
+| 5,000 | 27 \| 19 | 72 \| 33 |
+
+A light of its own for every entity costs the same as one for all: it is part of each object's data.
 
 What is left is mostly the software renderer's own work per vertex, which a graphics card does much faster.

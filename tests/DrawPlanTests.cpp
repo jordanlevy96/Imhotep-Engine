@@ -17,12 +17,11 @@ namespace
     const Mesh *const CUBE = reinterpret_cast<const Mesh *>(&ADDRESSES[2]);
     const Mesh *const BALL = reinterpret_cast<const Mesh *>(&ADDRESSES[3]);
 
-    DrawItem Solid(const Shader *shader, const Mesh *mesh, EntityID light = ENTITY_NULL)
+    DrawItem Solid(const Shader *shader, const Mesh *mesh)
     {
         DrawItem item;
         item.shader = shader;
         item.mesh = mesh;
-        item.light = light;
         return item;
     }
 
@@ -58,17 +57,11 @@ TEST_CASE("Alike solid objects share a batch wherever they stand in the list")
 
 TEST_CASE("Thousands of alike objects take one batch")
 {
-    const std::vector<DrawItem> items(5000, Solid(LIT, CUBE, 7));
+    const std::vector<DrawItem> items(5000, Solid(LIT, CUBE));
     const auto batches = Batches(items);
     REQUIRE(batches.size() == 1);
     CHECK(batches[0].size() == 5000);
     CHECK(std::is_sorted(batches[0].begin(), batches[0].end()));
-}
-
-TEST_CASE("Objects under different lights don't share a batch")
-{
-    CHECK(Batches({Solid(LIT, CUBE, 1), Solid(LIT, CUBE, 2), Solid(LIT, CUBE), Solid(LIT, CUBE, 1)}) ==
-          Expected{{0, 3}, {1}, {2}});
 }
 
 TEST_CASE("See-through objects come last and keep their order")

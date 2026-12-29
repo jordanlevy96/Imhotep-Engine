@@ -722,6 +722,12 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --config ../res/conf/graphics_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 160
         CAPTURE_FILE demo.png)
 
+    # A lamp for each shape: every object shows its own light, although alike ones are drawn in one call.
+    imhotep_add_render_test(many-lights
+        TARGET imhotep
+        ARGS --config ../res/conf/many_lights.yaml --capture-frame @OUT_DIR@/lights.png --capture-frames 80
+        CAPTURE_FILE lights.png)
+
     # Play runs with a log (--play). Draws nothing, but loading needs OpenGL, so it runs with the render tests.
     if(Python3_Interpreter_FOUND)
         add_test(NAME render.play-runs

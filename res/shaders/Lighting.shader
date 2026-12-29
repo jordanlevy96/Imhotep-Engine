@@ -15,7 +15,7 @@ uniform mat4 projection;
 
 void main()
 {
-    SetObjectColor();
+    PassObjectData();
     FragPos = vec3(model * vec4(aPos, 1.0));
     Normal = normalMatrix * aNormal;
     // TexCoord = aTexCoord;

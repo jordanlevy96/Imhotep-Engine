@@ -29,6 +29,8 @@ struct ObjectData
     glm::mat4 model;
     glm::mat3 normalMatrix;
     glm::vec4 color;
+    glm::vec3 lampColor;
+    glm::vec3 lampPos;
 };
 static InstanceBuffer objectBuffer(sizeof(ObjectData), {
     {4, 4, offsetof(ObjectData, model)},
@@ -39,6 +41,8 @@ static InstanceBuffer objectBuffer(sizeof(ObjectData), {
     {9, 3, offsetof(ObjectData, normalMatrix) + sizeof(glm::vec3)},
     {10, 3, offsetof(ObjectData, normalMatrix) + 2 * sizeof(glm::vec3)},
     {11, 4, offsetof(ObjectData, color)},
+    {12, 3, offsetof(ObjectData, lampColor)},
+    {13, 3, offsetof(ObjectData, lampPos)},
 });
 
 static glm::mat4 ViewMatrix(const Camera &cam)
@@ -141,18 +145,6 @@ void RenderSystem::SetFrameUniforms(const Shader &shader, const Camera &cam)
     SetShadowUniforms(shader);
 }
 
-void RenderSystem::SetLightUniforms(const Shader &shader, EntityID light)
-{
-    if (light == ENTITY_NULL)
-    {
-        // Shaders keep uniforms between draws; without this the objects would get the last lit batch's light.
-        shader.SetVec3("lightColor", glm::vec3(0.0f));
-        return;
-    }
-    shader.SetVec3("lightColor", glm::vec3(registry->GetComponent<Transform>(light).Color));
-    shader.SetVec3("lightPos", glm::vec3(registry->GetComponent<WorldTransform>(light).matrix[3]));
-}
-
 void RenderSystem::DrawObjects(const Camera &cam)
 {
     // Kept between frames to reuse their memory.
@@ -173,14 +165,17 @@ void RenderSystem::DrawObjects(const Camera &cam)
         DrawItem item;
         item.shader = rc.shader.get();
         item.mesh = rc.mesh.get();
-        if (registry->HasComponent<Lighting>(id))
-        {
-            item.light = registry->GetComponent<Lighting>(id).LightID;
-        }
         item.solid = color.a >= 1.0f;
         item.alone = !rc.uniforms.empty();
         items.push_back(item);
-        unsorted.push_back({world, TransformUtils::calculateNormalMatrix(world), color});
+        ObjectData data{world, TransformUtils::calculateNormalMatrix(world), color, glm::vec3(0.0f), glm::vec3(0.0f)};
+        if (registry->HasComponent<Lighting>(id))
+        {
+            const EntityID light = registry->GetComponent<Lighting>(id).LightID;
+            data.lampColor = glm::vec3(registry->GetComponent<Transform>(light).Color);
+            data.lampPos = glm::vec3(registry->GetComponent<WorldTransform>(light).matrix[3]);
+        }
+        unsorted.push_back(data);
         components.push_back(&rc);
     });
     if (items.empty())
@@ -207,7 +202,6 @@ void RenderSystem::DrawObjects(const Camera &cam)
         {
             SetFrameUniforms(*item.shader, cam);
         }
-        SetLightUniforms(*item.shader, item.light);
         if (item.alone)
         {
             rc.shader->SetUniforms(rc.uniforms);

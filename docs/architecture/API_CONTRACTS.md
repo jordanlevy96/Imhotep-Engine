@@ -64,11 +64,11 @@ To look at it all, from `build/`: `./imhotep --config ../res/conf/graphics_demo.
 
 ## Shaders for scene objects
 
-`RenderSystem` draws objects with the same mesh, shader and light in one call. So what differs between them reaches the shader per object, not as uniforms.
+`RenderSystem` draws objects with the same mesh and shader in one call. So what differs between them reaches the shader per object, not as uniforms.
 
-- **Vertex section**: `#include "include/Object.glsl"` gives `model`, `normalMatrix` and `color`. Call `SetObjectColor()` in `main()`. It uses input locations 4 to 11; 0 and 1 are the mesh's position and normal.
-- **Fragment section**: `flat in vec4 objectColor;`.
-- **Uniforms**, the same for a whole call: `view`, `projection`, `viewPos`, `lightColor`, `lightPos`, and those of the `include/` files.
+- **Vertex section**: `#include "include/Object.glsl"` gives `model`, `normalMatrix`, `color`, `lampColor` and `lampPos`. Call `PassObjectData()` in `main()`. It uses input locations 4 to 13; 0 and 1 are the mesh's position and normal.
+- **Fragment section**: `flat in vec4 objectColor;`. `include/Lighting.glsl` reads the light.
+- **Uniforms**, the same for a whole call: `view`, `projection`, `viewPos`, and those of the `include/` files.
 - **Order**: solid objects first, then see-through ones (alpha below 1) in the order they were made. A see-through object doesn't show another see-through one behind it that was made later.
 - `RenderComponent::AddUniform` from C++ still works, but each such object takes a call of its own.
 
