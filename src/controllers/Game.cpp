@@ -370,6 +370,7 @@ void Game::Render()
 {
     // Ensure window scaling is up to date
     const glm::ivec2 framebuffer = windowManager->GetFramebufferSize();
+    RenderSystem::DrawShadows(*cam, TiledBackgroundRenderer::GetInstance().GetShadowGroundHeight());
     glViewport(0, 0, framebuffer.x, framebuffer.y);
     m_sceneTarget.Begin({0, 0, framebuffer.x, framebuffer.y}, conf.AntiAliasing,
                         RenderSystem::GetEnvironment().effects, static_cast<float>(m_effectSeconds));

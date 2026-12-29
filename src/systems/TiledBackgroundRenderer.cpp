@@ -12,6 +12,7 @@
  */
 
 #include "systems/TiledBackgroundRenderer.h"
+#include "systems/RenderSystem.h"
 
 #include "controllers/Game.h"
 #include "util/Logger.h"
@@ -248,6 +249,7 @@ void TiledBackgroundRenderer::Configure(const TiledBackgroundConfig &config)
     m_config.mountainFadeDistance = std::max(0.0f, m_config.mountainFadeDistance);
     m_config.mountainRiseExponent = std::clamp(m_config.mountainRiseExponent, 0.10f, 4.0f);
     m_config.skirtDepth = std::max(0.0f, m_config.skirtDepth);
+    m_config.sunShadowStrength = std::clamp(m_config.sunShadowStrength, 0.0f, 1.0f);
     m_config.mountainGridScale = std::max(1.0f, m_config.mountainGridScale);
     m_config.mountainMajorStrength = std::clamp(m_config.mountainMajorStrength, 0.0f, 1.0f);
 
@@ -1129,6 +1131,9 @@ void TiledBackgroundRenderer::DrawTiles(Camera *camera, const std::vector<TileIn
     m_shader->SetFloat("u_horizonLinePixels", m_config.horizonLinePixels);
     m_shader->SetVec2("u_cameraPosXZ", glm::vec2(cameraPos.x, cameraPos.z));
     m_shader->SetVec2("u_cameraForwardXZ", glm::vec2(forward.x, forward.z));
+
+    RenderSystem::SetShadowUniforms(*m_shader);
+    m_shader->SetFloat("u_sunShadowStrength", m_config.sunShadowStrength);
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, m_tileTextureArray);

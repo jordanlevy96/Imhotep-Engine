@@ -35,7 +35,9 @@ TiledBackground = {
         { group = "Lines", key = "minorLineWidth", label = "Blue line width", min = 0, max = 0.5, digits = 2 },
         { group = "Lines", key = "majorLineWidth", label = "Pink line width", min = 0, max = 0.5, digits = 2 },
         { group = "Lines", key = "horizonLinePixels", label = "Horizon line", min = 0, max = 10, digits = 1,
-          hint = "How thick the pink line at the horizon is." }
+          hint = "How thick the pink line at the horizon is." },
+        { group = "Shadows", key = "sunShadowStrength", label = "Ground shadows", min = 0, max = 1, digits = 2,
+          hint = "How dark objects' shadows are on the ground. 0 is none. The scene needs a sun." }
     },
 
     -- YAML-configurable (strings supported by C++ Configure parser)
@@ -127,6 +129,10 @@ TiledBackground = {
     mountainFadeDistance = 45.0,
     mountainRiseExponent = 0.65,
     skirtDepth = 0.5,
+
+    -- Shadows of the scene's objects on the ground: 0 = none, 1 = black. Needs a sun in the scene's environment.
+    sunShadowStrength = 0.6,
+
     mountainGridScale = 4.0,
     mountainMajorStrength = 0.0,
 
@@ -192,6 +198,7 @@ TiledBackground = {
             mountainFadeDistance = self.mountainFadeDistance,
             mountainRiseExponent = self.mountainRiseExponent,
             skirtDepth = self.skirtDepth,
+            sunShadowStrength = self.sunShadowStrength,
             mountainGridScale = self.mountainGridScale,
             mountainMajorStrength = self.mountainMajorStrength,
 

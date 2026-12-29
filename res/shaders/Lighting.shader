@@ -23,6 +23,7 @@ void main()
 
 #shader fragment
 #version 330 core
+#include "include/SunShadow.glsl"
 #include "include/Lighting.glsl"
 
 out vec4 FragColor;

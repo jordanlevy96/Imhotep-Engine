@@ -53,6 +53,21 @@ glm::mat4 TransformUtils::calculateMatrix(Transform transform)
     return translation * rotation * scaling;
 }
 
+float TransformUtils::calculateMaxStretch(const glm::mat4 &world)
+{
+    // The squared stretch is the largest eigenvalue of this symmetric matrix, and no eigenvalue exceeds a row's sum of
+    // absolute values. Without slant the matrix is diagonal, so the bound is exact.
+    const glm::mat3 axes(world);
+    const glm::mat3 squared = glm::transpose(axes) * axes;
+    float largest = 0.0f;
+    for (int row = 0; row < 3; ++row)
+    {
+        const glm::vec3 values = glm::abs(squared[row]);
+        largest = glm::max(largest, values.x + values.y + values.z);
+    }
+    return glm::sqrt(largest);
+}
+
 glm::mat3 TransformUtils::calculateNormalMatrix(const glm::mat4 &world)
 {
     const glm::vec3 x(world[0]);

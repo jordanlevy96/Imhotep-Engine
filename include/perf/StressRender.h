@@ -25,6 +25,7 @@ namespace imhotep::perf
     struct StressRenderConfig
     {
         bool enabled = false; ///< Draw the scene each tick and time it
+        bool shadows = false; ///< Add a sun and draw its shadows
         int width = 1280;     ///< Window width in screen coordinates
         int height = 720;     ///< Window height in screen coordinates
     };

@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -81,6 +82,8 @@ struct TiledBackgroundConfig
     float skirtDepth = 0.5f;            ///< Skirt drop depth (world units) to hide LOD cracks in displaced regions
     float mountainGridScale = 4.0f;     ///< Multiplies gridSpacing for the mountain region (reduces line moiré at distance)
     float mountainMajorStrength = 0.0f; ///< [0..1] Major-line strength on mountains (0 disables magenta major lines)
+
+    float sunShadowStrength = 0.0f;     ///< [0..1] How dark the shadows of the scene's objects are on the ground (0 disables)
 
     // Mountain "composition" (optional)
     //
@@ -158,6 +161,14 @@ public:
      * @brief Get whether rendering is enabled
      */
     bool IsEnabled() const { return m_config.enabled; }
+
+    /**
+     * @brief Height of the ground for RenderSystem::DrawShadows(), or nothing when it shows no shadows
+     */
+    std::optional<float> GetShadowGroundHeight() const
+    {
+        return m_config.enabled && m_config.sunShadowStrength > 0.0f ? std::optional<float>(m_config.planeY) : std::nullopt;
+    }
 
     /**
      * @brief Render tiled background (no-op if disabled/uninitialized)

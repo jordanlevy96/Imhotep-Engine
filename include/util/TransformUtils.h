@@ -61,6 +61,13 @@ namespace TransformUtils
     glm::mat3 calculateNormalMatrix(const glm::mat4 &world);
 
     /**
+     * @brief The most a world matrix can stretch any length, for bounding spheres
+     * @return Exactly the largest scale for a turned and scaled object, and never too little for a slanted one, such as a
+     *         turned child of an unevenly scaled parent
+     */
+    float calculateMaxStretch(const glm::mat4 &world);
+
+    /**
      * @brief Translate entity and all children by offset
      * @param entity Entity ID to translate
      * @param translation Translation vector in world space

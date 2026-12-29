@@ -61,6 +61,8 @@ public:
     std::vector<unsigned int> textures;         ///< OpenGL texture IDs (can have multiple)
     std::vector<float> vertices;                ///< Interleaved vertex data (pos.xyz, normal.xyz)
     std::vector<unsigned int> indices;          ///< Triangle indices for glDrawElements
+    glm::vec3 boundsCenter = glm::vec3(0.0f);   ///< Center of a sphere around the mesh, in mesh coordinates
+    float boundsRadius = 0.0f;                  ///< Radius of that sphere
 
 private:
     unsigned int VBO;                           ///< OpenGL Vertex Buffer Object

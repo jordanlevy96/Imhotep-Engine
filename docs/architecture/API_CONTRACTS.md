@@ -40,6 +40,7 @@ environment:
     direction: { x: 0.75, y: -0.35, z: -0.55 }  # the way the light travels
     color: { r: 1.0, g: 0.62, b: 0.45 }
     intensity: 0.35
+    shadows: 1.0                                # how much of the sun a shadow takes away, 0 (none) to 1
   ambient:                                      # light on the sides no lamp reaches
     sky: { r: 0.35, g: 0.50, b: 0.70 }          # on surfaces facing up
     ground: { r: 0.60, g: 0.25, b: 0.55 }       # on surfaces facing down
@@ -49,6 +50,13 @@ environment:
 - Without a `sun` there is none, and ambient light is a soft gray. An unknown field or a wrong value fails the load and is reported by the [scene check](TESTING.md#scene-checks-and-play-runs) with its line.
 - The light a `Lighting` component names adds to the sun. An object with a lit shader in a `RenderComponent` gets only the sun and ambient light.
 - Colors are written as they should look on screen. The shaders add light in linear values and compress highlights so bright colors keep their hue. The sky, the ground grid, `Basic.shader` objects and the UI are not changed by light or exposure.
+
+**Shadows** come with the sun. Solid objects with a lit shader cast and receive them. See-through objects (alpha below 1) only receive them, and `Basic.shader` objects, such as light markers, do neither. The light a `Lighting` component names casts none.
+
+- The tiled ground can catch shadows too: `sunShadowStrength` in `BackgroundTiles.Configure`, 0 to 1. `TiledBackground.lua` uses 0.6, and the editor has a slider for it under **Shadows**.
+- `window: { shadowMapSize: 2048 }` in the game config sets the detail (the default), or 0 turns shadows off.
+- One map covers everything the camera sees, so shadows get softer, and can stand slightly off their objects, when that is hundreds of units wide.
+- A new shader gets shadows with `#include "include/SunShadow.glsl"` and `SunReaching(worldPos, normal)`. Code that draws outside `RenderSystem` also calls `RenderSystem::SetShadowUniforms`.
 
 Smooth edges are a window setting in the game config: `window: { antiAliasing: 4 }` samples per pixel (the default), or 0 for none.
 
