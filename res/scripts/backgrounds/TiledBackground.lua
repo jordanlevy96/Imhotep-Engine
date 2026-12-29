@@ -29,13 +29,17 @@ TiledBackground = {
         { group = "Lines", key = "mountainGridScale", label = "Line spacing", min = 1, max = 10, digits = 1,
           hint = "How far apart the lines on the mountains are. The land itself stays the same." },
         { group = "Lines", key = "gridSpacing", label = "Ground line spacing", min = 1, max = 16, digits = 1,
-          hint = "How far apart the blue lines are, on the ground and the mountains." },
-        { group = "Lines", key = "majorEvery", label = "Pink line every", min = 1, max = 12, digits = 0,
-          hint = "Every how many lines one is pink." },
-        { group = "Lines", key = "minorLineWidth", label = "Blue line width", min = 0, max = 0.5, digits = 2 },
-        { group = "Lines", key = "majorLineWidth", label = "Pink line width", min = 0, max = 0.5, digits = 2 },
+          hint = "How far apart the thin lines are, on the ground and the mountains." },
+        { group = "Lines", key = "majorEvery", label = "Thick line every", min = 1, max = 12, digits = 0,
+          hint = "Every how many lines one is thick." },
+        { group = "Lines", key = "minorLineWidth", label = "Thin line width", min = 0, max = 0.5, digits = 2 },
+        { group = "Lines", key = "majorLineWidth", label = "Thick line width", min = 0, max = 0.5, digits = 2 },
         { group = "Lines", key = "horizonLinePixels", label = "Horizon line", min = 0, max = 10, digits = 1,
-          hint = "How thick the pink line at the horizon is." },
+          hint = "How thick the line at the horizon is." },
+        { group = "Colors", key = "minorLineColor", label = "Thin lines", color = true,
+          hint = "Also the lines on the mountains." },
+        { group = "Colors", key = "majorLineColor", label = "Thick lines", color = true,
+          hint = "Also the line at the horizon." },
         { group = "Shadows", key = "sunShadowStrength", label = "Ground shadows", min = 0, max = 1, digits = 2,
           hint = "How dark objects' shadows are on the ground. 0 is none. The scene needs a sun." }
     },
@@ -72,16 +76,19 @@ TiledBackground = {
     meshResolution = 32,
 
     -- Grid (world units):
-    -- - gridSpacing is distance between minor (cyan) lines.
-    -- - majorEvery makes every Nth minor line a major (magenta) line.
+    -- - gridSpacing is distance between minor (thin) lines.
+    -- - majorEvery makes every Nth minor line a major (thick) line.
     -- - minorLineWidth/majorLineWidth are HALF-widths (world units). Smaller = thinner/crisper.
+    -- - Colors are RGB [0..1]. majorLineColor also colors the horizon line.
     gridSpacing = 4.0,
     majorEvery = 4,
     minorLineWidth = 0.08,
     majorLineWidth = 0.2,
+    minorLineColor = { r = 0.0, g = 0.85, b = 1.0 },
+    majorLineColor = { r = 1.0, g = 0.0, b = 0.8 },
 
     -- Horizon termination line:
-    -- - Grid is rendered out to farDistance and ends on a magenta line.
+    -- - Grid is rendered out to farDistance and ends on a line of the major color.
     -- - horizonLinePixels is the approximate thickness in pixels (AA included).
     horizonLinePixels = 2.0,
 
@@ -185,6 +192,8 @@ TiledBackground = {
             majorEvery = self.majorEvery,
             minorLineWidth = self.minorLineWidth,
             majorLineWidth = self.majorLineWidth,
+            minorLineColor = self.minorLineColor,
+            majorLineColor = self.majorLineColor,
 
             horizonLinePixels = self.horizonLinePixels,
 
