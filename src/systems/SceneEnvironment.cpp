@@ -76,11 +76,17 @@ SceneEnvironment SceneEnvironment::FromScene(const YAML::Node &scene)
 
     if (const YAML::Node sun = node["sun"])
     {
-        RequireMapOf(sun, "sun", {"direction", "color", "intensity", "shadows"});
+        RequireMapOf(sun, "sun", {"direction", "color", "intensity", "shadows", "followSky", "raise"});
         environment.sunIntensity = 1.0f; // A sun with only a direction should shine.
         Read(sun["intensity"], "sun.intensity", environment.sunIntensity, 0.0f);
         Read(sun["shadows"], "sun.shadows", environment.sunShadows, 0.0f, 1.0f);
         ReadColor(sun["color"], "sun.color", environment.sunColor);
+        Read(sun["raise"], "sun.raise", environment.sunRaise, -INFINITY);
+        if (const YAML::Node follow = sun["followSky"];
+            follow && !(follow.IsScalar() && YAML::convert<bool>::decode(follow, environment.sunFollowsSky)))
+        {
+            throw YAML::Exception(follow.Mark(), "'sun.followSky' must be true or false");
+        }
         if (const YAML::Node direction = sun["direction"])
         {
             const float any = -INFINITY;

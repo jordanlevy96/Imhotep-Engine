@@ -364,6 +364,8 @@ TEST_CASE_FIXTURE(EditorWindow, "Every handler on every page exists")
     }
     Click(SelectFirstObject());
     checkPage();
+    Click("showInspectorTab('light')");
+    checkPage();
     Click("showInspectorTab('effects')");
     Click("showEffectChoices('preset')");
     checkPage();
@@ -986,6 +988,80 @@ TEST_CASE_FIXTURE(EditorWindow, "The sky and ground leave with their scene")
     State()->SetValue("data.scene.path", std::string("../res/scenes/EditorTest.yaml"));
     Click("openScene");
     CHECK(Picture() == before);
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The light of any scene has sliders, with undo, and is saved in the scene")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    std::filesystem::copy_file("../res/scenes/tests/GraphicsDemo.yaml", path);
+    State()->SetValue("data.scene.path", path.string());
+    Click("openScene");
+    const std::string plain = Picture();
+
+    Click("toggleMenu(\"tools\")");
+    Click("runMenuItem(\"light\")");
+    REQUIRE(Get<std::string>("data.inspectorTab") == "light");
+    REQUIRE(Setting("sun.around") == "114");
+    REQUIRE(Setting("sun.height") == "30");
+    Drag("sun.around", 0.8f, 0.3f);
+    CHECK(std::stoi(Setting("sun.around")) == doctest::Approx(-72).epsilon(0.05));
+    CHECK_MESSAGE(Setting("sun.height") == "30", "turning the light must keep its height");
+    CHECK(Picture() != plain);
+    Key("Z", InputMods::Control);
+    CHECK_MESSAGE(Setting("sun.around") == "114", "one drag must be one step");
+    CHECK_MESSAGE(Get<std::string>("data.inspectorTab") == "light", "undo must not leave the light");
+    CHECK(Picture() == plain);
+
+    Click("showControlGroup(\"Surroundings\")");
+    Click("editControl(\"exposure\")");
+    Key("A", InputMods::Control);
+    Type("1.5");
+    Key("ENTER");
+    CHECK(Setting("exposure") == "1.50");
+    CHECK(Picture() != plain);
+    Click("saveScene");
+    CHECK(ReadFile(path) == doctest::Contains("exposure: 1.50"));
+    Click("resetControl(\"exposure\")");
+    CHECK(Setting("exposure") == "1.00");
+    CHECK(Get<std::string>("data.scene.error").empty());
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "Moving the sun in the sky moves a light that follows it")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    WriteFile(path, ReadFile("../res/scenes/tests/GraphicsDemo.yaml") +
+                        "\n    - name: \"SkyBackground\"\n      components:\n        - type: \"LuaScript\"\n"
+                        "          script: \"scripts/backgrounds/SkyBackground.lua\"\n");
+    State()->SetValue("data.scene.path", path.string());
+    Click("openScene");
+    const auto around = [&]()
+    { return SunAngles::FromLight(RenderSystem::GetSunDirection(*editor.GetCamera())).around; };
+    CHECK_MESSAGE(around() == doctest::Approx(113.6).epsilon(0.01), "the light must keep its own direction until asked");
+
+    Click("showInspectorTab('light')");
+    Click("chooseControl(\"sun.followSky=true\")");
+    CHECK(around() == doctest::Approx(0.0).epsilon(0.1));
+    CHECK(Setting("sun.height").empty());
+    CHECK(Setting("sun.raise") == "0.0");
+    const std::string ahead = Picture();
+
+    Select("SkyBackground");
+    Drag("sunPos.x", 0.5f, 0.9f);
+    CHECK(around() > 10.0f);
+    CHECK(Picture() != ahead);
+    Key("Z", InputMods::Control);
+    CHECK(around() == doctest::Approx(0.0).epsilon(0.1));
+    CHECK(Picture() == ahead);
+
+    // Without a sun to follow, the light's own direction counts again.
+    Click("showControlGroup(\"Sun\")");
+    Drag("sunRadius", 0.24f, -0.5f);
+    CHECK(Setting("sunRadius") == "0.00");
+    CHECK(around() == doctest::Approx(113.6).epsilon(0.01));
+    Click("showInspectorTab('light')");
+    CHECK(Setting("sun.height") == "30");
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "Screen effects are added, tuned, reordered and switched off in the editor, with undo")

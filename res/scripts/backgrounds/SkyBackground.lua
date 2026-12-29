@@ -107,6 +107,13 @@ SkyBackground = {
         })
 
         BackgroundSky.Enable(self.enabled)
+
+        -- Tells the scene's light where this sun is. It counts in scenes that say `sun: { followSky: true }`.
+        if self.enabled and self.sunRadius > 0 then
+            SkySun.SetOnScreen(self.sunPos.x, self.sunPos.y)
+        else
+            SkySun.Clear()
+        end
     end,
 
     process = function(self, _deltaMs)

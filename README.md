@@ -68,7 +68,7 @@ cd build
 | `--mcp-snapshot-socket <path>` | editor | Serve live scene snapshots to the [MCP server](docs/guides/MCP_SERVER.md) |
 | `--scene <path>` | editor | Open this scene file (a path from `build/`) at the start |
 | `--simulate-pixel-ratio <1..4>` | editor | Lay the UI out as on a Retina/HiDPI display with that many pixels per window unit (tests) |
-| `--render-capture <file.ppm>` [`--render-capture-select <name>`] [`--render-capture-effects`] [`--render-capture-frames <n>`] | editor | Draw fixed frames, save the last one and exit (render tests) |
+| `--render-capture <file.ppm>` [`--render-capture-select <name>`] [`--render-capture-tab <light|effects>`] [`--render-capture-frames <n>`] | editor | Draw fixed frames, save the last one and exit (render tests) |
 
 On a crash, both executables print a stack trace to stderr and the log; see [Logging](docs/guides/CODE_CONVENTIONS.md#logging).
 

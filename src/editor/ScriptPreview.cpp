@@ -2,6 +2,7 @@
 #include "editor/ScriptPreview.h"
 
 #include "controllers/ScriptManager.h"
+#include "systems/RenderSystem.h"
 #include "systems/ScriptFields.h"
 #include "systems/SkyBackgroundRenderer.h"
 #include "systems/TiledBackgroundRenderer.h"
@@ -73,6 +74,7 @@ void ScriptPreview::HideAll()
 {
     SkyBackgroundRenderer::GetInstance().SetEnabled(false);
     TiledBackgroundRenderer::GetInstance().SetEnabled(false);
+    RenderSystem::SetSkySun(std::nullopt);
 }
 
 void ScriptPreview::Clear()
