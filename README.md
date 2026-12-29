@@ -9,7 +9,7 @@ Documentation: [index](docs/INDEX.md) · [architecture](docs/architecture/CURREN
 - CMake 3.12+ and a C++17 compiler
 - OpenGL and FreeType development packages
 - Python 3 development files (unless `IMHOTEP_ENABLE_PYTHON=OFF`)
-- Submodules: `git submodule update --init --recursive` (GLM, litehtml, Lua/sol2, pybind11, yaml-cpp; GLAD is vendored). CMake fetches Quill, GLFW and, for tests, doctest.
+- Submodules: `git submodule update --init --recursive` (GLM, litehtml, Lua/sol2, pybind11, yaml-cpp; GLAD and miniaudio are vendored). CMake fetches Quill, GLFW and, for tests, doctest.
 
 macOS (Homebrew):
 
@@ -54,6 +54,8 @@ cd build
 ./imhotep-editor         # editor
 ./imhotep-editor --scene ../res/games/vaporqube/scenes/Scene.yaml   # editor with VaporQube open
 ```
+
+To hear music in VaporQube, put a WAV, FLAC or MP3 in `res/games/vaporqube/audio/music/`. It loops from the start screen on, and P pauses it.
 
 | Option | Applies to | Effect |
 |---|---|---|

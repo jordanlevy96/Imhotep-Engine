@@ -4,7 +4,7 @@ C++ headers and binding registration are authoritative.
 
 ## Configuration contract
 
-The game loads `IMHOTEP_GAME_CONFIG` (CMake, default `games/vaporqube/conf/settings.yaml` under `res/`) unless `--config <path>` is given. `ConfigLoader` reads the `window`, `game`, and optional `python` sections; `EngineCore` then replaces the resource and log directories with `PathResolver` results for development or installed mode. VaporQube's `input:` block and `game.debug` field are not parsed and have no effect.
+The game loads `IMHOTEP_GAME_CONFIG` (CMake, default `games/vaporqube/conf/settings.yaml` under `res/`) unless `--config <path>` is given. `ConfigLoader` reads the `window`, `game`, and optional `python` and `audio` sections; `EngineCore` then replaces the resource and log directories with `PathResolver` results for development or installed mode. VaporQube's `input:` block and `game.debug` field are not parsed and have no effect.
 
 Paths inside game settings and scene YAML are resource-relative unless an API explicitly says otherwise.
 
@@ -155,7 +155,7 @@ return {
 }
 ```
 
-- `role` identifies a provider in the scene context. Known roles include `game`, `constants`, `data`, `input`, `grid`, and `entity`; custom roles are supported.
+- `role` identifies a provider in the scene context. Known roles include `game`, `constants`, `data`, `input`, `grid`, `entity`, and `music`; custom roles are supported.
 - `requires` names roles that must be initialized first. `SceneLoader` topologically sorts these dependencies and rejects cycles.
 - `needs` names engine capabilities declared by the scene.
 - `init(ctx)` is optional and runs after validation in dependency order.
@@ -170,6 +170,24 @@ Resolved modules are exposed through `SceneModules` and the scene context.
 - `RefreshUI()` — re-evaluates the template if dirty and queues the HTML for rendering (identical HTML is skipped).
 
 See [Reactive HTML UI](UI_SYSTEM.md) for scheduling and event behavior.
+
+## Audio
+
+Scripts use the global `Audio` table, or `ctx.audio` in a scene that declares `audio: true`. Paths are relative to `res/`. WAV, FLAC and MP3 play; for music that loops without a gap, use WAV or FLAC.
+
+```lua
+Audio.PlayMusic("games/vaporqube/audio/music/theme.wav")  -- streamed and looped; false if it can't play
+Audio.PauseMusic()                                        -- also ResumeMusic(), StopMusic(), IsMusicPlaying()
+Audio.PlaySFX("games/vaporqube/audio/sfx/click.wav")      -- plays once, over anything else
+Audio.SetMusicVolume(0.5)                                 -- also SetMasterVolume, SetSFXVolume, SetMuted(true); each has a getter
+Audio.ListFiles("games/vaporqube/audio/music/")           -- names of the files that can play
+```
+
+- Starting volumes come from the game config's `audio` block: `masterVolume`, `musicVolume`, `sfxVolume` (0 to 1) and `muted`.
+- Music keeps playing while `GameManager` is paused. A game that wants silence calls `PauseMusic`, as VaporQube's `GameLogic.lua` does.
+- Without a sound device the game runs silently. The editor has no audio. Test, capture and `--play` runs send sound nowhere and play it in step with the ticks.
+
+VaporQube loops the first file (by name) in `res/games/vaporqube/audio/music/`. Git ignores that folder's files; use `git add -f` to commit a track.
 
 ## Generic entity bindings
 

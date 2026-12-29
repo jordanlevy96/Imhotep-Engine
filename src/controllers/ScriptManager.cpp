@@ -25,6 +25,7 @@
 #include "util/Uniform.h"
 
 // Generic engine bindings
+#include "controllers/AudioManager.h"
 #include "components/Tween.h"
 #include "components/Lighting.h"
 #include "util/SceneTraversal.h"
@@ -898,6 +899,61 @@ namespace LuaBindings
         };
 
         lua["BackgroundSky"] = backgroundSky;
+    }
+
+    // ====================================================================
+    // Audio (music + SFX via miniaudio). Paths are relative to res/.
+    // ====================================================================
+
+    {
+        sol::table audio = lua.create_table();
+
+        audio["ListFiles"] = [](const std::string &folder)
+        { return sol::as_table(AudioManager::ListPlayable(Game::GetInstance().conf.ResourcePath + folder)); };
+
+        audio["PlayMusic"] = [](const std::string &path) -> bool
+        { return AudioManager::GetInstance().PlayMusic(Game::GetInstance().conf.ResourcePath + path); };
+
+        audio["StopMusic"] = []()
+        { AudioManager::GetInstance().StopMusic(); };
+
+        audio["PauseMusic"] = []()
+        { AudioManager::GetInstance().PauseMusic(); };
+
+        audio["ResumeMusic"] = []()
+        { AudioManager::GetInstance().ResumeMusic(); };
+
+        audio["PlaySFX"] = [](const std::string &path)
+        { AudioManager::GetInstance().PlaySFX(Game::GetInstance().conf.ResourcePath + path); };
+
+        audio["SetMasterVolume"] = [](float vol)
+        { AudioManager::GetInstance().SetMasterVolume(vol); };
+
+        audio["SetMusicVolume"] = [](float vol)
+        { AudioManager::GetInstance().SetMusicVolume(vol); };
+
+        audio["SetSFXVolume"] = [](float vol)
+        { AudioManager::GetInstance().SetSFXVolume(vol); };
+
+        audio["GetMasterVolume"] = []() -> float
+        { return AudioManager::GetInstance().GetMasterVolume(); };
+
+        audio["GetMusicVolume"] = []() -> float
+        { return AudioManager::GetInstance().GetMusicVolume(); };
+
+        audio["GetSFXVolume"] = []() -> float
+        { return AudioManager::GetInstance().GetSFXVolume(); };
+
+        audio["SetMuted"] = [](bool muted)
+        { AudioManager::GetInstance().SetMuted(muted); };
+
+        audio["IsMuted"] = []() -> bool
+        { return AudioManager::GetInstance().IsMuted(); };
+
+        audio["IsMusicPlaying"] = []() -> bool
+        { return AudioManager::GetInstance().IsMusicPlaying(); };
+
+        lua["Audio"] = audio;
     }
     }
 }

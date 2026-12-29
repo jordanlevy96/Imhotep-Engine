@@ -4,6 +4,7 @@ name: "VaporQubeScene"
 capabilities:
   ui: true
   input: true
+  audio: true
 
 # Game-specific scripts loaded before entities (in order)
 scripts:
@@ -12,6 +13,7 @@ scripts:
   - "games/vaporqube/scripts/Tetrimino.lua"
   - "games/vaporqube/scripts/GameLogic.lua"
   - "games/vaporqube/scripts/GameInput.lua"
+  - "games/vaporqube/scripts/GameMusic.lua"
 
 # Light on the blocks. It comes from the sun in the sky, behind the playing field: "sun" lights their tops and throws
 # their shadows toward the player, "light" (below) warms the edges around the sun, and "ambient" is all their fronts get.

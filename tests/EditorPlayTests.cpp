@@ -31,7 +31,7 @@ namespace
         if (!fs::exists(scenePath)) return 92;
         if (config["game"]["custom"].as<std::string>() != "preserved") return 93;
         const auto scene = YAML::LoadFile(scenePath.string());
-        if (scene["scene"]["objects"].size() != 5 || scene["scripts"].size() != 5) return 94;
+        if (scene["scene"]["objects"].size() != 5 || scene["scripts"].size() != 6) return 94;
         if (scene["scripts"][0].as<std::string>() != "games/vaporqube/scripts/GameConstants.lua" ||
             scene["scripts"][4].as<std::string>() != "games/vaporqube/scripts/GameInput.lua") return 95;
         if (scene["scene"]["objects"][1]["components"][0]["script"].as<std::string>() !=

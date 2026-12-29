@@ -1,6 +1,7 @@
 /** @file Game.cpp Game loop and frame stepping. */
 
 #include "controllers/Game.h"
+#include "controllers/AudioManager.h"
 #include "controllers/EngineCore.h"
 #include "systems/HierarchySystem.h"
 #include "systems/ReactiveUI.h"
@@ -29,6 +30,8 @@ Game &Game::GetInstance()
 bool Game::Initialize(const std::string& configPath)
 {
     std::cout << "[Game] Starting initialization..." << std::endl;
+
+    m_core.SetAudioOutput(m_testMode ? AudioOutput::Silent : AudioOutput::Device);
 
     // Load config and initialize EngineCore
     if (!m_core.Initialize(configPath, conf, &cam))
@@ -284,6 +287,7 @@ void Game::AdvanceSimulation(const FrameStep &step)
     }
 
     HierarchySystem::Update();
+    AudioManager::GetInstance().Update(step.realMs);
 }
 
 void Game::EndFrame()

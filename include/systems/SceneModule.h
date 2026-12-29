@@ -31,6 +31,7 @@ enum class SceneRole
     Input,     ///< Input handler
     Grid,      ///< Game grid/world management
     Entity,    ///< Entity factory/class definition
+    Music,     ///< Background music
     Custom     ///< User-defined role (stored in customRole)
 };
 

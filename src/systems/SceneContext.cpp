@@ -228,9 +228,8 @@ sol::object SceneContext::BuildCapabilityTable(sol::state &lua,
     }
     else if (capability == "audio")
     {
-        // Audio capability - placeholder for future audio system
-        LOG_DEBUG("[SceneContext] Audio capability declared but not yet implemented");
-        return sol::nil;
+        // Audio capability - the global Audio table (ScriptManager::RegisterFunctions)
+        return lua["Audio"];
     }
     else if (capability == "world")
     {

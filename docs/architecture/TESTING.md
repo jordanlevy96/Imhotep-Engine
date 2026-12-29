@@ -27,6 +27,8 @@ cd build
 
 Not doctest: `engine.smoke`, `engine.click` and the render tests are modes of the real programs, and the `*.py` tests drive executables and the MCP server from outside.
 
+Audio needs no sound card: `AudioManager::Initialize(AudioOutput::Silent)` starts it without a device, and `Update(ms, &sound)` returns the samples it would have played. See `tests/AudioManagerTests.cpp`.
+
 ## Scene checks and play runs
 
 For any game's scenes, by hand or through the [MCP tools](../guides/MCP_SERVER.md) `check_scene` and `play_scene`. From `build/`:

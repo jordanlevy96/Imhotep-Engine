@@ -11,7 +11,7 @@ namespace fs = std::filesystem;
 const std::unordered_set<std::string> &GetKnownRoles()
 {
     static const std::unordered_set<std::string> roles = {
-        "game", "constants", "data", "input", "grid", "entity"};
+        "game", "constants", "data", "input", "grid", "entity", "music"};
     return roles;
 }
 
@@ -29,6 +29,8 @@ SceneRole ParseRole(const std::string &roleStr)
         return SceneRole::Grid;
     if (roleStr == "entity")
         return SceneRole::Entity;
+    if (roleStr == "music")
+        return SceneRole::Music;
     return SceneRole::Custom;
 }
 

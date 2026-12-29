@@ -131,6 +131,14 @@ bool EngineCore::Initialize(const std::string &configPath, Config &conf, Camera 
 bool EngineCore::Initialize(Config conf)
 {
     m_resourcePath = conf.ResourcePath;
+
+    // Before the scene loads, so its scripts can play music and change these.
+    AudioManager &audio = AudioManager::GetInstance();
+    audio.SetMasterVolume(conf.MasterVolume);
+    audio.SetMusicVolume(conf.MusicVolume);
+    audio.SetSFXVolume(conf.SFXVolume);
+    audio.SetMuted(conf.AudioMuted);
+
     return Initialize(conf.LogPath,
                       conf.AppName,
                       conf.WindowWidth,
@@ -159,6 +167,9 @@ bool EngineCore::Initialize(const std::string &logPath, const std::string &appNa
 
     // Show splash immediately after GL context is ready
     ShowSplash();
+
+    // Non-fatal: without audio the game just plays silently
+    InitializeAudio();
 
     if (!InitializeHTMLRenderer())
     {
@@ -223,6 +234,8 @@ void EngineCore::Shutdown()
         return;
     }
     m_isShutdown = true;
+
+    AudioManager::GetInstance().Shutdown();
 
     // Stop the UI worker before releasing any state it can observe.
     if (m_htmlRenderer)
@@ -325,6 +338,11 @@ bool EngineCore::InitializeWindow(int width, int height)
 
     m_windowInitialized = true;
     return true;
+}
+
+bool EngineCore::InitializeAudio()
+{
+    return m_audioOutput && AudioManager::GetInstance().Initialize(*m_audioOutput);
 }
 
 bool EngineCore::InitializeHTMLRenderer()

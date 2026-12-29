@@ -49,8 +49,9 @@ cd build && ./imhotep
 ```
 Game / Editor entrypoints (src/main.cpp, src/editor/main.cpp)
 ├─► EngineCore      — startup and system wiring
-│   Init order: Logger → Window → Splash → HTMLRenderer → ScriptManager → Registry → UI
+│   Init order: Logger → Window → Splash → Audio → HTMLRenderer → ScriptManager → Registry → UI
 ├─► WindowManager   — window, input, OpenGL context (the only code that calls GLFW)
+├─► AudioManager    — music and sound effects (miniaudio)
 ├─► Camera          — 3D camera
 ├─► RenderSystem    — 3D scene rendering
 ├─► HTMLRendererMT  — UI rendering (RUNS ON SEPARATE THREAD)
@@ -146,6 +147,7 @@ res/
       conf/       settings.yaml
       scenes/     Scene.yaml
       scripts/    Game*.lua
+      audio/      music/ (first file loops; files are gitignored), sfx/
       ui/         templates/game.html, styles/game.css, state/game.lua
 external/         Third-party submodules
 docs/

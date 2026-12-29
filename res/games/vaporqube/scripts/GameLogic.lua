@@ -22,6 +22,13 @@ local function ResolveConstants()
     return nil
 end
 
+local function SetMusicPaused(paused)
+    local music = SceneModules and SceneModules.music
+    if music then
+        music:setPaused(paused)
+    end
+end
+
 local GameLogic = {
     _contract = {
         role = "game",
@@ -47,6 +54,7 @@ local GameLogic = {
         self.isStarted = true
         self.isGameOver = false
         self.isPaused = false
+        SetMusicPaused(false)
 
         -- Update UI state
         SetUIValue("data.gameStarted", true)
@@ -78,6 +86,7 @@ local GameLogic = {
         self.isStarted = true
         self.isGameOver = false
         self.isPaused = false
+        SetMusicPaused(false)
 
         SetUIValue("data.gameOver", false)
         SetUIValue("data.gameStarted", true)
@@ -101,6 +110,7 @@ local GameLogic = {
         self.isStarted = false
         self.isGameOver = false
         self.isPaused = false
+        SetMusicPaused(false)
 
         SetUIValue("data.gameOver", false)
         SetUIValue("data.gameStarted", false)
@@ -138,6 +148,7 @@ local GameLogic = {
             return
         end
         self.isPaused = true
+        SetMusicPaused(true)
         SetUIValue("data.gamePaused", true)
         RefreshUI()
     end,
@@ -147,6 +158,7 @@ local GameLogic = {
             return
         end
         self.isPaused = false
+        SetMusicPaused(false)
         SetUIValue("data.gamePaused", false)
         RefreshUI()
     end,
