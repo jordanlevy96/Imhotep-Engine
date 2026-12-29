@@ -629,7 +629,8 @@ void TiledBackgroundRenderer::SelectVisibleTiles(Camera *camera, std::vector<Til
         leafIndex[PackKey(leaves[static_cast<size_t>(i)].key)] = i;
     }
 
-    while (!heap.empty() && static_cast<int>(leaves.size()) < maxKeys)
+    // A split takes one tile away and adds up to four. One that doesn't fit whole would leave a hole in the ground.
+    while (!heap.empty() && static_cast<int>(leaves.size()) + 3 <= maxKeys)
     {
         const HeapItem item = heap.top();
         heap.pop();
@@ -672,11 +673,6 @@ void TiledBackgroundRenderer::SelectVisibleTiles(Camera *camera, std::vector<Til
 
         for (const Node &ch : children)
         {
-            if (static_cast<int>(leaves.size()) >= maxKeys)
-            {
-                break;
-            }
-
             Candidate c{};
             if (!computeCandidate(ch, c))
             {

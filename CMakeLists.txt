@@ -741,7 +741,7 @@ if(IMHOTEP_BUILD_TESTS)
         CAPTURE_FILE scenario-seed-1-tick-4.ppm)
 
     # Screen effects on simple shapes, by numbers. Needs OpenGL, so it runs with the render tests.
-    add_executable(imhotep-screen-effects-tests "tests/ScreenEffectsTests.cpp" "tests/GlowTests.cpp")
+    add_executable(imhotep-screen-effects-tests "tests/ScreenEffectsTests.cpp" "tests/GlowTests.cpp" "tests/GroundTests.cpp")
     target_link_libraries(imhotep-screen-effects-tests PRIVATE imhotep_test_support core)
     add_test(NAME render.screen-effects COMMAND imhotep-screen-effects-tests)
     set_tests_properties(render.screen-effects PROPERTIES LABELS render TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
