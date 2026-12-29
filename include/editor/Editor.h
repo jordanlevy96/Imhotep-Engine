@@ -99,7 +99,7 @@ private:
     /// A menu or dialog is drawn over the scene viewport, so clicks there belong to it.
     bool IsOverlayOpen() const;
     void SelectEntity(EntityID entityId);
-    /// Selects what someone clicked on, and shows it in the inspector.
+    /// Selects what someone clicked on, and shows it in the inspector. What a script created stands for its object.
     void PickEntity(EntityID entityId);
     void UpdateInspector();
     void ApplyInspectorEdits();
@@ -138,6 +138,10 @@ private:
     bool ApplyControlText();
     /// Puts the camera where the scene file wants the editor to look from.
     void PlaceCamera();
+    /// Where the scene file wants the editor to look from, which is where its game does.
+    glm::vec3 GetSceneCamera() const;
+    /// Shows what the scene's scripts have for the scene view, as the scene is now.
+    void ShowScripts();
     // Swap authored preview entities only after the session accepts the candidate.
     bool ApplySceneOperation(const std::function<bool(const SceneSession::PreparePreview &)> &operation,
                              const std::string &selectedName = "");

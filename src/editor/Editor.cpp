@@ -1793,6 +1793,7 @@ void Editor::SelectEntity(EntityID entityId)
     if (m_viewport)
     {
         m_viewport->SetSelectedEntity(entityId);
+        m_viewport->SetSelectedParts(m_scriptPreview.GetCreated(m_registry->GetEntityName(entityId)));
     }
 
     UpdateInspector();
@@ -1805,6 +1806,13 @@ void Editor::SelectEntity(EntityID entityId)
 
 void Editor::PickEntity(EntityID entityId)
 {
+    if (const std::string owner = m_scriptPreview.GetOwner(entityId); !owner.empty())
+    {
+        for (const auto &[id, name] : m_authoredEntities)
+        {
+            entityId = name == owner ? id : entityId;
+        }
+    }
     if (entityId != ENTITY_NULL)
     {
         m_reactiveUI->GetLuaState()->SetValue("data.inspectorTab", "object");
@@ -2536,12 +2544,12 @@ bool Editor::ApplySceneOperation(const std::function<bool(const SceneSession::Pr
     if (opened)
     {
         RenderSystem::SetEnvironment(environment);
-        m_scriptPreview.Show(m_sceneSession.Snapshot(), conf.ResourcePath);
         for (const auto &[id, name] : m_authoredEntities)
         {
             m_registry->DestroyEntity(id);
         }
         m_authoredEntities = std::move(staged);
+        ShowScripts();
         EntityID selected = ENTITY_NULL;
         for (const auto &[id, name] : m_authoredEntities)
         {
@@ -2718,7 +2726,10 @@ void Editor::EditSceneModules(int index, int direction)
             std::swap(modules[index], modules[index + direction]);
         }
     }
-    m_sceneSession.SetModules(conf.ResourcePath, modules);
+    if (m_sceneSession.SetModules(conf.ResourcePath, modules))
+    {
+        ShowScripts();
+    }
     UpdateSceneStatus();
 }
 
@@ -2945,7 +2956,7 @@ bool Editor::SetControl(const std::string &key, const std::optional<std::string>
     const bool set = m_sceneSession.SetScriptField(selected->second, conf.ResourcePath, key, value);
     if (set)
     {
-        m_scriptPreview.Show(m_sceneSession.Snapshot(), conf.ResourcePath);
+        ShowScripts();
     }
     UpdateSceneStatus();
     UpdateControls();
@@ -2995,6 +3006,23 @@ bool Editor::ApplyControlText()
 
 void Editor::PlaceCamera()
 {
+    m_viewport->GetCamera().transform.Pos = GetSceneCamera();
+}
+
+void Editor::ShowScripts()
+{
+    ScriptPreview::Surroundings surroundings;
+    surroundings.camera = GetSceneCamera();
+    for (const auto &[id, name] : m_authoredEntities)
+    {
+        surroundings.objects[name] = id;
+    }
+    m_scriptPreview.Show(m_sceneSession.Snapshot(), conf.ResourcePath, surroundings);
+    m_viewport->SetSelectedParts(m_scriptPreview.GetCreated(m_registry->GetEntityName(m_selectedEntityId)));
+}
+
+glm::vec3 Editor::GetSceneCamera() const
+{
     glm::vec3 position = SceneViewport::DefaultCameraPosition;
     const auto wanted = m_sceneSession.Snapshot()["editorCamera"];
     const char *axes[] = {"x", "y", "z"};
@@ -3002,5 +3030,5 @@ void Editor::PlaceCamera()
     {
         position[i] = wanted[axes[i]].as<float>(position[i]);
     }
-    m_viewport->GetCamera().transform.Pos = position;
+    return position;
 }

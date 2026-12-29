@@ -195,9 +195,35 @@ SkyBackground = {
 | none of these | Text |
 
 - `key` is the field. `label`, `hint` and `group` are optional. Each group is a button above the settings.
-- The editor runs the file by itself, with only Lua's basic functions, to read the list. A script that needs its game to load (as `GameGrid.lua` does) has no settings in the editor.
-- `editorPreview = true` lets the editor call `ready()` too, with all engine functions, when the scene opens and after each change. Use it only when `ready()` does nothing but tell a renderer what to draw.
+- The editor runs the file by itself, with only Lua's basic functions, to read the list. A script that needs its game to load has no settings in the editor.
+- `editorPreview` shows what the script makes in the editor's scene view; see [Script previews](#script-previews).
 - If the values in use come from more than the script's own fields, a `settings()` method can return them, as `TiledBackground.lua` does for its looks.
+
+### Script previews
+
+The game isn't running in the editor, so what a script makes at the start or as it plays shows only if the script says how. The editor calls the preview when the scene opens and again after each change to the object.
+
+| `editorPreview` | The editor calls | Use it when |
+|---|---|---|
+| `true` | `ready()` | `ready()` makes all there is to see, as in `SkyBackground.lua` |
+| a function | that function | There is more to show, such as a game a few moves in |
+
+```lua
+editorPreview = function(self)
+    self:ready()
+    self:setupPlayfield()
+end,
+```
+
+Call the game's own functions in it, so that the preview can't differ from the game. `GameGrid.lua` plays six pieces; `FlyingProps.lua` runs `process()` for its first 45 seconds.
+
+- **Nothing is saved.** Objects that a preview makes are never in the scene file. The next preview of the same object, or another scene, removes them.
+- **It stands still.** The editor calls no `process()` or input functions afterwards.
+- **It can't change the rest.** `DestroyEntity` works only on what the preview made, `SetUIValue` and `RefreshUI` do nothing, and globals stay in the script. A preview must not change the scene's own objects through other functions; nothing stops that.
+- **Modules work.** If `_contract.requires` is set, the scene's `scripts` are loaded and started for the preview, in `SceneModules` as in the game. Read them in `ready()` rather than at the top of the file.
+- **Random numbers repeat**, so the picture is the same each time.
+- **An error removes the whole preview** and shows in the object's Settings tab.
+- Selecting an object outlines everything its script made, and clicking any of it selects the object.
 
 `editorCamera: { x: 9, y: 19, z: 54.1 }` at the top level of a scene is where the editor looks from. The game ignores it.
 

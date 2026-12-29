@@ -1,5 +1,8 @@
 /** @file ScriptPreviewTests.cpp Script and effect settings, and script previews, for the editor, with stand-ins for the renderers. */
 
+#include "components/Lighting.h"
+#include "controllers/Game.h"
+#include "controllers/Registry.h"
 #include "controllers/ScriptManager.h"
 #include "editor/EffectSettings.h"
 #include "editor/ScriptPreview.h"
@@ -36,6 +39,20 @@ namespace
 
         ~PreviewFixture() { preview.Clear(); }
 
+        /// The engine's functions for objects, for previews that make some.
+        void BindObjects()
+        {
+            lua["RegisterEntity"] = []() { return Registry::GetInstance().RegisterEntity(); };
+            lua["DestroyEntity"] = [](EntityID id) { Registry::GetInstance().DestroyEntity(id); };
+            lua["GetEntityByName"] = [](const std::string &name) { return Registry::GetInstance().GetEntityByName(name); };
+            lua["RegisterLighting"] = [](EntityID id, EntityID light)
+            {
+                Lighting lighting(light);
+                Registry::GetInstance().RegisterComponent<Lighting>(id, lighting);
+            };
+            lua["Place"] = [](EntityID id, float x) { Registry::GetInstance().GetComponent<Transform>(id).Pos.x = x; };
+        }
+
         int Calls(const std::string &name) { return lua["Calls"][name].get_or(0); }
 
         /// A scene with one object whose script is the given Lua text.
@@ -46,7 +63,10 @@ namespace
                               (fields.empty() ? "" : ", " + fields) + "}]}]}");
         }
 
-        void Show(const YAML::Node &scene) { preview.Show(scene, folder.Path().generic_string()); }
+        void Show(const YAML::Node &scene, const ScriptPreview::Surroundings &surroundings = {})
+        {
+            preview.Show(scene, folder.Path().generic_string(), surroundings);
+        }
 
         ScriptPreview::Setting Setting(const std::string &object, const std::string &key)
         {
@@ -200,23 +220,23 @@ TEST_CASE_FIXTURE(PreviewFixture, "The scene's own terrain settings win over the
         return YAML::Load("scene: {objects: [{name: TiledBackground, components: [{type: LuaScript, "
                           "script: scripts/backgrounds/TiledBackground.lua" + fields + "}]}]}");
     };
-    preview.Show(scene(""), Resources);
+    preview.Show(scene(""), Resources, {});
     CHECK(lua["Ground"]["mountainHeight"].get<double>() == 240.0);
     CHECK(Setting("TiledBackground", "terrain").value == "folds");
 
-    preview.Show(scene(", terrain: peaks"), Resources);
+    preview.Show(scene(", terrain: peaks"), Resources, {});
     CHECK(lua["Ground"]["mountainHeight"].get<double>() == 200.0);
     CHECK(Setting("TiledBackground", "mountainHeight").value == "200");
     CHECK_FALSE(Setting("TiledBackground", "mountainHeight").authored);
 
-    preview.Show(scene(", terrain: peaks, mountainHeight: 320"), Resources);
+    preview.Show(scene(", terrain: peaks, mountainHeight: 320"), Resources, {});
     CHECK(lua["Ground"]["mountainHeight"].get<double>() == 320.0);
     CHECK(lua["Ground"]["mountainSource"].get<std::string>() == "peaks");
 }
 
 TEST_CASE_FIXTURE(PreviewFixture, "Every setting VaporQube's scripts offer exists, and its slider reaches today's value")
 {
-    preview.Show(YAML::LoadFile(Resources + "/games/vaporqube/scenes/Scene.yaml"), Resources);
+    preview.Show(YAML::LoadFile(Resources + "/games/vaporqube/scenes/Scene.yaml"), Resources, {});
     CHECK(Calls("Sky") == 1);
     CHECK(Calls("Ground") == 1);
     for (const std::string object : {"SkyBackground", "TiledBackground", "FlyingProps"})
@@ -333,4 +353,137 @@ TEST_CASE_FIXTURE(PreviewFixture, "Every effect in the engine's resources has se
             CHECK(number <= setting.control.max);
         }
     }
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "A preview can make objects, which are its own and go with it")
+{
+    BindObjects();
+    Registry &registry = Registry::GetInstance();
+    const EntityID thing = registry.RegisterEntity("Thing");
+    const std::string script = R"(Thing = {
+        count = 3,
+        ready = function() error('the preview replaces ready') end,
+        editorPreview = function(self)
+            Parent = self.__entityId
+            for i = 1, self.count do Place(RegisterEntity(), math.random()) end
+        end })";
+    const auto places = [&]()
+    {
+        std::vector<float> list;
+        for (const EntityID id : preview.GetCreated("Thing"))
+        {
+            list.push_back(registry.GetComponent<Transform>(id).Pos.x);
+        }
+        return list;
+    };
+    const auto before = registry.GetEntityCount();
+    const YAML::Node scene = SceneWith(script);
+    const std::string saved = YAML::Dump(scene);
+
+    Show(scene, {{{"Thing", thing}}, {}});
+    REQUIRE_MESSAGE(preview.GetError("Thing").empty(), preview.GetError("Thing"));
+    CHECK(registry.GetEntityCount() == before + 3);
+    CHECK(preview.GetOwner(preview.GetCreated("Thing").back()) == "Thing");
+    CHECK(preview.GetOwner(thing).empty());
+    CHECK_MESSAGE(YAML::Dump(scene) == saved, "the scene must not learn about them");
+    const auto first = places();
+    CHECK(first[0] != first[1]);
+
+    // Another setting shows other objects in place of these. What is random stays, so only the change shows.
+    Show(SceneWith(script, "count: 5"), {{{"Thing", thing}}, {}});
+    CHECK(registry.GetEntityCount() == before + 5);
+    auto more = places();
+    more.resize(3);
+    CHECK(more == first);
+
+    // Nothing changed: the same objects stay.
+    const auto kept = preview.GetCreated("Thing");
+    Show(SceneWith(script, "count: 5"), {{{"Thing", thing}}, {}});
+    CHECK(preview.GetCreated("Thing") == kept);
+
+    // The scene's object was made again, as after an undo. What hung on the old one is gone, so the preview runs again.
+    Show(SceneWith(script, "count: 5"), {{{"Thing", registry.RegisterEntity("Thing")}}, {}});
+    CHECK(preview.GetCreated("Thing") != kept);
+    CHECK(registry.GetEntityCount() == before + 6);
+
+    Show(YAML::Load("scene: {objects: []}"));
+    CHECK(registry.GetEntityCount() == before + 1);
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "A preview can't reach the editor's page, camera or the scene's own objects")
+{
+    BindObjects();
+    lua["SetUIValue"] = [&]() { FAIL("the page belongs to the editor"); };
+    lua["RefreshUI"] = [&]() { FAIL("the page belongs to the editor"); };
+    lua["MoveCamera"] = []() { Game::GetInstance().cam->transform.Pos.x += 5.0f; };
+    lua["CameraX"] = []() { return Game::GetInstance().cam->transform.Pos.x; };
+    Registry &registry = Registry::GetInstance();
+    const EntityID thing = registry.RegisterEntity("Thing");
+    Camera *before = Game::GetInstance().cam;
+
+    ScriptPreview::Surroundings surroundings{{{"Thing", thing}}, glm::vec3(9.0f, 0.0f, 0.0f)};
+    Show(SceneWith(R"(Thing = { editorPreview = function(self)
+        SetUIValue("data.score", 1)
+        RefreshUI()
+        DestroyEntity(GetEntityByName("Thing"))
+        DestroyEntity(RegisterEntity())
+        Seen = CameraX()
+        assert(Seen == 9)
+        MoveCamera()
+        assert(CameraX() == 14)
+        RegisterEntity()
+    end })"), surroundings);
+    CHECK_MESSAGE(preview.GetError("Thing").empty(), preview.GetError("Thing"));
+    CHECK(registry.IsEntityAlive(thing));
+    CHECK(preview.GetCreated("Thing").size() == 1);
+    CHECK(Game::GetInstance().cam == before);
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "A preview that fails leaves nothing half done, and says why")
+{
+    BindObjects();
+    const auto before = Registry::GetInstance().GetEntityCount();
+    Show(SceneWith("Thing = { editorPreview = function() RegisterEntity() RegisterEntity() error('no board') end }"));
+    CHECK(preview.GetError("Thing") == doctest::Contains("no board"));
+    CHECK(preview.GetCreated("Thing").empty());
+    CHECK(Registry::GetInstance().GetEntityCount() == before);
+
+    preview.Clear(); // As opening the scene again does. Only then are the scripts' files read again.
+    // Drawing an object whose lamp doesn't exist would end the editor.
+    Show(SceneWith("Thing = { editorPreview = function() RegisterLighting(RegisterEntity(), GetEntityByName('lamp')) end }"));
+    CHECK(preview.GetError("Thing") == doctest::Contains("needs an object for its light"));
+    CHECK(Registry::GetInstance().GetEntityCount() == before);
+
+    preview.Clear();
+    Show(SceneWith("Thing = { editorPreview = function() RegisterEntity() end }"));
+    CHECK(preview.GetError("Thing").empty());
+    CHECK(Registry::GetInstance().GetEntityCount() == before + 1);
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "A script that requires the scene's modules gets them, set up as in the game")
+{
+    BindObjects();
+    WriteFile(folder.Path() / "Rules.lua", R"(local Rules = { _contract = { role = "game", requires = { "constants" } } }
+        function Rules:init(ctx) self.width = ctx.constants.width * 2 ctx.ui.setValue("a", 1) end
+        return Rules)");
+    WriteFile(folder.Path() / "Numbers.lua", R"(local Numbers = { _contract = { role = "constants" } }
+        function Numbers:init() self.width = 2 end
+        return Numbers)");
+    YAML::Node scene = SceneWith(R"(Thing = { _contract = { requires = { "game" } },
+        controls = { { key = "speed", min = 0, max = 1 } }, speed = 1,
+        editorPreview = function() for i = 1, SceneModules.game.width do RegisterEntity() end end })");
+    scene["scripts"] = YAML::Load("[Rules.lua, Numbers.lua]");
+    Show(scene);
+    CHECK_MESSAGE(preview.GetError("Thing").empty(), preview.GetError("Thing"));
+    CHECK(preview.GetCreated("Thing").size() == 4);
+    CHECK(preview.GetSettings("Thing").size() == 1);
+    CHECK_FALSE(lua["SceneModules"].valid());
+    CHECK_FALSE(lua["Rules"].valid());
+
+    scene["scripts"] = YAML::Load("[Numbers.lua]");
+    Show(scene);
+    CHECK_MESSAGE(preview.GetError("Thing") == doctest::Contains("game"), "a missing module must be named");
+    scene["scripts"] = YAML::Load("[Missing.lua]");
+    Show(scene);
+    CHECK(preview.GetError("Thing") == doctest::Contains("Missing.lua"));
 }

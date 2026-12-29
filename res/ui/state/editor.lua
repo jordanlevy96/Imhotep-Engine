@@ -214,7 +214,7 @@ return {
             local scene = self.data.scene
             if self.data.inspectorTab == "effects" then
                 -- Effects have nothing but settings.
-            elseif #self.data.controls.all > 0 then
+            elseif #self.data.controls.all > 0 or self.data.controls.error ~= "" then
                 scene.assignmentMode = "settings"
             elseif scene.assignmentMode == "settings" then
                 scene.assignmentMode = "mesh"

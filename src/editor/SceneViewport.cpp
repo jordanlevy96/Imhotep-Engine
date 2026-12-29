@@ -15,6 +15,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
+#include <map>
 
 SceneViewport::~SceneViewport()
 {
@@ -221,20 +222,18 @@ SceneViewport::MeshBounds SceneViewport::ComputeMeshBounds(const Mesh &mesh)
 
 void SceneViewport::RenderSelectionOutline(int fbX, int fbY, int fbWidth, int fbHeight)
 {
-    if (m_selectedEntityId == ENTITY_NULL ||
-        !m_registry->HasComponent<WorldTransform>(m_selectedEntityId) ||
-        !m_registry->HasComponent<RenderComponent>(m_selectedEntityId))
+    std::vector<EntityID> outlined = m_selectedParts;
+    outlined.push_back(m_selectedEntityId);
+    outlined.erase(std::remove_if(outlined.begin(), outlined.end(), [&](EntityID id)
+    {
+        return !m_registry->HasComponent<WorldTransform>(id) || !m_registry->HasComponent<RenderComponent>(id) ||
+               !m_registry->GetComponent<RenderComponent>(id).mesh;
+    }), outlined.end());
+    if (outlined.empty())
     {
         return;
     }
 
-    RenderComponent &rc = m_registry->GetComponent<RenderComponent>(m_selectedEntityId);
-    if (!rc.mesh)
-    {
-        return;
-    }
-
-    WorldTransform &wt = m_registry->GetComponent<WorldTransform>(m_selectedEntityId);
     glm::vec3 cameraPos = m_camera->transform.Pos;
     glm::mat4 view = glm::lookAt(cameraPos, cameraPos + m_camera->front, m_camera->up);
 
@@ -243,15 +242,25 @@ void SceneViewport::RenderSelectionOutline(int fbX, int fbY, int fbWidth, int fb
     style.widthPx *= m_pixelScale;
 
     m_selectionOutline.Begin(fbX, fbY, fbWidth, fbHeight, view, m_camera->Projection);
-    const MeshBounds bounds = ComputeMeshBounds(*rc.mesh);
-    if (bounds.valid)
+    std::map<const Mesh *, MeshBounds> known; // Parts often share a mesh.
+    for (const EntityID id : outlined)
     {
-        m_selectionOutline.AddMesh(rc.mesh->VAO, static_cast<GLsizei>(rc.mesh->indices.size()), wt.matrix,
-                                   bounds.min, bounds.max);
-    }
-    else
-    {
-        m_selectionOutline.AddMesh(rc.mesh->VAO, static_cast<GLsizei>(rc.mesh->indices.size()), wt.matrix);
+        const Mesh &mesh = *m_registry->GetComponent<RenderComponent>(id).mesh;
+        const glm::mat4 &world = m_registry->GetComponent<WorldTransform>(id).matrix;
+        const auto [found, isNew] = known.try_emplace(&mesh);
+        if (isNew)
+        {
+            found->second = ComputeMeshBounds(mesh);
+        }
+        const MeshBounds &bounds = found->second;
+        if (bounds.valid)
+        {
+            m_selectionOutline.AddMesh(mesh.VAO, static_cast<GLsizei>(mesh.indices.size()), world, bounds.min, bounds.max);
+        }
+        else
+        {
+            m_selectionOutline.AddMesh(mesh.VAO, static_cast<GLsizei>(mesh.indices.size()), world);
+        }
     }
     m_selectionOutline.End(style);
 }
