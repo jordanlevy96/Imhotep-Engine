@@ -276,6 +276,35 @@ TEST_CASE_FIXTURE(HistoryFixture, "Invalid transform text blocks undo")
     REQUIRE_MESSAGE(history.Undo(), "undo failed after discarding the draft");
 }
 
+TEST_CASE_FIXTURE(HistoryFixture, "Rotation is typed like the other transform values")
+{
+    const auto rotation = [this] { return history.Snapshot()["scene"]["objects"][1]["transform"]["rotation"]; };
+    const std::string before = YAML::Dump(history.Snapshot());
+    CHECK_FALSE(rotation());
+    CHECK_FALSE(history.SetRotationText("other", 1, "4x"));
+    CHECK_MESSAGE(!history.SetPositionText("other", 1, "5x"), "invalid position accepted");
+    REQUIRE(history.SetPositionText("other", 1, "9"));
+    CHECK_MESSAGE(!history.Save(), "the wrong angle still waits");
+    REQUIRE(history.SetRotationText("other", 1, "4"));
+    REQUIRE(history.SetRotationText("other", 1, "45"));
+    CHECK(rotation()["x"].as<double>() == 0.0);
+    CHECK(rotation()["y"].as<double>() == 45.0);
+    CHECK(history.GetUndoDepth() == 2);
+    REQUIRE(history.SetRotation("other", 10, -20, 370));
+    CHECK(rotation()["z"].as<double>() == 370.0);
+    CHECK_FALSE(history.SetRotation("other", std::numeric_limits<double>::infinity(), 0, 0));
+    CHECK_FALSE(history.SetRotation("missing", 0, 0, 0));
+    for (int step = 0; step < 3; ++step)
+    {
+        REQUIRE(history.Undo());
+    }
+    CHECK(YAML::Dump(history.Snapshot()) == before);
+
+    WriteFile(scenePath, "scene:\n  objects:\n    - name: other\n      transform: {rotation: {y: left}}\n");
+    CHECK_MESSAGE(!history.Open(scenePath.string(), true), "a rotation that is no number was accepted");
+    CHECK(YAML::Dump(history.Snapshot()) == before);
+}
+
 // Live position edits by name (from MCP): revision-checked, one undo step each, blocked by drafts.
 TEST_CASE_FIXTURE(HistoryFixture, "Live position edits by name")
 {

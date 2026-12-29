@@ -8,6 +8,7 @@
 #include "systems/TweenSystem.h"
 #include "systems/HierarchySystem.h"
 #include "systems/RenderSystem.h"
+#include "systems/SceneTransform.h"
 #include "systems/TemplateParser.h"
 #include "controllers/Game.h"
 #include "controllers/ScriptManager.h"
@@ -16,7 +17,6 @@
 #include "perf/SystemTimings.h"
 
 #include <sol/sol.hpp>
-#include <glm/gtc/quaternion.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -40,32 +40,36 @@ namespace
         return text.substr(0, cursorPos) + "|" + text.substr(cursorPos);
     }
 
-    std::string FormatFloatValue(float value)
+    /// The numbers of an object's transform that the inspector shows: `transform.<group>` in the scene file.
+    struct TransformGroup
     {
-        std::ostringstream oss;
-        oss.setf(std::ios::fixed);
-        oss << std::setprecision(3) << value;
+        const char *group;
+        const char *field; ///< Where the page has them, without the axis
+        double fallback;   ///< What the scene means when it doesn't say
+    };
+    constexpr TransformGroup kTransformGroups[] = {
+        {"pos", "data.inspector.pos", 0.0},
+        {"rotation", "data.inspector.rot", 0.0},
+        {"scale", "data.inspector.scale", 1.0},
+    };
+    constexpr const char *kAxes[] = {"x", "y", "z"};
+    constexpr const char *kFieldAxes[] = {"X", "Y", "Z"};
 
-        std::string s = oss.str();
-        size_t dot = s.find('.');
-        if (dot != std::string::npos)
+    /// A number as the shortest text that reads back the same.
+    std::string FormatNumber(double value)
+    {
+        std::string text;
+        for (int digits = 6; digits <= std::numeric_limits<double>::max_digits10; ++digits)
         {
-            while (!s.empty() && s.back() == '0')
+            std::ostringstream out;
+            out << std::setprecision(digits) << value;
+            text = out.str();
+            if (std::strtod(text.c_str(), nullptr) == value)
             {
-                s.pop_back();
-            }
-            if (!s.empty() && s.back() == '.')
-            {
-                s.pop_back();
+                break;
             }
         }
-
-        if (s == "-0")
-        {
-            s = "0";
-        }
-
-        return s.empty() ? "0" : s;
+        return text;
     }
 
     bool TryParseFloatValue(const std::string &text, float &outValue)
@@ -781,6 +785,21 @@ std::string Editor::FrameTimingsJson() const
     return out.str();
 }
 
+void Editor::ShowAuthoredTransform(EntityID entity, const std::string &name)
+{
+    if (entity == ENTITY_NULL || !m_registry || !m_registry->HasComponent<Transform>(entity))
+    {
+        return;
+    }
+    for (const auto &object : m_sceneSession.Snapshot()["scene"]["objects"])
+    {
+        if (object["name"].as<std::string>() == name)
+        {
+            SceneTransform::Read(object["transform"], m_registry->GetComponent<Transform>(entity));
+        }
+    }
+}
+
 void Editor::SyncAuthoredPosition(const std::string &name)
 {
     EntityID entity = ENTITY_NULL;
@@ -792,22 +811,7 @@ void Editor::SyncAuthoredPosition(const std::string &name)
             break;
         }
     }
-    if (entity != ENTITY_NULL && m_registry && m_registry->HasComponent<Transform>(entity))
-    {
-        const char *axes[] = {"x", "y", "z"};
-        auto &transform = m_registry->GetComponent<Transform>(entity);
-        for (const auto &object : m_sceneSession.Snapshot()["scene"]["objects"])
-        {
-            if (object["name"].as<std::string>() != name)
-            {
-                continue;
-            }
-            for (int i = 0; i < 3; ++i)
-            {
-                transform.Pos[i] = object["transform"]["pos"][axes[i]].as<float>();
-            }
-        }
-    }
+    ShowAuthoredTransform(entity, name);
     if (entity != ENTITY_NULL && entity == m_selectedEntityId)
     {
         // The inspector fields would otherwise keep showing the old position.
@@ -1821,6 +1825,19 @@ void Editor::UpdateInspector()
 
     auto luaState = m_reactiveUI->GetLuaState();
 
+    const auto showTransform = [&](const YAML::Node &transform)
+    {
+        for (const auto &[group, field, fallback] : kTransformGroups)
+        {
+            const auto values = transform ? transform[group] : YAML::Node();
+            for (int i = 0; i < 3; ++i)
+            {
+                luaState->SetValue(std::string(field) + kFieldAxes[i],
+                                   FormatNumber(values && values[kAxes[i]] ? values[kAxes[i]].as<double>() : fallback));
+            }
+        }
+    };
+
     if (m_selectedEntityId == ENTITY_NULL)
     {
         // Clear selection
@@ -1831,15 +1848,7 @@ void Editor::UpdateInspector()
         luaState->SetValue("data.scene.model", "");
         luaState->SetValue("data.scene.luaShader", "");
         luaState->SetValue("data.scene.luaModel", "");
-        luaState->SetValue("data.inspector.posX", "0");
-        luaState->SetValue("data.inspector.posY", "0");
-        luaState->SetValue("data.inspector.posZ", "0");
-        luaState->SetValue("data.inspector.rotX", "0");
-        luaState->SetValue("data.inspector.rotY", "0");
-        luaState->SetValue("data.inspector.rotZ", "0");
-        luaState->SetValue("data.inspector.scaleX", "1");
-        luaState->SetValue("data.inspector.scaleY", "1");
-        luaState->SetValue("data.inspector.scaleZ", "1");
+        showTransform(YAML::Node());
         UpdateControls();
         return;
     }
@@ -1852,12 +1861,8 @@ void Editor::UpdateInspector()
 
     if (m_registry->HasComponent<Transform>(m_selectedEntityId))
     {
-        const Transform &transform = m_registry->GetComponent<Transform>(m_selectedEntityId);
-
-        // Display authored coordinates, independent of any runtime projection changes.
+        // Display authored values, independent of any runtime projection changes.
         const auto snapshot = m_sceneSession.Snapshot();
-        const char *axes[] = {"x", "y", "z"};
-        const char *fields[] = {"data.inspector.posX", "data.inspector.posY", "data.inspector.posZ"};
         for (const auto &object : snapshot["scene"]["objects"])
         {
             if (object["name"].as<std::string>() != entityName)
@@ -1896,43 +1901,13 @@ void Editor::UpdateInspector()
                     }
                 }
             }
-            const auto authoredTransform = object["transform"];
-            const auto position = authoredTransform ? authoredTransform["pos"] : YAML::Node();
-            for (int i = 0; i < 3; ++i)
-            {
-                std::ostringstream value;
-                value << std::setprecision(std::numeric_limits<double>::max_digits10)
-                      << (position && position[axes[i]] ? position[axes[i]].as<double>() : 0.0);
-                luaState->SetValue(fields[i], value.str());
-                const auto scale = authoredTransform ? authoredTransform["scale"] : YAML::Node();
-                std::ostringstream scaleValue;
-                scaleValue << std::setprecision(std::numeric_limits<double>::max_digits10)
-                           << (scale && scale[axes[i]] ? scale[axes[i]].as<double>() : 1.0);
-                const char *scaleFields[] = {"data.inspector.scaleX", "data.inspector.scaleY", "data.inspector.scaleZ"};
-                luaState->SetValue(scaleFields[i], scaleValue.str());
-            }
+            showTransform(object["transform"]);
         }
-
-        // Convert quaternion to Euler angles for display
-        glm::vec3 euler = glm::eulerAngles(transform.Rotation) * glm::degrees(1.0f);
-        luaState->SetValue("data.inspector.rotX", FormatFloatValue(euler.x));
-        luaState->SetValue("data.inspector.rotY", FormatFloatValue(euler.y));
-        luaState->SetValue("data.inspector.rotZ", FormatFloatValue(euler.z));
-
-
     }
     else
     {
         // No Transform component - show defaults
-        luaState->SetValue("data.inspector.posX", "0");
-        luaState->SetValue("data.inspector.posY", "0");
-        luaState->SetValue("data.inspector.posZ", "0");
-        luaState->SetValue("data.inspector.rotX", "0");
-        luaState->SetValue("data.inspector.rotY", "0");
-        luaState->SetValue("data.inspector.rotZ", "0");
-        luaState->SetValue("data.inspector.scaleX", "1");
-        luaState->SetValue("data.inspector.scaleY", "1");
-        luaState->SetValue("data.inspector.scaleZ", "1");
+        showTransform(YAML::Node());
     }
     UpdateControls();
 }
@@ -1944,41 +1919,29 @@ void Editor::ApplyInspectorEdits()
     {
         return;
     }
-    const std::string fields[] = {"data.inspector.posX", "data.inspector.posY", "data.inspector.posZ",
-        "data.inspector.scaleX", "data.inspector.scaleY", "data.inspector.scaleZ"};
-    const char *axes[] = {"x", "y", "z"};
-    auto state = m_reactiveUI->GetLuaState();
-    for (size_t axis = 0; axis < 6; ++axis)
+    const auto edit = [&](const TransformGroup &shown, size_t axis)
     {
-        if (m_focusedInputField != fields[axis])
+        const auto text = m_reactiveUI->GetLuaState()->GetValue(std::string(shown.field) + kFieldAxes[axis]);
+        const std::string group = shown.group;
+        const auto set = group == "scale"      ? &SceneSession::SetScaleText
+                         : group == "rotation" ? &SceneSession::SetRotationText
+                                               : &SceneSession::SetPositionText;
+        if (text.is<std::string>() && (m_sceneSession.*set)(authored->second, axis, text.as<std::string>()))
         {
-            continue;
-        }
-        const auto value = state->GetValue(fields[axis]);
-        if (!value.is<std::string>())
-        {
-            return;
-        }
-        const bool scale = axis >= 3;
-        const bool edited = scale ? m_sceneSession.SetScaleText(authored->second, axis - 3, value.as<std::string>())
-                                  : m_sceneSession.SetPositionText(authored->second, axis, value.as<std::string>());
-        if (edited)
-        {
-            const auto snapshot = m_sceneSession.Snapshot();
-            for (const auto &object : snapshot["scene"]["objects"])
-            {
-                if (object["name"].as<std::string>() != authored->second)
-                {
-                    continue;
-                }
-                const auto position = object["transform"][scale ? "scale" : "pos"];
-                auto &transform = m_registry->GetComponent<Transform>(m_selectedEntityId);
-                for (int i = 0; i < 3; ++i)
-                    (scale ? transform.Scale[i] : transform.Pos[i]) = position[axes[i]].as<float>();
-            }
+            ShowAuthoredTransform(m_selectedEntityId, authored->second);
         }
         UpdateSceneStatus();
-        return;
+    };
+    for (const auto &shown : kTransformGroups)
+    {
+        for (size_t axis = 0; axis < 3; ++axis)
+        {
+            if (m_focusedInputField == std::string(shown.field) + kFieldAxes[axis])
+            {
+                edit(shown, axis);
+                return;
+            }
+        }
     }
 }
 
@@ -2462,31 +2425,7 @@ bool Editor::ApplySceneOperation(const std::function<bool(const SceneSession::Pr
                     const auto id = m_registry->RegisterEntity(name);
                     staged[id] = name;
                     names[name] = id;
-                    auto &transform = m_registry->GetComponent<Transform>(id);
-                    const auto authored = object["transform"];
-                    if (authored)
-                    {
-                        const char *axes[] = {"x", "y", "z"};
-                        const char *colors[] = {"r", "g", "b", "a"};
-                        for (int i = 0; i < 3; ++i)
-                        {
-                            if (authored["pos"] && authored["pos"][axes[i]])
-                            {
-                                transform.Pos[i] = authored["pos"][axes[i]].as<float>();
-                            }
-                            if (authored["scale"] && authored["scale"][axes[i]])
-                            {
-                                transform.Scale[i] = authored["scale"][axes[i]].as<float>();
-                            }
-                        }
-                        for (int i = 0; i < 4; ++i)
-                        {
-                            if (authored["color"] && authored["color"][colors[i]])
-                            {
-                                transform.Color[i] = authored["color"][colors[i]].as<float>();
-                            }
-                        }
-                    }
+                    SceneTransform::Read(object["transform"], m_registry->GetComponent<Transform>(id));
                 }
                 for (const auto &object : scene["scene"]["objects"])
                 {

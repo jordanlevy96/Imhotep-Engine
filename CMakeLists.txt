@@ -56,6 +56,7 @@ add_library(core SHARED
     ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
     "src/systems/ScreenEffects.cpp"
     "src/systems/ScriptFields.cpp"
+    "src/systems/SceneTransform.cpp"
     "src/systems/SceneTarget.cpp"
     "src/systems/DrawPlan.cpp"
     "src/systems/InstanceBuffer.cpp"

@@ -1050,15 +1050,15 @@
                             <div class="inspector-row-values">
                                 <div class="inspector-field">
                                     <span class="inspector-field-label x">X</span>
-                                    <div class="inspector-input" :class="{focused: data.focusedField == 'data.inspector.rotX', hovered: data.hovered.inspectorField == 'rotX'}" @mouseenter="onFieldHover('rotX')" @mouseleave="onFieldLeave"><span v-if="data.focusedField == 'data.inspector.rotX'">{{ data.inspectorDisplay }}</span><span v-if="data.focusedField ~= 'data.inspector.rotX'">{{ data.inspector.rotX }}</span></div>
+                                    <div class="inspector-input" :class="{focused: data.focusedField == 'data.inspector.rotX', hovered: data.hovered.inspectorField == 'rotX'}" @click="focusInput('data.inspector.rotX')" @mouseenter="onFieldHover('rotX')" @mouseleave="onFieldLeave"><span v-if="data.focusedField == 'data.inspector.rotX'">{{ data.inspectorDisplay }}</span><span v-if="data.focusedField ~= 'data.inspector.rotX'">{{ data.inspector.rotX }}</span></div>
                                 </div>
                                 <div class="inspector-field">
                                     <span class="inspector-field-label y">Y</span>
-                                    <div class="inspector-input" :class="{focused: data.focusedField == 'data.inspector.rotY', hovered: data.hovered.inspectorField == 'rotY'}" @mouseenter="onFieldHover('rotY')" @mouseleave="onFieldLeave"><span v-if="data.focusedField == 'data.inspector.rotY'">{{ data.inspectorDisplay }}</span><span v-if="data.focusedField ~= 'data.inspector.rotY'">{{ data.inspector.rotY }}</span></div>
+                                    <div class="inspector-input" :class="{focused: data.focusedField == 'data.inspector.rotY', hovered: data.hovered.inspectorField == 'rotY'}" @click="focusInput('data.inspector.rotY')" @mouseenter="onFieldHover('rotY')" @mouseleave="onFieldLeave"><span v-if="data.focusedField == 'data.inspector.rotY'">{{ data.inspectorDisplay }}</span><span v-if="data.focusedField ~= 'data.inspector.rotY'">{{ data.inspector.rotY }}</span></div>
                                 </div>
                                 <div class="inspector-field">
                                     <span class="inspector-field-label z">Z</span>
-                                    <div class="inspector-input" :class="{focused: data.focusedField == 'data.inspector.rotZ', hovered: data.hovered.inspectorField == 'rotZ'}" @mouseenter="onFieldHover('rotZ')" @mouseleave="onFieldLeave"><span v-if="data.focusedField == 'data.inspector.rotZ'">{{ data.inspectorDisplay }}</span><span v-if="data.focusedField ~= 'data.inspector.rotZ'">{{ data.inspector.rotZ }}</span></div>
+                                    <div class="inspector-input" :class="{focused: data.focusedField == 'data.inspector.rotZ', hovered: data.hovered.inspectorField == 'rotZ'}" @click="focusInput('data.inspector.rotZ')" @mouseenter="onFieldHover('rotZ')" @mouseleave="onFieldLeave"><span v-if="data.focusedField == 'data.inspector.rotZ'">{{ data.inspectorDisplay }}</span><span v-if="data.focusedField ~= 'data.inspector.rotZ'">{{ data.inspector.rotZ }}</span></div>
                                 </div>
                             </div>
                         </div>
@@ -1079,7 +1079,7 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="hint">Rotation is read-only for now.</div>
+                        <div class="hint">Rotation in degrees: X, then Y, then Z.</div>
                     </div>
                 </div>
             </div>

@@ -6,7 +6,7 @@ The editor loads `res/conf/editor_settings.yaml` and opens a saved scene through
 
 ## Scene authoring and play
 
-The Scene view can create, open, and save scene YAML. It supports adding objects, editing position and scale, assigning render components or Lua scripts, changing script settings, configuring scene modules and capabilities, and saving a scene to a selected path. The editor keeps edits in a scene session and reports validation and save errors in its UI.
+The Scene view can create, open, and save scene YAML. It supports adding objects, editing position, rotation and scale, assigning render components or Lua scripts, changing script settings, configuring scene modules and capabilities, and saving a scene to a selected path. The editor keeps edits in a scene session and reports validation and save errors in its UI.
 
 The Game view can select an existing game configuration and play the saved scene in a separate process. The editor tracks and stops the process it starts. Runtime gameplay uses its own registry and Lua state; unsaved editor changes do not become the runtime scene.
 

@@ -3,6 +3,7 @@
 #include "controllers/Registry.h"
 #include "support/GlmToString.h"
 #include "support/LoggedTestMain.h"
+#include "systems/SceneTransform.h"
 #include "util/TransformUtils.h"
 
 #include <filesystem>
@@ -55,6 +56,19 @@ TEST_CASE("Normals turn with the object")
 
     const glm::vec3 turned = WorldNormal(transform, glm::vec3(0.0f, 0.0f, 1.0f));
     CHECK_MESSAGE(Near(turned, glm::vec3(1.0f, 0.0f, 0.0f)), "front face must point right after a quarter turn: ", turned);
+}
+
+TEST_CASE("A scene's rotation turns around X, then Y, then Z")
+{
+    // Around X, forward (+Z) goes to -Y. Around Y, that stays. Around Z, it goes to +X.
+    const glm::quat turn = SceneTransform::FromDegrees(glm::vec3(90.0f, 90.0f, 90.0f));
+    const glm::vec3 forward = turn * glm::vec3(0.0f, 0.0f, 1.0f);
+    CHECK_MESSAGE(Near(forward, glm::vec3(1.0f, 0.0f, 0.0f)), forward);
+    const glm::quat steps = glm::angleAxis(glm::radians(-40.0f), EulerAngles::Pitch) *
+                            glm::angleAxis(glm::radians(75.0f), EulerAngles::Yaw) *
+                            glm::angleAxis(glm::radians(200.0f), EulerAngles::Roll);
+    CHECK(std::abs(glm::dot(steps, SceneTransform::FromDegrees(glm::vec3(200.0f, 75.0f, -40.0f)))) ==
+          doctest::Approx(1.0f));
 }
 
 TEST_CASE("Normals stay perpendicular to a face under uneven scale, mirroring and rotation")
