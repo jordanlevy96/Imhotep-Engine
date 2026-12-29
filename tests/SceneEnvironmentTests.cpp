@@ -13,23 +13,22 @@ TEST_CASE("A scene without an environment block has no sun")
     const SceneEnvironment environment = SceneEnvironment::FromScene(YAML::Load("scene: { objects: [] }"));
     CHECK(environment.sunIntensity == 0.0f);
     CHECK(environment.exposure == 1.0f);
-    CHECK_MESSAGE(!environment.glow.IsOn(), "scenes from before glow must look the same");
+    CHECK_MESSAGE(environment.effects.empty(), "scenes from before effects must look the same");
 }
 
-TEST_CASE("A glow block turns glow on")
+TEST_CASE("A glow block, from before the effects list, is a bloom at the start of it")
 {
-    const GlowSettings defaults;
-    const GlowSettings named = SceneEnvironment::FromScene(YAML::Load("environment: { glow: {} }")).glow;
-    CHECK_MESSAGE(named.strength == 1.0f, "a glow without a strength must show");
-    CHECK(named.threshold == defaults.threshold);
-    CHECK(named.size == defaults.size);
+    const auto named = SceneEnvironment::FromScene(YAML::Load("environment: { glow: {} }")).effects;
+    REQUIRE(named.size() == 1);
+    CHECK(named[0].name == "Bloom");
+    CHECK(named[0].enabled);
+    CHECK(named[0].settings.empty());
 
-    const GlowSettings glow = SceneEnvironment::FromScene(
-        YAML::Load("environment: { glow: { strength: 2.5, threshold: 0.7, size: 0.2 } }")).glow;
-    CHECK(glow.strength == 2.5f);
-    CHECK(glow.threshold == 0.7f);
-    CHECK(glow.size == 0.2f);
-    CHECK(!SceneEnvironment::FromScene(YAML::Load("environment: { glow: { strength: 0 } }")).glow.IsOn());
+    const auto effects = SceneEnvironment::FromScene(
+        YAML::Load("environment: { glow: { strength: 2.5, size: 0.2 } }\neffects: [{ effect: OldTV }]")).effects;
+    REQUIRE(effects.size() == 2);
+    CHECK(effects[0].settings == std::map<std::string, float>{{"strength", 2.5f}, {"size", 0.2f}});
+    CHECK(effects[1].name == "OldTV");
 }
 
 TEST_CASE("Fields replace the defaults one by one")
@@ -66,6 +65,10 @@ TEST_CASE("Mistakes are reported with their line")
              Mistake{"environment:\n  sun:\n    direction: { x: 0, y: 0 }\n", 3, "'sun.direction' must not be zero"},
              Mistake{"environment:\n  glow:\n    radius: 3\n", 3, "'glow' has no field 'radius', only strength, threshold, size"},
              Mistake{"environment:\n  glow: { threshold: 90 }\n", 2, "'glow.threshold' must be a number from 0 to 1"},
+             Mistake{"effects: { effect: Bloom }\n", 1, "'effects' must be a list"},
+             Mistake{"effects:\n  - Bloom\n", 2, "every entry of 'effects' needs an 'effect'"},
+             Mistake{"effects:\n  - effect: OldTV\n    enabled: maybe\n", 3, "'enabled' must be true or false"},
+             Mistake{"effects:\n  - effect: OldTV\n    noise: loud\n", 3, "'OldTV.noise' must be a number"},
          })
     {
         CAPTURE(mistake.yaml);

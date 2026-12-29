@@ -1,6 +1,7 @@
-/** @file ScriptPreviewTests.cpp Script settings and previews for the editor, with stand-ins for the renderers. */
+/** @file ScriptPreviewTests.cpp Script and effect settings, and script previews, for the editor, with stand-ins for the renderers. */
 
 #include "controllers/ScriptManager.h"
+#include "editor/EffectSettings.h"
 #include "editor/ScriptPreview.h"
 #include "support/LoggedTestMain.h"
 #include "support/TestFiles.h"
@@ -96,7 +97,7 @@ TEST_CASE_FIXTURE(PreviewFixture, "Scene fields keep the type the script gave th
 
 TEST_CASE_FIXTURE(PreviewFixture, "A controls list becomes sliders, choices, colors and text")
 {
-    const auto controls = ScriptControl::ReadList(lua.script(R"(return { controls = {
+    const auto controls = SettingControl::ReadList(lua.script(R"(return { controls = {
         { key = "height", label = "Height", min = 10, max = 20, digits = 1, hint = "Up" },
         { key = "look", options = { "a", { value = 2, label = "Two" } }, group = "Looks" },
         { key = "tint", label = "Tint", color = true },
@@ -106,28 +107,28 @@ TEST_CASE_FIXTURE(PreviewFixture, "A controls list becomes sliders, choices, col
         { key = "backwards", min = 5, max = 1 },
     } })"));
     REQUIRE(controls.size() == 7);
-    CHECK(controls[0].kind == ScriptControl::Kind::Slider);
+    CHECK(controls[0].kind == SettingControl::Kind::Slider);
     CHECK(controls[0].group == "Settings");
     CHECK(controls[0].At(0.25) == "12.5");
     CHECK(controls[0].At(-3.0) == "10.0");
     CHECK(controls[0].At(3.0) == "20.0");
     CHECK(controls[0].Across(12.5) == 0.25);
     CHECK(controls[0].Across(99.0) == 1.0);
-    CHECK(controls[1].kind == ScriptControl::Kind::Choice);
+    CHECK(controls[1].kind == SettingControl::Kind::Choice);
     CHECK(controls[1].options == std::vector<std::pair<std::string, std::string>>{{"a", "a"}, {"2", "Two"}});
     CHECK(controls[2].key == "tint.r");
     CHECK(controls[4].key == "tint.b");
     CHECK(controls[4].channel == "b");
-    CHECK(controls[5].kind == ScriptControl::Kind::Text);
+    CHECK(controls[5].kind == SettingControl::Kind::Text);
     CHECK(controls[5].label == "name");
-    CHECK(controls[6].kind == ScriptControl::Kind::Text);
+    CHECK(controls[6].kind == SettingControl::Kind::Text);
 }
 
 TEST_CASE_FIXTURE(PreviewFixture, "Typed values are checked")
 {
     std::string error;
-    ScriptControl slider;
-    slider.kind = ScriptControl::Kind::Slider;
+    SettingControl slider;
+    slider.kind = SettingControl::Kind::Slider;
     slider.label = "Height";
     slider.digits = 0;
     CHECK(slider.FromTyping(" 240 ", "", error) == "240");
@@ -141,7 +142,7 @@ TEST_CASE_FIXTURE(PreviewFixture, "Typed values are checked")
         CHECK(error == "Height needs a number.");
     }
 
-    ScriptControl files;
+    SettingControl files;
     files.label = "Shapes";
     files.files = "models/*.obj";
     CHECK(files.FromTyping("cube.obj , pyramid.obj", Resources, error) == "cube.obj,pyramid.obj");
@@ -229,13 +230,13 @@ TEST_CASE_FIXTURE(PreviewFixture, "Every setting VaporQube's scripts offer exist
             CAPTURE(control.key);
             CHECK(++keys[control.key] == 1);
             REQUIRE_FALSE(value.empty());
-            if (control.kind == ScriptControl::Kind::Slider)
+            if (control.kind == SettingControl::Kind::Slider)
             {
                 const double number = std::stod(value);
                 CHECK(number >= control.min);
                 CHECK(number <= control.max);
             }
-            if (control.kind == ScriptControl::Kind::Choice)
+            if (control.kind == SettingControl::Kind::Choice)
             {
                 CHECK(std::any_of(control.options.begin(), control.options.end(),
                                   [&](const auto &option) { return option.first == value; }));
@@ -244,4 +245,87 @@ TEST_CASE_FIXTURE(PreviewFixture, "Every setting VaporQube's scripts offer exist
     }
     CHECK(preview.GetSettings("light").empty());
     CHECK(preview.GetSettings("GameGrid").empty());
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "Marked uniforms of an effect become the same controls that scripts list")
+{
+    const auto effects = folder.Path() / "shaders/effects";
+    std::filesystem::create_directories(effects);
+    WriteFile(effects / "Test.shader",
+              "uniform sampler2D picture;\n"
+              "uniform float hidden = 1.0; // a note, not a setting\n"
+              "uniform float amount = .5; // { label = \"Amount\", min = 0, max = 2, hint = \"More; or less\", group = \"A\" }\n"
+              "  uniform int   count=3;// { label = \"Count\", min = 0, max = 10 }\n"
+              "uniform bool on = true; // { label = \"On\" }\n"
+              "uniform vec3 tint = vec3(1, 0.5, 0.25); // { label = \"Tint\", color = true }\n"
+              "uniform int look = 1; // { options = { { value = 1, label = \"One\" }, { value = 2, label = \"Two\" } } }\n");
+    const std::string resources = folder.Path().generic_string();
+    CHECK(EffectSettings::ListEffects(resources) == std::vector<std::string>{"Test"});
+
+    EffectSettings reader;
+    const auto settings = reader.Get({"Test", true, {{"amount", 1.5f}, {"tint.g", 1.0f}}}, resources);
+    CHECK(reader.GetError({"Test", true, {}}, resources) == "");
+    REQUIRE(settings.size() == 7);
+    CHECK(settings[0].control.label == "Amount");
+    CHECK(settings[0].control.hint == "More; or less");
+    CHECK(settings[0].value == "1.50");
+    CHECK(settings[0].across == doctest::Approx(0.75));
+    CHECK(settings[0].authored);
+    CHECK(settings[1].value == "3");
+    CHECK_FALSE(settings[1].authored);
+    CHECK(settings[2].control.kind == SettingControl::Kind::Choice);
+    CHECK(settings[2].value == "1");
+    CHECK(settings[3].control.key == "tint.r");
+    CHECK(settings[4].value == "1.00");
+    CHECK(settings[5].value == "0.25");
+    CHECK(settings[6].control.options.size() == 2);
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "Mistakes in an effect's file or settings are named")
+{
+    const auto effects = folder.Path() / "shaders/effects";
+    std::filesystem::create_directories(effects);
+    const std::string resources = folder.Path().generic_string();
+    EffectSettings reader;
+    const auto errorOf = [&](const std::string &line)
+    {
+        WriteFile(effects / "Test.shader", "\n" + line + "\n");
+        reader.Clear();
+        return reader.GetError({"Test", true, {}}, resources);
+    };
+    CHECK(reader.GetError({"Gone", true, {}}, resources) == doctest::Contains("There is no effect 'Gone'"));
+    CHECK(reader.Get({"Gone", true, {}}, resources).empty());
+    for (const std::string wrong : {"uniform vec2 size = vec2(1.0); // { min = 0 }", "uniform float size; // { min = 0 }",
+                                    "uniform float size = OTHER * 2.0; // { min = 0 }", "uniform vec3 size = vec3(1.0, 2.0); // { }"})
+    {
+        CAPTURE(wrong);
+        CHECK(errorOf(wrong) == doctest::Contains("Test.shader line 2: write a setting as"));
+    }
+    CHECK(errorOf("uniform float size = 1.0; // { min = }") ==
+          "Test.shader line 2: the braces behind 'size' are not a Lua table");
+    CHECK(errorOf("uniform float size = 1.0; // { min = 0, max = 2 }") == "");
+    CHECK(reader.GetError({"Test", true, {{"sizes", 1.0f}, {"zoom", 1.0f}}}, resources) ==
+          "'Test' has no setting 'sizes', only size. 'Test' has no setting 'zoom', only size.");
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "Every effect in the engine's resources has settings, and their sliders reach the start values")
+{
+    EffectSettings reader;
+    const auto names = EffectSettings::ListEffects(Resources);
+    CHECK(names.size() >= 2);
+    for (const std::string &name : names)
+    {
+        CAPTURE(name);
+        CHECK(reader.GetError({name, true, {}}, Resources) == "");
+        const auto settings = reader.Get({name, true, {}}, Resources);
+        CHECK_FALSE(settings.empty());
+        for (const auto &setting : settings)
+        {
+            CAPTURE(setting.control.key);
+            CHECK(setting.control.kind == SettingControl::Kind::Slider);
+            const double number = std::stod(setting.value);
+            CHECK(number >= setting.control.min);
+            CHECK(number <= setting.control.max);
+        }
+    }
 }

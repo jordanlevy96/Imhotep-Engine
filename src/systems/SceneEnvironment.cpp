@@ -1,4 +1,4 @@
-/** @file SceneEnvironment.cpp Reads the environment block of a scene file. No OpenGL, so tools can use it too. */
+/** @file SceneEnvironment.cpp Reads the environment block and the effects of a scene file. No OpenGL, so tools can use it too. */
 
 #include "systems/SceneEnvironment.h"
 
@@ -68,6 +68,7 @@ SceneEnvironment SceneEnvironment::FromScene(const YAML::Node &scene)
     const YAML::Node node = scene["environment"];
     if (!node)
     {
+        environment.effects = SceneEffect::ListFromScene(scene);
         return environment;
     }
     RequireMapOf(node, "environment", {"sun", "ambient", "exposure", "glow"});
@@ -105,10 +106,11 @@ SceneEnvironment SceneEnvironment::FromScene(const YAML::Node &scene)
     if (const YAML::Node glow = node["glow"])
     {
         RequireMapOf(glow, "glow", {"strength", "threshold", "size"});
-        environment.glow.strength = 1.0f; // Like a sun, a glow that is named should show.
-        Read(glow["strength"], "glow.strength", environment.glow.strength, 0.0f);
-        Read(glow["threshold"], "glow.threshold", environment.glow.threshold, 0.0f, 1.0f);
-        Read(glow["size"], "glow.size", environment.glow.size, 0.0f, 1.0f);
+        float ignored = 0.0f; // SceneEffect::ListFromScene() has the values. Here they are only checked.
+        Read(glow["strength"], "glow.strength", ignored, 0.0f);
+        Read(glow["threshold"], "glow.threshold", ignored, 0.0f, 1.0f);
+        Read(glow["size"], "glow.size", ignored, 0.0f, 1.0f);
     }
+    environment.effects = SceneEffect::ListFromScene(scene);
     return environment;
 }

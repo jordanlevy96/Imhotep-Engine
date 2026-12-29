@@ -1,6 +1,6 @@
 /**
  * @file Glow.h
- * @brief Light that bleeds from the bright parts of a finished picture (bloom), like a neon sign's
+ * @brief Light that bleeds from the bright parts of a finished picture, like a neon sign's: the Bloom effect of ScreenEffects
  */
 
 #pragma once
@@ -20,7 +20,7 @@ class Shader;
  * 1. GlowBright.shader keeps the bright parts, at half the size.
  * 2. GlowShrink.shader halves that again and again. Each smaller picture is a wider blur.
  * 3. GlowGrow.shader adds the blurs up on the way back, from the smallest to the largest.
- * 4. GlowMix.shader adds the sum to the picture.
+ * 4. effects/Bloom.shader adds the sum to the picture. It also lists the settings (ShaderSetting).
  *
  * It only sees colors, so everything bright glows, whatever object it belongs to.
  *

@@ -388,3 +388,102 @@ TEST_CASE_FIXTURE(AuthoringFixture, "Handles resolve only at the current revisio
     SceneDocument reloaded;
     REQUIRE_MESSAGE(reloaded.Load(authoredPath.string()), "saved authored scene does not load");
 }
+
+TEST_CASE_FIXTURE(AuthoringFixture, "Screen effects can be added, tuned, reordered and removed, each with undo")
+{
+    fs::create_directories(resources / "shaders/effects");
+    WriteFile(resources / "shaders/effects/Dim.shader", "uniform float amount = 0.5; // { min = 0, max = 1 }\n"
+                                                        "uniform vec3 tint = vec3(1.0); // { }\n");
+    WriteFile(resources / "shaders/effects/Lines.shader", "");
+    const auto names = [&]()
+    {
+        std::string list;
+        for (const auto &effect : authoring.GetEffects())
+        {
+            list += effect.name + (effect.enabled ? " " : "(off) ");
+        }
+        return list;
+    };
+    const auto set = [&](size_t index, const std::string &fields)
+    {
+        return authoring.SetEffect(res, index, YAML::Load(fields));
+    };
+    const std::string before = YAML::Dump(authoring.Snapshot());
+    const size_t depth = authoring.GetUndoDepth();
+
+    REQUIRE(authoring.AddEffect(res, "Dim"));
+    REQUIRE(authoring.AddEffect(res, "Lines"));
+    REQUIRE(authoring.AddEffect(res, "Dim"));
+    CHECK(names() == "Dim Lines Dim ");
+    REQUIRE(authoring.MoveEffect(0, 1));
+    CHECK(names() == "Lines Dim Dim ");
+    REQUIRE(set(2, "{enabled: false}"));
+    CHECK(names() == "Lines Dim Dim(off) ");
+    REQUIRE(authoring.MoveEffect(2, 0));
+    CHECK(names() == "Dim(off) Lines Dim ");
+    CHECK(authoring.GetUndoDepth() == depth + 6);
+
+    // One drag of a slider is one step, and a step that changes nothing is none.
+    for (const char *amount : {"{amount: 0.6}", "{amount: 0.7}", "{amount: 0.8}", "{amount: 0.8}"})
+    {
+        REQUIRE(set(2, amount));
+    }
+    CHECK(authoring.GetUndoDepth() == depth + 7);
+    REQUIRE(set(2, "{tint.g: 0.25}"));
+    CHECK(authoring.GetEffects()[2].settings == std::map<std::string, float>{{"amount", 0.8f}, {"tint.g", 0.25f}});
+    REQUIRE(set(2, "{amount: ~}"));
+    CHECK(authoring.GetEffects()[2].settings.count("amount") == 0);
+
+    REQUIRE(authoring.RemoveEffect(1));
+    CHECK(names() == "Dim(off) Dim ");
+    while (authoring.GetUndoDepth() > depth)
+    {
+        REQUIRE(authoring.Undo());
+    }
+    CHECK_MESSAGE(YAML::Dump(authoring.Snapshot()) == before, "a scene without effects must not keep an empty list");
+}
+
+TEST_CASE_FIXTURE(AuthoringFixture, "Wrong changes to effects are refused with a reason and leave the scene alone")
+{
+    fs::create_directories(resources / "shaders/effects");
+    WriteFile(resources / "shaders/effects/Dim.shader", "uniform float amount = 0.5; // { min = 0, max = 1 }\n");
+    REQUIRE(authoring.AddEffect(res, "Dim"));
+    const std::string before = YAML::Dump(authoring.Snapshot());
+    for (const std::string name : {"Missing", "", "../Basic"})
+    {
+        CAPTURE(name);
+        CHECK_FALSE(authoring.AddEffect(res, name));
+        CHECK(authoring.GetError() == doctest::Contains("There is no effect"));
+    }
+    CHECK_FALSE(authoring.SetEffect(res, 0, YAML::Load("{amuont: 1}")));
+    CHECK(authoring.GetError() == "'Dim' has no setting 'amuont', only amount.");
+    CHECK_FALSE(authoring.SetEffect(res, 0, YAML::Load("{amount: much}")));
+    CHECK(authoring.GetError() == "'Dim.amount' must be a number.");
+    CHECK_FALSE(authoring.SetEffect(res, 0, YAML::Load("{enabled: maybe}")));
+    CHECK_FALSE(authoring.SetEffect(res, 0, YAML::Load("{effect: Other}")));
+    CHECK_FALSE(authoring.SetEffect(res, 1, YAML::Load("{amount: 1}")));
+    CHECK_FALSE(authoring.RemoveEffect(1));
+    CHECK_FALSE(authoring.MoveEffect(0, 1));
+    CHECK(YAML::Dump(authoring.Snapshot()) == before);
+}
+
+TEST_CASE_FIXTURE(AuthoringFixture, "The first change to a scene with environment.glow turns it into a bloom in the list")
+{
+    fs::create_directories(resources / "shaders/effects");
+    WriteFile(resources / "shaders/effects/Bloom.shader", "uniform float strength = 1.0; // { min = 0, max = 4 }\n");
+    WriteFile(scenePath, "environment: {exposure: 0.5, glow: {strength: 2, size: 0.2}}\nscene: {objects: []}\n");
+    REQUIRE(authoring.Save((root / "other.yaml").string()));
+    REQUIRE(authoring.Open(scenePath.string()));
+    CHECK(authoring.GetEffects().size() == 1);
+    REQUIRE(authoring.SetEffect(res, 0, YAML::Load("{strength: 3}")));
+
+    const YAML::Node scene = authoring.Snapshot();
+    CHECK_FALSE(scene["environment"]["glow"]);
+    CHECK(scene["environment"]["exposure"].as<float>() == 0.5f);
+    REQUIRE(scene["effects"].size() == 1);
+    CHECK(scene["effects"][0]["effect"].as<std::string>() == "Bloom");
+    CHECK(scene["effects"][0]["strength"].as<float>() == 3.0f);
+    CHECK(scene["effects"][0]["size"].as<float>() == 0.2f);
+    REQUIRE(authoring.Undo());
+    CHECK(authoring.Snapshot()["environment"]["glow"]["strength"].as<float>() == 2.0f);
+}

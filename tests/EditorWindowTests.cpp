@@ -332,6 +332,9 @@ TEST_CASE_FIXTURE(EditorWindow, "Every handler on every page exists")
     }
     Click(SelectFirstObject());
     checkPage();
+    Click("showInspectorTab('effects')");
+    Click("addEffect(\"OldTV\")");
+    checkPage();
     Click("toggleMenu(\"view\")");
     checkPage();
     Click("runMenuItem(\"viewUI\")");
@@ -542,4 +545,95 @@ TEST_CASE_FIXTURE(EditorWindow, "The sky and ground leave with their scene")
     State()->SetValue("data.scene.path", std::string("../res/scenes/EditorTest.yaml"));
     Click("openScene");
     CHECK(Picture() == before);
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "Screen effects are added, tuned, reordered and switched off in the editor, with undo")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    std::filesystem::copy_file("../res/scenes/EditorTest.yaml", path);
+    State()->SetValue("data.scene.path", path.string());
+    Click("openScene");
+    const std::string plain = Picture();
+
+    Click("toggleMenu(\"tools\")");
+    Click("runMenuItem(\"effects\")");
+    REQUIRE(Get<std::string>("data.inspectorTab") == "effects");
+    Click("addEffect(\"OldTV\")");
+    CHECK(Setting("curve") == "0.15");
+    // Static moves with time, so two pictures would always differ.
+    const auto still = [&](const std::string &key)
+    {
+        Click("editControl(\"" + key + "\")");
+        Key("A", InputMods::Control);
+        Type("0");
+        Key("ENTER");
+    };
+    Click("showControlGroup(\"Signal\")");
+    still("noise");
+    still("band");
+    Click("showControlGroup(\"Tube\")");
+    const std::string bent = Picture();
+    CHECK(bent != plain);
+
+    Drag("curve", 0.3f, 0.8f);
+    CHECK(std::stod(Setting("curve")) == doctest::Approx(0.4).epsilon(0.02));
+    const std::string curve = Setting("curve");
+    CHECK(Picture() != bent);
+    Key("Z", InputMods::Control);
+    CHECK_MESSAGE(Setting("curve") == "0.15", "one drag must be one step");
+    CHECK(Picture() == bent);
+    Key("Y", InputMods::Control);
+    CHECK(Setting("curve") == curve);
+    CHECK_MESSAGE(Get<std::string>("data.inspectorTab") == "effects", "undo must not leave the effects");
+
+    Click("addEffect(\"Bloom\")");
+    CHECK(Get<int>("data.effects.selected") == 1);
+    CHECK(Setting("strength") == "1.00");
+    Click("moveEffect(-1)");
+    CHECK(Get<int>("data.effects.selected") == 0);
+    CHECK_MESSAGE(Setting("strength") == "1.00", "the moved effect must stay selected");
+    Click("toggleEffect(1)");
+    CHECK_MESSAGE(Get<int>("data.effects.selected") == 0, "switching an effect must not select it");
+    Click("saveScene");
+    CHECK(ReadFile(path) == doctest::Contains("effects:\n  - effect: Bloom\n  - effect: OldTV\n    noise: 0.00\n    band: 0.00\n    curve: " +
+                                              curve + "\n    enabled: false"));
+
+    Click("removeEffect");
+    CHECK_MESSAGE(Setting("curve") == curve, "the next effect moves up and is selected");
+    Click("removeEffect");
+    CHECK(Setting("curve").empty());
+    CHECK(Picture() == plain);
+
+    // Clicking an object shows the object.
+    Click(SelectFirstObject());
+    CHECK(Get<std::string>("data.inspectorTab") == "object");
+    CHECK(Has("assignSceneMesh"));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "An effect that can't be drawn says why, and the editor goes on")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    std::string scene = ReadFile("../res/scenes/EditorTest.yaml");
+    WriteFile(path, "effects:\n  - effect: Missing\n  - effect: OldTV\n    curves: 0.5\n    noise: 0\n    band: 0\n" + scene);
+    State()->SetValue("data.scene.path", path.string());
+    Click("openScene");
+    REQUIRE(Get<std::string>("data.scene.currentPath") == path.string());
+    Click("showInspectorTab('effects')");
+    CHECK(Get<std::string>("data.controls.error") == doctest::Contains("shaders/effects/Missing.shader is missing"));
+    CHECK(ReactiveUI::GetInstance().GetRenderedHTML() == doctest::Contains("Missing has a problem"));
+    Click("selectEffect(1)");
+    CHECK(Get<std::string>("data.controls.error") == doctest::Contains("'OldTV' has no setting 'curves'"));
+    const std::string both = Picture();
+    Click("selectEffect(0)");
+    Click("removeEffect");
+    CHECK_MESSAGE(Picture() == both, "the working effect must draw without the missing one");
+
+    // A value that can't be read keeps the scene that is open.
+    WriteFile(path, "effects:\n  - effect: OldTV\n    curve: round\n" + scene);
+    Click("discardAndOpenScene");
+    CHECK(Get<std::string>("data.scene.error") == doctest::Contains("'OldTV.curve' must be a number"));
+    CHECK(open);
+    CHECK(Picture() == both);
 }

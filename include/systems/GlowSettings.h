@@ -6,8 +6,8 @@
 #pragma once
 
 /**
- * @brief The `environment.glow` block of a scene file
- * @see SceneEnvironment for the fields in YAML, Glow for the drawing
+ * @brief The settings of a Bloom in a scene's effects
+ * @see effects/Bloom.shader for the settings in a scene file, Glow for the drawing
  */
 struct GlowSettings
 {

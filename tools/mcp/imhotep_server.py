@@ -66,6 +66,8 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
             "dirty": session.dirty,
             "scene_path": relative_scene_path(session),
             "objects": [{"name": name, "handle": token} for token, (name, _) in handles.items()],
+            "effects": [{"index": index, "effect": name, "enabled": enabled}
+                        for index, (name, enabled) in enumerate(session.effects)],
         }
 
     def relative_scene_path(session):
@@ -95,6 +97,16 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
         with sessions_lock:
             entry = lookup_session(session_id)
             edit(entry["session"], lookup_object(entry, object_handle))
+            return json.dumps(session_state(session_id, entry), indent=2)
+
+    def effect_edit(session_id: str, expected_revision: int, edit, *places) -> str:
+        """Run one revision-checked edit on the list of screen effects and return the refreshed session state."""
+        check_revision(expected_revision)
+        if any(isinstance(place, bool) or not isinstance(place, int) or place < 0 for place in places):
+            raise ValueError("places in the list of effects are integers from 0")
+        with sessions_lock:
+            entry = lookup_session(session_id)
+            edit(entry["session"])
             return json.dumps(session_state(session_id, entry), indent=2)
 
     def lookup_session(session_id: str):
@@ -304,6 +316,33 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
         """Remove the object's component of this type. Undoable; no disk write occurs."""
         return object_edit(session_id, object_handle, expected_revision,
                            lambda session, handle: session.remove_component(handle, expected_revision, component_type))
+
+    @register_session_tool(annotations=in_memory)
+    def add_scene_effect(session_id: str, expected_revision: int, effect: str) -> str:
+        """Add a screen effect to the end of the scene's list. effect is the name of a file in the resource root's shaders/effects, without .shader (list_resources shows them), such as Bloom or OldTV. Effects change the finished 3D picture in the order of the list. Undoable; no disk write occurs."""
+        return effect_edit(session_id, expected_revision,
+                           lambda session: session.add_effect(expected_revision, str(resource_root), effect))
+
+    @register_session_tool(annotations=in_memory)
+    def set_scene_effect(session_id: str, expected_revision: int, index: int,
+                         fields: dict[str, int | float | bool | None]) -> str:
+        """Change one screen effect, by its index in the session's effects. fields holds settings of its shader (the uniform lines that end in braces; a color is name.r, name.g and name.b) and "enabled", which false turns the effect off. A null value goes back to the shader's own. Undoable as one step; no disk write occurs."""
+        if not isinstance(fields, dict):
+            raise ValueError("fields must be an object of setting names to numbers, booleans or null")
+        return effect_edit(session_id, expected_revision,
+                           lambda session: session.set_effect(expected_revision, str(resource_root), index, fields), index)
+
+    @register_session_tool(annotations=in_memory)
+    def move_scene_effect(session_id: str, expected_revision: int, index: int, to_index: int) -> str:
+        """Move a screen effect so that it ends up at to_index in the list. Undoable; no disk write occurs."""
+        return effect_edit(session_id, expected_revision,
+                           lambda session: session.move_effect(expected_revision, index, to_index), index, to_index)
+
+    @register_session_tool(annotations=in_memory)
+    def remove_scene_effect(session_id: str, expected_revision: int, index: int) -> str:
+        """Remove a screen effect, by its index in the session's effects. Undoable; no disk write occurs."""
+        return effect_edit(session_id, expected_revision,
+                           lambda session: session.remove_effect(expected_revision, index), index)
 
     @register_session_tool(annotations=writes_file)
     def save_edit_session(session_id: str, expected_revision: int, scene_path: str | None = None,

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <yaml-cpp/yaml.h>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -56,6 +57,16 @@ public:
     bool SetCapability(const std::string &name, bool enabled);
     bool SetStrictMode(bool enabled);
 
+    // Screen effects, by their place in SceneEffect::ListFromScene(). The first change also turns environment.glow,
+    // the older way to write a Bloom, into an entry of the list.
+    /// Puts an effect at the end of the list. It must be a file in resourceRoot/shaders/effects.
+    bool AddEffect(const std::string &resourceRoot, const std::string &name);
+    bool RemoveEffect(size_t index);
+    /// Takes an effect out of the list and puts it back so that it ends up at place @p to.
+    bool MoveEffect(size_t index, size_t to);
+    /// Changes `enabled` or settings of an effect. A null value removes the field, so the shader's own counts again.
+    bool SetEffect(const std::string &resourceRoot, size_t index, const YAML::Node &fields);
+
     SceneDocument Clone() const;
     bool IsLoaded() const { return m_loaded; }
 
@@ -90,6 +101,8 @@ private:
     bool SetTransformVector(const std::string &objectName, const std::string &group, double x, double y, double z);
     /// Merges fields into the object's component of fields["type"]; a null value removes that field.
     bool AssignComponent(const std::string &name, const YAML::Node &fields);
+    /// Runs edit on a copy of the effects list and keeps the result if the scene can still be read.
+    bool EditEffects(const std::function<bool(std::vector<YAML::Node> &)> &edit);
     bool FailLoad(const YAML::Node &where, const std::string &message);
     std::vector<SceneProblem> ComponentProblems(const std::string &objectName, const std::string &resourceRoot,
                                                 const YAML::Node &component) const;

@@ -7,6 +7,7 @@
 #include "systems/HTMLRendererMT.h"
 #include "systems/ReactiveUI.h"
 #include "editor/SceneViewport.h"
+#include "editor/EffectSettings.h"
 #include "editor/ScriptPreview.h"
 #include "editor/UITemplateManager.h"
 #include "editor/SceneSession.h"
@@ -47,10 +48,10 @@ public:
     void Shutdown();
 
     /**
-     * Render-test mode: optionally select the authored object named @p selectName, run @p frames fixed-step
-     * frames, wait for the UI to catch up, and save the final frame as a PPM at @p outputPath.
+     * Render-test mode: optionally select the authored object named @p selectName or show the scene's
+     * effects, run @p frames fixed-step frames, wait for the UI to catch up, and save the final frame as a PPM at @p outputPath.
      */
-    bool RunRenderCapture(const std::string &outputPath, const std::string &selectName, int frames);
+    bool RunRenderCapture(const std::string &outputPath, const std::string &selectName, bool showEffects, int frames);
 
     /// Owner-thread only; false if no scene is open or called from another thread.
     bool TryGetAuthoredSceneSnapshot(SceneSession::AuthoredSnapshot &snapshot, std::string &error) const;
@@ -98,6 +99,8 @@ private:
     /// A menu or dialog is drawn over the scene viewport, so clicks there belong to it.
     bool IsOverlayOpen() const;
     void SelectEntity(EntityID entityId);
+    /// Selects what someone clicked on, and shows it in the inspector.
+    void PickEntity(EntityID entityId);
     void UpdateInspector();
     void ApplyInspectorEdits();
     void InitializeUIEditor();
@@ -110,11 +113,22 @@ private:
     void CreateSceneDocument(bool discardEdits = false);
     void AddSceneObject();
     void AssignSceneComponent(bool luaScript);
-    /// Lists the selected object's script settings in the inspector.
+    /// Lists the settings the inspector shows: those of the selected effect, or of the selected object's script.
     void UpdateControls();
-    /// Gives a script setting a value in the scene, or with none goes back to the script's own, and shows the result.
+    std::vector<EditorSetting> GetShownSettings();
+    /// The inspector shows the scene's effects, not an object.
+    bool IsEffectsTabOpen() const;
+    /// Place of the selected effect in the scene's list, or none.
+    std::optional<size_t> GetSelectedEffect() const;
+    /// Fills the list on the effects tab.
+    void UpdateEffects();
+    /// Runs one change to the scene's effects, selects the effect at @p selected and shows the result.
+    void EditEffects(bool changed, size_t selected);
+    /// Why an effect can't be drawn as the scene asks, from its file or from the graphics driver.
+    std::string GetEffectError(const SceneEffect &effect);
+    /// Gives a setting a value in the scene, or with none goes back to the script's or shader's own, and shows the result.
     bool SetControl(const std::string &key, const std::optional<std::string> &value);
-    std::optional<ScriptControl> FindControl(const std::string &key) const;
+    std::optional<SettingControl> FindControl(const std::string &key);
     /// Moves the held slider to where the mouse last was. Runs once per frame, however often the mouse moved.
     void ApplyControlDrag();
     void EndControlDrag();
@@ -138,7 +152,9 @@ private:
     PlaySession m_playSession;
     SceneSession m_sceneSession;
     ScriptPreview m_scriptPreview;
-    std::string m_controlsObject;        ///< Object whose settings the inspector last showed
+    EffectSettings m_effectSettings;
+    size_t m_knownEffectErrors = 0;      ///< How many the inspector knows; drawing finds them
+    std::string m_controlsOwner;         ///< Object or effect whose settings the inspector last showed
     std::string m_heldControl;           ///< Setting whose slider the mouse holds
     std::optional<double> m_heldAcross;  ///< Where the mouse is on it, until ApplyControlDrag()
     EditorSnapshotIpc m_snapshotIpc;

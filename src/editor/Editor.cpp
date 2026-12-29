@@ -237,7 +237,56 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     // Register selectEntity in the methods table - bind to C++ implementation
     methods["selectEntity"] = [this](sol::table self, uint32_t entityId)
     {
-        SelectEntity(static_cast<EntityID>(entityId));
+        PickEntity(static_cast<EntityID>(entityId));
+    };
+    methods["refreshInspector"] = [this](sol::table)
+    {
+        m_sceneSession.EndEditGroup();
+        UpdateControls();
+    };
+    // Ends what was being typed, so that it can't go to another effect. Also starts a new undo step.
+    const auto endTyping = [this]() { m_reactiveUI->DispatchEvent("click", "focusInput('')", {}); };
+    methods["selectEffect"] = [this, endTyping](sol::table, int index)
+    {
+        endTyping();
+        EditEffects(false, static_cast<size_t>(index));
+    };
+    methods["addEffect"] = [this, endTyping](sol::table, const std::string &name)
+    {
+        endTyping();
+        const size_t place = m_sceneSession.GetEffects().size();
+        EditEffects(m_sceneSession.AddEffect(conf.ResourcePath, name), place);
+    };
+    methods["removeEffect"] = [this, endTyping](sol::table)
+    {
+        endTyping();
+        if (const auto selected = GetSelectedEffect())
+        {
+            EditEffects(m_sceneSession.RemoveEffect(*selected), *selected);
+        }
+    };
+    methods["moveEffect"] = [this, endTyping](sol::table, int by)
+    {
+        endTyping();
+        if (const auto selected = GetSelectedEffect())
+        {
+            const int last = static_cast<int>(m_sceneSession.GetEffects().size()) - 1;
+            const auto to = static_cast<size_t>(std::clamp(static_cast<int>(*selected) + by, 0, last));
+            EditEffects(m_sceneSession.MoveEffect(*selected, to), to);
+        }
+    };
+    methods["toggleEffect"] = [this, endTyping](sol::table, int index)
+    {
+        endTyping();
+        const auto effects = m_sceneSession.GetEffects();
+        if (static_cast<size_t>(index) < effects.size())
+        {
+            YAML::Node fields;
+            fields["enabled"] = !effects[static_cast<size_t>(index)].enabled;
+            // The selection stays, so one effect can be tuned while another goes on and off.
+            EditEffects(m_sceneSession.SetEffect(conf.ResourcePath, static_cast<size_t>(index), fields),
+                        GetSelectedEffect().value_or(0));
+        }
     };
 
     methods["openScene"] = [this](sol::table) { OpenSceneDocument(); };
@@ -279,7 +328,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     methods["editControl"] = [this](sol::table, const std::string &key)
     {
         auto state = m_reactiveUI->GetLuaState();
-        for (const auto &setting : m_scriptPreview.GetSettings(m_controlsObject))
+        for (const auto &setting : GetShownSettings())
         {
             if (setting.control.key == key)
             {
@@ -487,7 +536,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         vy = std::max(0, std::min(vy, m_viewport->GetHeight() - 1));
 
         EntityID picked = m_viewport->PickEntityAt(vx, vy);
-        SelectEntity(picked);
+        PickEntity(picked);
     };
 
     methods["focusInput"] = [this](sol::table self, const std::string &fieldPath)
@@ -807,6 +856,7 @@ bool Editor::RunFrame()
     // Update game systems (tweens, tweens + hierarchy)
     // Note: ScriptSystem is deliberately skipped in editor mode
     UpdateSystems(m_delta);
+    m_viewport->AdvanceTime(m_delta / 1000.0);
 
     // Update UI Editor (handles debounced preview updates)
     {
@@ -866,7 +916,8 @@ bool Editor::IsOverlayOpen() const
     return IsQuitDialogOpen() || (menu.is<std::string>() && !menu.as<std::string>().empty());
 }
 
-bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &selectName, int frames)
+bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &selectName, bool showEffects,
+                              int frames)
 {
     if (!m_initialized || !m_windowManager || !m_windowManager->HasWindow() || frames < 1)
     {
@@ -891,6 +942,10 @@ bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &
             return false;
         }
         SelectEntity(match);
+    }
+    if (showEffects)
+    {
+        CallUIMethod("showInspectorTab", "effects");
     }
 
     // Fixed steps and no vsync, so every run draws the same frames.
@@ -1055,6 +1110,10 @@ void Editor::Render()
             imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "SceneViewport");
             m_viewport->RenderToScreen(fbX, fbY, iw, ih);
         }
+        if (m_viewport->GetEffects().GetErrors().size() != m_knownEffectErrors)
+        {
+            UpdateControls(); // An effect didn't compile.
+        }
 
         // Restore full-screen viewport for UI compositing.
         glViewport(0, 0, fbWidth, fbHeight);
@@ -1217,7 +1276,7 @@ bool Editor::HandleScroll(const InputEvent &event)
     const float inspector = std::min(state->GetValue("data.layout.inspectorWidth").as<float>(),
                                      state->GetValue("data.layout.maxPanelWidth").as<float>());
     if (state->GetValue("data.activeView").as<std::string>() == "scene" &&
-        state->GetValue("data.scene.assignmentMode").as<std::string>() == "settings" &&
+        (IsEffectsTabOpen() || state->GetValue("data.scene.assignmentMode").as<std::string>() == "settings") &&
         m_cursorX >= m_windowManager->GetSize().x - inspector)
     {
         return scroll("scrollControls");
@@ -1725,6 +1784,15 @@ void Editor::SelectEntity(EntityID entityId)
     }
 }
 
+void Editor::PickEntity(EntityID entityId)
+{
+    if (entityId != ENTITY_NULL)
+    {
+        m_reactiveUI->GetLuaState()->SetValue("data.inspectorTab", "object");
+    }
+    SelectEntity(entityId);
+}
+
 void Editor::UpdateInspector()
 {
     if (!m_reactiveUI || !m_reactiveUI->GetLuaState())
@@ -1985,7 +2053,7 @@ bool Editor::HandleUIClick(float x, float y, int button)
                     LOG_INFO("[Editor] Viewport click at ({}, {}) in viewport coords ({}, {})", fbClickX, fbClickY, vx, vy);
                     EntityID picked = m_viewport->PickEntityAt(vx, vy);
                     LOG_INFO("[Editor] PickEntityAt returned entity {}", static_cast<uint32_t>(picked));
-                    SelectEntity(picked);
+                    PickEntity(picked);
                     return true;
                 }
             }
@@ -2511,7 +2579,9 @@ void Editor::OpenSceneDocument(bool discardEdits)
             {
                 return false;
             }
-            m_scriptPreview.Clear(); // Opening reads the scripts' files again too.
+            m_scriptPreview.Clear(); // Opening reads the scripts' and effects' files again too.
+            m_effectSettings.Clear();
+            m_viewport->GetEffects().Reload();
             PlaceCamera();
             return true;
         });
@@ -2656,16 +2726,100 @@ void Editor::UpdatePlayStatus()
     }
 }
 
-void Editor::UpdateControls()
+bool Editor::IsEffectsTabOpen() const
+{
+    const auto tab = m_reactiveUI->GetLuaState()->GetValue("data.inspectorTab");
+    return tab.is<std::string>() && tab.as<std::string>() == "effects";
+}
+
+std::optional<size_t> Editor::GetSelectedEffect() const
+{
+    const int selected = m_reactiveUI->GetLuaState()->GetValue("data.effects.selected").as<int>();
+    if (selected < 0 || static_cast<size_t>(selected) >= m_sceneSession.GetEffects().size())
+    {
+        return std::nullopt;
+    }
+    return static_cast<size_t>(selected);
+}
+
+void Editor::UpdateEffects()
 {
     auto state = m_reactiveUI->GetLuaState();
-    const auto selected = m_authoredEntities.find(m_selectedEntityId);
-    const std::string object = selected != m_authoredEntities.end() ? selected->second : std::string();
+    sol::state &lua = ScriptManager::GetInstance().GetLuaState();
+    const auto effects = m_sceneSession.GetEffects();
+    m_knownEffectErrors = m_viewport->GetEffects().GetErrors().size();
+
+    sol::table list = lua.create_table();
+    for (size_t i = 0; i < effects.size(); ++i)
+    {
+        list.add(lua.create_table_with("index", static_cast<int>(i), "name", effects[i].name, "on", effects[i].enabled,
+                                       "wrong", !GetEffectError(effects[i]).empty()));
+    }
+    sol::table available = lua.create_table();
+    for (const auto &name : EffectSettings::ListEffects(conf.ResourcePath))
+    {
+        available.add(name);
+    }
+    // After an undo there can be fewer effects than before.
+    const int selected = state->GetValue("data.effects.selected").as<int>();
+    state->SetValue("data.effects.selected", std::clamp(selected, 0, std::max(static_cast<int>(effects.size()) - 1, 0)));
+    state->SetValue("data.effects.list", list);
+    state->SetValue("data.effects.available", available);
+}
+
+std::string Editor::GetEffectError(const SceneEffect &effect)
+{
+    const auto &errors = m_viewport->GetEffects().GetErrors();
+    const std::string error = m_effectSettings.GetError(effect, conf.ResourcePath);
+    const auto drawing = errors.find(effect.name);
+    return error.empty() && drawing != errors.end() ? drawing->second : error;
+}
+
+void Editor::EditEffects(bool changed, size_t selected)
+{
+    m_reactiveUI->GetLuaState()->SetValue("data.effects.selected", static_cast<int>(selected));
+    if (changed)
+    {
+        RenderSystem::SetEnvironment(SceneEnvironment::FromScene(m_sceneSession.Snapshot()));
+    }
+    UpdateSceneStatus();
+    UpdateControls();
+}
+
+std::vector<EditorSetting> Editor::GetShownSettings()
+{
+    if (IsEffectsTabOpen())
+    {
+        const auto selected = GetSelectedEffect();
+        return selected ? m_effectSettings.Get(m_sceneSession.GetEffects()[*selected], conf.ResourcePath)
+                        : std::vector<EditorSetting>();
+    }
+    const auto object = m_authoredEntities.find(m_selectedEntityId);
+    return m_scriptPreview.GetSettings(object != m_authoredEntities.end() ? object->second : std::string());
+}
+
+void Editor::UpdateControls()
+{
+    UpdateEffects();
+    auto state = m_reactiveUI->GetLuaState();
+    std::string owner;
+    std::string problem;
+    if (const auto selected = GetSelectedEffect(); IsEffectsTabOpen())
+    {
+        const auto effects = m_sceneSession.GetEffects();
+        owner = selected ? "effect " + std::to_string(*selected) + " " + effects[*selected].name : "effects";
+        problem = selected ? GetEffectError(effects[*selected]) : "";
+    }
+    else if (const auto object = m_authoredEntities.find(m_selectedEntityId); object != m_authoredEntities.end())
+    {
+        owner = object->second;
+        problem = m_scriptPreview.GetError(owner);
+    }
 
     sol::state &lua = ScriptManager::GetInstance().GetLuaState();
     sol::table list = lua.create_table();
     std::map<std::string, std::string> channels;
-    const auto settings = m_scriptPreview.GetSettings(object);
+    const auto settings = GetShownSettings();
     for (const auto &setting : settings)
     {
         channels[setting.control.key] = std::to_string(static_cast<int>(std::lround(setting.across * 255.0)));
@@ -2689,7 +2843,7 @@ void Editor::UpdateControls()
         }
         switch (control.kind)
         {
-        case ScriptControl::Kind::Slider:
+        case SettingControl::Kind::Slider:
         {
             char percent[16];
             std::snprintf(percent, sizeof(percent), "%.1f", across * 100.0);
@@ -2697,7 +2851,7 @@ void Editor::UpdateControls()
             row["percent"] = percent;
             break;
         }
-        case ScriptControl::Kind::Choice:
+        case SettingControl::Kind::Choice:
         {
             row["kind"] = "choice";
             sol::table options = lua.create_table();
@@ -2708,25 +2862,25 @@ void Editor::UpdateControls()
             row["options"] = options;
             break;
         }
-        case ScriptControl::Kind::Text:
+        case SettingControl::Kind::Text:
             row["kind"] = "text";
             break;
         }
         list.add(row);
     }
     state->SetValue("data.controls.all", list);
-    state->SetValue("data.controls.error", m_scriptPreview.GetError(object));
-    if (object != m_controlsObject)
+    state->SetValue("data.controls.error", problem);
+    if (owner != m_controlsOwner)
     {
-        m_controlsObject = object;
+        m_controlsOwner = owner;
         CallUIMethod("startControls");
     }
     CallUIMethod("refreshControls");
 }
 
-std::optional<ScriptControl> Editor::FindControl(const std::string &key) const
+std::optional<SettingControl> Editor::FindControl(const std::string &key)
 {
-    for (const auto &setting : m_scriptPreview.GetSettings(m_controlsObject))
+    for (const auto &setting : GetShownSettings())
     {
         if (setting.control.key == key)
         {
@@ -2738,6 +2892,14 @@ std::optional<ScriptControl> Editor::FindControl(const std::string &key) const
 
 bool Editor::SetControl(const std::string &key, const std::optional<std::string> &value)
 {
+    if (const auto effect = GetSelectedEffect(); IsEffectsTabOpen())
+    {
+        YAML::Node fields;
+        fields[key] = value ? YAML::Node(*value) : YAML::Node(YAML::NodeType::Null);
+        const bool set = effect && m_sceneSession.SetEffect(conf.ResourcePath, *effect, fields);
+        EditEffects(set, effect.value_or(0));
+        return set;
+    }
     const auto selected = m_authoredEntities.find(m_selectedEntityId);
     if (selected == m_authoredEntities.end())
     {

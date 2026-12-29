@@ -748,6 +748,26 @@ std::vector<SceneProblem> SceneDocument::FindProblems(const std::string &resourc
     {
         problems.push_back({error.mark.line + 1, "", error.msg + ".", ""});
     }
+    for (const auto &entry : m_scene["effects"])
+    {
+        // Its own list, so that an entry that can't be read (reported above) doesn't hide the others.
+        std::vector<SceneEffect> effects;
+        try
+        {
+            YAML::Node one;
+            one["effects"].push_back(entry);
+            effects = SceneEffect::ListFromScene(one);
+        }
+        catch (const YAML::Exception &)
+        {
+            continue;
+        }
+        for (const auto &problem : effects.front().FindProblems(resourceRoot))
+        {
+            const YAML::Node where = entry[problem.setting.empty() ? "effect" : problem.setting];
+            problems.push_back({where.Mark().line + 1, "", problem.message + ".", ""});
+        }
+    }
     const auto &types = AuthorableComponentTypes();
     for (const auto &object : m_scene["scene"]["objects"])
     {
@@ -905,4 +925,155 @@ bool SceneDocument::RemoveComponent(const std::string &name, const std::string &
     m_dirty = true;
     m_error.clear();
     return true;
+}
+
+bool SceneDocument::EditEffects(const std::function<bool(std::vector<YAML::Node> &)> &edit)
+{
+    if (!m_loaded)
+    {
+        m_error = "No scene is open.";
+        return false;
+    }
+    try
+    {
+        auto candidate = YAML::Clone(m_scene);
+        SceneEffect::ListFromScene(candidate); // Throws if the list is not one that can be edited.
+        std::vector<YAML::Node> effects;
+        if (auto environment = candidate["environment"]; environment && environment["glow"])
+        {
+            YAML::Node bloom;
+            bloom["effect"] = SceneEffect::Bloom;
+            for (const auto &field : environment["glow"])
+            {
+                bloom[field.first] = field.second;
+            }
+            effects.push_back(bloom);
+            environment.remove("glow");
+            if (environment.size() == 0)
+            {
+                candidate.remove("environment");
+            }
+        }
+        for (const auto &entry : candidate["effects"])
+        {
+            effects.push_back(entry);
+        }
+        if (!edit(effects))
+        {
+            return false;
+        }
+        candidate.remove("effects");
+        for (const auto &effect : effects)
+        {
+            candidate["effects"].push_back(effect);
+        }
+        SceneEffect::ListFromScene(candidate);
+        if (YAML::Dump(m_scene) != YAML::Dump(candidate))
+        {
+            m_scene = candidate;
+            m_dirty = true;
+        }
+        m_error.clear();
+        return true;
+    }
+    catch (const YAML::Exception &error)
+    {
+        m_error = error.msg + ".";
+        return false;
+    }
+}
+
+bool SceneDocument::AddEffect(const std::string &resourceRoot, const std::string &name)
+{
+    return EditEffects([&](std::vector<YAML::Node> &effects)
+    {
+        if (const auto problems = SceneEffect{name, true, {}}.FindProblems(resourceRoot); !problems.empty())
+        {
+            m_error = problems.front().message + ".";
+            return false;
+        }
+        YAML::Node effect;
+        effect["effect"] = name;
+        effects.push_back(effect);
+        return true;
+    });
+}
+
+bool SceneDocument::RemoveEffect(size_t index)
+{
+    return EditEffects([&](std::vector<YAML::Node> &effects)
+    {
+        if (index >= effects.size())
+        {
+            m_error = "The scene has no effect at this place.";
+            return false;
+        }
+        effects.erase(effects.begin() + static_cast<std::ptrdiff_t>(index));
+        return true;
+    });
+}
+
+bool SceneDocument::MoveEffect(size_t index, size_t to)
+{
+    return EditEffects([&](std::vector<YAML::Node> &effects)
+    {
+        if (index >= effects.size() || to >= effects.size())
+        {
+            m_error = "The scene has no effect at this place.";
+            return false;
+        }
+        const YAML::Node moved = effects[index];
+        std::vector<YAML::Node> others;
+        for (size_t i = 0; i < effects.size(); ++i)
+        {
+            if (i != index)
+            {
+                others.push_back(effects[i]);
+            }
+        }
+        others.insert(others.begin() + static_cast<std::ptrdiff_t>(to), moved);
+        effects = std::move(others);
+        return true;
+    });
+}
+
+bool SceneDocument::SetEffect(const std::string &resourceRoot, size_t index, const YAML::Node &fields)
+{
+    return EditEffects([&](std::vector<YAML::Node> &effects)
+    {
+        if (index >= effects.size() || !fields.IsMap())
+        {
+            m_error = index >= effects.size() ? "The scene has no effect at this place." : "Effect settings must be a map.";
+            return false;
+        }
+        YAML::Node effect = effects[index];
+        SceneEffect asked{effect["effect"].as<std::string>(), true, {}};
+        for (const auto &field : fields)
+        {
+            const auto key = field.first.as<std::string>();
+            if (key.empty() || key == "effect")
+            {
+                m_error = "'" + key + "' is not a setting of an effect.";
+                return false;
+            }
+            const bool on = key == "enabled" && field.second.IsScalar() && field.second.as<bool>(false);
+            if (field.second.IsNull() || on)
+            {
+                effect.remove(key); // An effect in the list is on unless it says otherwise.
+                continue;
+            }
+            effect[key] = YAML::Clone(field.second);
+            if (key != "enabled")
+            {
+                asked.settings[key] = 0.0f; // Only the name matters here. ListFromScene() checks the value.
+            }
+        }
+        const auto problems = asked.settings.empty() ? std::vector<SceneEffect::Problem>() : asked.FindProblems(resourceRoot);
+        if (!problems.empty())
+        {
+            m_error = problems.front().message + ".";
+            return false;
+        }
+        return true;
+    });
 }

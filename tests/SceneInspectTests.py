@@ -77,6 +77,9 @@ assert found[-1] == "scenes/tests/Broken.yaml: 5 problems" and len(found) == 6, 
 
 with tempfile.TemporaryDirectory(prefix="imhotep-check-test-") as temporary:
     root = pathlib.Path(temporary)
+    (root / "shaders/effects").mkdir(parents=True)
+    (root / "shaders/effects/Dim.shader").write_text("uniform float amount = 0.5; // { min = 0, max = 1 }\n", encoding="utf-8")
+    (root / "shaders/effects/Sum.shader").write_text("\nuniform float amount = 1.0 + 1.0; // { }\n", encoding="utf-8")
     for text, expected in (
         ("scene:\n  objects:\n    - name: a\n    - transform: {}\n", "s.yaml:4: Every object needs a name"),
         ("scene:\n  objects:\n    - name: a\n    - name: a\n", "s.yaml:4: Authored object names must be"),
@@ -87,6 +90,11 @@ with tempfile.TemporaryDirectory(prefix="imhotep-check-test-") as temporary:
         ("scripts: [gone.lua]\nscene: { objects: [] }\n", "s.yaml:1: 'scripts' entries"),
         ("environment:\n  sun:\n    colour: 1\nscene: { objects: [] }\n", "s.yaml:3: 'sun' has no field 'colour'"),
         ("scene:\n  objects:\n    - name: a\n      components:\n        - type: RenderComponent\n", "s.yaml:5: a: RenderComponent requires a 'shader'"),
+        ("effects:\n  - effect: Dimm\nscene: { objects: [] }\n", "s.yaml:2: There is no effect 'Dimm'"),
+        ("effects:\n  - effect: Dim\n    amount: 1\n    amuont: 1\nscene: { objects: [] }\n",
+         "s.yaml:4: 'Dim' has no setting 'amuont', only amount."),
+        ("effects:\n  - effect: Dim\n    amount: much\nscene: { objects: [] }\n", "s.yaml:3: 'Dim.amount' must be a number"),
+        ("effects:\n  - effect: Sum\nscene: { objects: [] }\n", "s.yaml:2: Sum.shader line 2: write a setting as"),
     ):
         (root / "s.yaml").write_text(text, encoding="utf-8")
         result = check(root, "s.yaml")

@@ -1,6 +1,7 @@
 /** @file Glow.cpp Bright parts, blurs of growing width, and the final mix. */
 
 #include "systems/Glow.h"
+#include "systems/FullScreenPass.h"
 #include "util/Logger.h"
 #include "util/PathResolver.h"
 #include "util/Shader.h"
@@ -8,86 +9,15 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
-#include <iterator>
 
 namespace
 {
     constexpr int kMaxLevels = 8;
 
-    /// Turns off what would disturb a full-screen pass, and puts everything back at the end of the scope.
-    class FullScreenState
-    {
-    public:
-        FullScreenState()
-        {
-            for (size_t i = 0; i < std::size(kCapabilities); ++i)
-            {
-                m_enabled[i] = glIsEnabled(kCapabilities[i]);
-                glDisable(kCapabilities[i]);
-            }
-            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &m_drawFramebuffer);
-            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &m_readFramebuffer);
-            glGetIntegerv(GL_VIEWPORT, m_viewport);
-            glGetIntegerv(GL_CURRENT_PROGRAM, &m_program);
-            glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &m_vao);
-            glGetIntegerv(GL_BLEND_SRC_RGB, &m_blend[0]);
-            glGetIntegerv(GL_BLEND_DST_RGB, &m_blend[1]);
-            glGetIntegerv(GL_BLEND_SRC_ALPHA, &m_blend[2]);
-            glGetIntegerv(GL_BLEND_DST_ALPHA, &m_blend[3]);
-            glGetIntegerv(GL_ACTIVE_TEXTURE, &m_activeTexture);
-            glActiveTexture(GL_TEXTURE0);
-            glGetIntegerv(GL_TEXTURE_BINDING_2D, &m_texture0);
-            glActiveTexture(GL_TEXTURE1);
-            glGetIntegerv(GL_TEXTURE_BINDING_2D, &m_texture1);
-        }
-
-        ~FullScreenState()
-        {
-            glActiveTexture(GL_TEXTURE1);
-            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(m_texture1));
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(m_texture0));
-            glActiveTexture(static_cast<GLenum>(m_activeTexture));
-            glBlendFuncSeparate(m_blend[0], m_blend[1], m_blend[2], m_blend[3]);
-            glBindVertexArray(static_cast<GLuint>(m_vao));
-            glUseProgram(static_cast<GLuint>(m_program));
-            glViewport(m_viewport[0], m_viewport[1], m_viewport[2], m_viewport[3]);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(m_drawFramebuffer));
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(m_readFramebuffer));
-            for (size_t i = 0; i < std::size(kCapabilities); ++i)
-            {
-                m_enabled[i] ? glEnable(kCapabilities[i]) : glDisable(kCapabilities[i]);
-            }
-        }
-
-        FullScreenState(const FullScreenState &) = delete;
-        FullScreenState &operator=(const FullScreenState &) = delete;
-
-        GLuint DrawFramebuffer() const { return static_cast<GLuint>(m_drawFramebuffer); }
-
-    private:
-        static constexpr GLenum kCapabilities[] = {GL_BLEND, GL_DEPTH_TEST, GL_SCISSOR_TEST, GL_CULL_FACE};
-        GLboolean m_enabled[std::size(kCapabilities)];
-        GLint m_drawFramebuffer;
-        GLint m_readFramebuffer;
-        GLint m_viewport[4];
-        GLint m_program;
-        GLint m_vao;
-        GLint m_blend[4];
-        GLint m_activeTexture;
-        GLint m_texture0;
-        GLint m_texture1;
-    };
-
     void BindPicture(GLenum unit, GLuint texture)
     {
         glActiveTexture(unit);
         glBindTexture(GL_TEXTURE_2D, texture);
-    }
-
-    void DrawFullScreen()
-    {
-        glDrawArrays(GL_TRIANGLES, 0, 3);
     }
 }
 
@@ -116,7 +46,7 @@ bool Glow::Draw(GLuint picture, int x, int y, int width, int height, const GlowS
         return false;
     }
 
-    const FullScreenState previous;
+    const FullScreenPass previous;
     const Spread spread = SpreadFor(width, height, settings.size);
     if (!LoadShaders() || !Resize(width, height, spread.levels))
     {
@@ -138,7 +68,7 @@ bool Glow::Draw(GLuint picture, int x, int y, int width, int height, const GlowS
     m_mix->SetFloat("strength", settings.strength / blurs);
     BindPicture(GL_TEXTURE1, m_levels[0].texture);
     BindPicture(GL_TEXTURE0, picture);
-    DrawFullScreen();
+    FullScreenPass::Draw();
     return true;
 }
 
@@ -148,7 +78,7 @@ void Glow::DrawLevels(GLuint picture, const GlowSettings &settings, const Spread
     {
         glBindFramebuffer(GL_FRAMEBUFFER, level.framebuffer);
         glViewport(0, 0, level.width, level.height);
-        DrawFullScreen();
+        FullScreenPass::Draw();
     };
 
     m_bright->Use();
@@ -190,7 +120,7 @@ bool Glow::LoadShaders()
         m_bright = std::make_unique<Shader>(shaders + "GlowBright.shader");
         m_shrink = std::make_unique<Shader>(shaders + "GlowShrink.shader");
         m_grow = std::make_unique<Shader>(shaders + "GlowGrow.shader");
-        m_mix = std::make_unique<Shader>(shaders + "GlowMix.shader");
+        m_mix = std::make_unique<Shader>(shaders + "effects/Bloom.shader");
     }
     catch (const std::exception &error)
     {

@@ -32,6 +32,7 @@ int main(int argc, char *argv[])
     std::string scenePath;
     std::string renderCapturePath;
     std::string renderCaptureSelect;
+    bool renderCaptureEffects = false;
     int renderCaptureFrames = 30;
     float pixelRatio = 0.0f;
     for (int i = 1; i < argc; ++i)
@@ -53,6 +54,10 @@ int main(int argc, char *argv[])
         {
             renderCaptureSelect = argv[++i];
         }
+        else if (arg == "--render-capture-effects")
+        {
+            renderCaptureEffects = true;
+        }
         else if (arg == "--render-capture-frames" && i + 1 < argc)
         {
             renderCaptureFrames = std::atoi(argv[++i]);
@@ -70,15 +75,15 @@ int main(int argc, char *argv[])
         {
             std::cerr << "Usage: imhotep-editor [--scene <file.yaml>] [--mcp-snapshot-socket <absolute-private-socket-path>] "
                          "[--log-level <trace_l3|trace_l2|trace_l1|debug|info|warning|error|critical|off>] "
-                         "[--render-capture <file.ppm> [--render-capture-select <object name>] "
+                         "[--render-capture <file.ppm> [--render-capture-select <object name>] [--render-capture-effects] "
                          "[--render-capture-frames <1..600>]] [--simulate-pixel-ratio <1..4>]\n";
             return 2;
         }
     }
-    if ((renderCapturePath.empty() && (!renderCaptureSelect.empty() || renderCaptureFrames != 30)) ||
+    if ((renderCapturePath.empty() && (!renderCaptureSelect.empty() || renderCaptureEffects || renderCaptureFrames != 30)) ||
         renderCaptureFrames < 1 || renderCaptureFrames > 600)
     {
-        std::cerr << "--render-capture-select and --render-capture-frames (1..600) need --render-capture\n";
+        std::cerr << "--render-capture-select, -effects and -frames (1..600) need --render-capture\n";
         return 2;
     }
 
@@ -96,7 +101,8 @@ int main(int argc, char *argv[])
 
     if (!renderCapturePath.empty())
     {
-        const bool captured = editor.RunRenderCapture(renderCapturePath, renderCaptureSelect, renderCaptureFrames);
+        const bool captured = editor.RunRenderCapture(renderCapturePath, renderCaptureSelect, renderCaptureEffects,
+                                                      renderCaptureFrames);
         editor.Shutdown();
         return captured ? 0 : 1;
     }

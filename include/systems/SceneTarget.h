@@ -5,18 +5,20 @@
 
 #pragma once
 
-#include "systems/Glow.h"
+#include "systems/ScreenEffects.h"
 
 #include <glad/glad.h>
+
+#include <vector>
 
 /**
  * @brief Draws a scene with smooth edges (multisample anti-aliasing) into a rectangle of the current framebuffer
  *
  * Only the scene pays for the extra samples; UI drawn after End() does not. The finished scene also exists as one
- * plain picture before it is copied, which is where effects on the whole picture belong. Glow is one.
+ * plain picture before it is copied, which is where ScreenEffects changes it.
  *
  * @code
- * const SceneTarget::Rect area = target.Begin({0, 0, width, height}, samples, environment.glow);
+ * const SceneTarget::Rect area = target.Begin({0, 0, width, height}, samples, environment.effects, seconds);
  * glViewport(area.x, area.y, area.width, area.height); // then clear and draw the scene
  * target.End();
  * @endcode
@@ -37,18 +39,21 @@ public:
     /**
      * @brief Send drawing to the offscreen picture
      * @param destination Where End() puts the scene, in pixels of the framebuffer bound now
-     * @param samples Samples per pixel, up to what the driver offers. Below 2 and without glow, the scene is drawn
+     * @param samples Samples per pixel, up to what the driver offers. Below 2 and without effects, the scene is drawn
      *                straight to the destination, as it is when the driver can't make the offscreen picture.
-     * @param glow Light that bright parts bleed, added in End()
+     * @param effects What End() does to the finished picture, in this order
+     * @param seconds Time for effects that move
      * @return The rectangle to draw in until End()
      */
-    Rect Begin(const Rect &destination, int samples, const GlowSettings &glow = {});
+    Rect Begin(const Rect &destination, int samples, const std::vector<SceneEffect> &effects = {}, float seconds = 0.0f);
 
     /**
      * @brief Copy the finished scene to its destination and go back to the framebuffer bound at Begin()
      * @note Changes the scissor test only during the copy. Set the viewport again before drawing more.
      */
     void End();
+
+    ScreenEffects &GetEffects() { return m_effects; }
 
     void Shutdown();
 
@@ -57,8 +62,9 @@ private:
     void Release();
 
     Rect m_destination;
-    GlowSettings m_glowSettings;
-    Glow m_glow;
+    ScreenEffects m_effects;
+    std::vector<SceneEffect> m_wanted; ///< Effects for End()
+    float m_seconds = 0.0f;
     GLint m_previousFramebuffer = 0;
     bool m_active = false;
 

@@ -34,6 +34,13 @@ configure_file(
     @ONLY
 )
 
+# Reads a scene file's environment and effects. Without OpenGL, so tools and tests build it without core.
+set(IMHOTEP_SCENE_ENVIRONMENT_SOURCES
+    "src/systems/SceneEnvironment.cpp"
+    "src/systems/SceneEffect.cpp"
+    "src/util/ShaderSettings.cpp"
+)
+
 add_library(core SHARED
     "src/Camera.cpp"
     "src/controllers/EngineCore.cpp"
@@ -46,7 +53,8 @@ add_library(core SHARED
     "src/systems/Glow.cpp"
     "src/systems/HierarchySystem.cpp"
     "src/systems/RenderSystem.cpp"
-    "src/systems/SceneEnvironment.cpp"
+    ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
+    "src/systems/ScreenEffects.cpp"
     "src/systems/ScriptFields.cpp"
     "src/systems/SceneTarget.cpp"
     "src/systems/ScriptSystem.cpp"
@@ -319,7 +327,7 @@ target_link_libraries(engine PUBLIC core)
 pybind11_add_module(imhotep_scene_session
     "src/editor/python/scene_session_bindings.cpp"
     "src/editor/SceneDocument.cpp"
-    "src/systems/SceneEnvironment.cpp"
+    ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
     "src/editor/SceneSession.cpp"
 )
 target_include_directories(imhotep_scene_session PRIVATE include ${core_INCLUDE_DIRS})
@@ -341,7 +349,9 @@ set_target_properties(imhotep PROPERTIES ENABLE_EXPORTS ON)
 set(IMHOTEP_EDITOR_SOURCES
     "src/editor/Editor.cpp"
     "src/editor/SceneViewport.cpp"
+    "src/editor/EffectSettings.cpp"
     "src/editor/ScriptPreview.cpp"
+    "src/editor/SettingControl.cpp"
     "src/editor/SelectionOutline.cpp"
     "src/editor/UITemplateManager.cpp"
     "src/editor/SceneDocument.cpp"
@@ -362,7 +372,7 @@ add_executable(imhotep-scene-inspect
     "src/mcp/SceneInspect.cpp"
     "src/mcp/SceneCheck.cpp"
     "src/editor/SceneDocument.cpp"
-    "src/systems/SceneEnvironment.cpp"
+    ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
 )
 target_include_directories(imhotep-scene-inspect PRIVATE include ${core_INCLUDE_DIRS})
 target_link_libraries(imhotep-scene-inspect PRIVATE yaml-cpp::yaml-cpp lua)
@@ -548,7 +558,9 @@ if(IMHOTEP_BUILD_TESTS)
 
     add_executable(imhotep-script-preview-tests
         "tests/ScriptPreviewTests.cpp"
+        "src/editor/EffectSettings.cpp"
         "src/editor/ScriptPreview.cpp"
+        "src/editor/SettingControl.cpp"
         "src/editor/SceneDocument.cpp"
     )
     target_link_libraries(imhotep-script-preview-tests PRIVATE imhotep_test_support core)
@@ -565,7 +577,7 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-registry-lighting-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.registry-lighting COMMAND imhotep-registry-lighting-tests)
 
-    add_executable(imhotep-scene-environment-tests "tests/SceneEnvironmentTests.cpp" "src/systems/SceneEnvironment.cpp")
+    add_executable(imhotep-scene-environment-tests "tests/SceneEnvironmentTests.cpp" ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES})
     target_include_directories(imhotep-scene-environment-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-scene-environment-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     add_test(NAME engine.scene-environment COMMAND imhotep-scene-environment-tests)
@@ -583,7 +595,7 @@ if(IMHOTEP_BUILD_TESTS)
     add_executable(imhotep-editor-scene-tests
         "tests/EditorSceneDocumentTests.cpp"
         "src/editor/SceneDocument.cpp"
-        "src/systems/SceneEnvironment.cpp"
+        ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
         "src/editor/SceneSession.cpp"
     )
     target_include_directories(imhotep-editor-scene-tests PRIVATE include ${core_INCLUDE_DIRS})
@@ -596,7 +608,7 @@ if(IMHOTEP_BUILD_TESTS)
     add_executable(imhotep-editor-scene-mutation-tests
         "tests/EditorSceneMutationTests.cpp"
         "src/editor/SceneDocument.cpp"
-        "src/systems/SceneEnvironment.cpp"
+        ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
         "src/editor/SceneSession.cpp"
     )
     target_include_directories(imhotep-editor-scene-mutation-tests PRIVATE include ${core_INCLUDE_DIRS})
@@ -626,7 +638,7 @@ if(IMHOTEP_BUILD_TESTS)
         "tests/EditorPlayTests.cpp"
         "src/editor/PlaySession.cpp"
         "src/editor/SceneDocument.cpp"
-        "src/systems/SceneEnvironment.cpp"
+        ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
         "src/editor/SceneSession.cpp"
     )
     target_include_directories(imhotep-editor-play-tests PRIVATE include ${core_INCLUDE_DIRS})
@@ -714,13 +726,13 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --glow 2 --scenario-test --scenario-seed 1 --scenario-capture-dir @OUT_DIR@ --scenario-capture-tick 4
         CAPTURE_FILE scenario-seed-1-tick-4.ppm)
 
-    # Glow on simple shapes, by numbers. Needs OpenGL, so it runs with the render tests.
-    add_executable(imhotep-glow-tests "tests/GlowTests.cpp")
-    target_link_libraries(imhotep-glow-tests PRIVATE imhotep_test_support core)
-    add_test(NAME render.glow COMMAND imhotep-glow-tests)
-    set_tests_properties(render.glow PROPERTIES LABELS render TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    # Screen effects on simple shapes, by numbers. Needs OpenGL, so it runs with the render tests.
+    add_executable(imhotep-screen-effects-tests "tests/ScreenEffectsTests.cpp" "tests/GlowTests.cpp")
+    target_link_libraries(imhotep-screen-effects-tests PRIVATE imhotep_test_support core)
+    add_test(NAME render.screen-effects COMMAND imhotep-screen-effects-tests)
+    set_tests_properties(render.screen-effects PROPERTIES LABELS render TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
     if(NOT APPLE AND NOT WIN32)
-        set_tests_properties(render.glow PROPERTIES
+        set_tests_properties(render.screen-effects PROPERTIES
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
     endif()
 
@@ -735,6 +747,16 @@ if(IMHOTEP_BUILD_TESTS)
         TARGET imhotep
         ARGS --config ../res/conf/graphics_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 160
         CAPTURE_FILE demo.png)
+
+    # Bloom and then an old TV, on a scene that is only shapes. Game and editor.
+    imhotep_add_render_test(effects-demo
+        TARGET imhotep
+        ARGS --config ../res/conf/effects_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 60
+        CAPTURE_FILE demo.png)
+    imhotep_add_render_test(editor-effects
+        TARGET imhotep-editor
+        ARGS --scene ../res/scenes/tests/EffectsDemo.yaml --render-capture @OUT_DIR@/editor.ppm --render-capture-effects
+        CAPTURE_FILE editor.ppm)
 
     # VaporQube's ground and sky with the "peaks" terrain. The default "folds" are in vaporqube-scenario.
     imhotep_add_render_test(terrain-peaks

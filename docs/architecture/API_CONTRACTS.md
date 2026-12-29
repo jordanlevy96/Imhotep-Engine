@@ -46,20 +46,6 @@ environment:
   exposure: 0.65                                # brightness of all lit objects
 ```
 
-`glow` in the same block makes bright parts of the scene bleed light, like neon. It is off without the block:
-
-```yaml
-environment:
-  glow:
-    strength: 1.0     # how much light is added, 0 for none
-    threshold: 0.9    # brightness on screen where glowing starts, 0 to 1
-    size: 0.1         # how far the light reaches, as a share of the picture's height
-```
-
-- Brightness is the strongest of red, green and blue, so pure magenta or cyan counts as fully bright.
-- Glow works on the finished picture, so it can't tell objects apart: a bright sky glows too, and a dark block never does. The UI is drawn later and doesn't glow.
-- `./imhotep --glow 2` tries a strength on any scene without editing it.
-
 - Without a `sun` there is none, and ambient light is a soft gray. An unknown field or a wrong value fails the load and is reported by the [scene check](TESTING.md#scene-checks-and-play-runs) with its line.
 - The light a `Lighting` component names adds to the sun. An object with a lit shader in a `RenderComponent` gets only the sun and ambient light.
 - Colors are written as they should look on screen. The shaders add light in linear values and compress highlights so bright colors keep their hue. The sky, the ground grid, `Basic.shader` objects and the UI are not changed by light or exposure.
@@ -69,6 +55,63 @@ Smooth edges are a window setting in the game config: `window: { antiAliasing: 4
 To look at it all, from `build/`: `./imhotep --config ../res/conf/graphics_demo.yaml`.
 
 `strict: true` makes duplicate-role and missing-dependency validation fatal. Capability failures and script load/execution failures are always fatal. Contract-extraction warnings such as an unknown custom role are logged but are not promoted by strict mode.
+
+### Screen effects
+
+A scene can list effects that change its finished 3D picture, in the game and in the editor. Each one gets the picture that the one before it left. The [editor](EDITOR.md#screen-effects) adds, orders and tunes them.
+
+```yaml
+effects:
+  - effect: Bloom       # res/shaders/effects/Bloom.shader
+    strength: 1.6       # settings the scene changes; the others keep the shader's own values
+  - effect: OldTV
+    enabled: false      # in the list, but not drawn
+    glass.r: 0.8        # one channel of a color
+```
+
+| Effect | |
+|---|---|
+| `Bloom` | Bright parts bleed light, like neon. Brightness is the strongest of red, green and blue. It can't tell objects apart: a bright sky glows too, and a dark block never does |
+| `OldTV` | Curved glass, dark corners, lines, color fringes, static and a rolling band |
+
+- The UI is drawn later and has no effects.
+- A missing or broken shader is left out of the picture, and an unknown setting is ignored. The editor and the log say why, and the [scene check](TESTING.md#scene-checks-and-play-runs) finds everything but shader errors. A value that isn't a number fails the load.
+- `environment.glow`, from before this list, still works as a `Bloom` in front of it. The first change to the effects in the editor turns it into an entry.
+- `./imhotep --glow 2` tries a bloom of that strength on any scene.
+- Demo, from `build/`: `./imhotep --config ../res/conf/effects_demo.yaml`.
+
+**A new effect is one shader file** in `res/shaders/effects/`, with no C++. It then shows in the editor's list by its file name:
+
+```glsl
+#shader vertex
+#version 330 core
+#include "../include/FullScreen.glsl"
+
+#shader fragment
+#version 330 core
+in vec2 uv;                 // 0 to 1 across the picture
+out vec4 FragColor;
+uniform sampler2D picture;  // the picture so far
+uniform float time;         // game seconds, only if it moves
+
+uniform float amount = 0.5; // { label = "Amount", min = 0, max = 1, hint = "Shown below the slider." }
+
+void main()
+{
+    vec3 color = texture(picture, uv).rgb;
+    FragColor = vec4(mix(color, color.ggg, amount), 1.0);
+}
+```
+
+A `uniform` line that ends in braces is a setting. The line gives its key, type and start value, which must be plain numbers. The braces hold the rest of a [`controls` line](#script-settings), with the same fields.
+
+| Type | Shown as |
+|---|---|
+| `float`, `int` | A slider with `min` and `max`, or buttons with `options` |
+| `bool` | Off and On |
+| `vec3` | A color, as three sliders |
+
+The format isn't tied to effects (`ShaderSettings.h` reads any shader file), but only effects use it so far. An effect that needs several passes needs C++, as Bloom does (`Glow.cpp`).
 
 ### Terrain
 
