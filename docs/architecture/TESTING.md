@@ -56,9 +56,11 @@ Golden-image tests (CTest label `render`) draw a fixed frame and compare it with
 
 | Test | Frame |
 |---|---|
+| `render.terrain-peaks` | VaporQube's sky and ground with the `peaks` terrain and the terrain sliders, frame 30 (`--config ../res/conf/terrain_demo.yaml`) |
 | `render.vaporqube-scenario` | VaporQube, seed 1, scenario tick 4 (`--scenario-test`) |
 | `render.graphics-demo` | Shapes turning over a floor under a lamp and a sun that casts shadows, tick 160 (`--config ../res/conf/graphics_demo.yaml`; run it without `--capture-frame` to watch) |
 | `render.editor-selection` | Editor with `EditorTest.yaml` open and Cube1 selected (`imhotep-editor --render-capture`) |
+| `render.editor-hidpi` | The same with 2 pixels per window unit, as on a Retina display (`--simulate-pixel-ratio 2`) |
 
 ```sh
 scripts/render-tests.sh            # build, run, compare
@@ -66,12 +68,18 @@ scripts/render-tests.sh --update   # replace the references with fresh captures 
 scripts/render-tests.sh -R editor  # extra arguments go to ctest
 ```
 
-On Linux without a display the script uses `xvfb-run`. A failure leaves `actual.png`, `diff.png` (changed pixels in magenta) and `compare.png` (reference | actual | diff) in `build/render-tests/<test>/`.
+On Linux without a display the script uses `xvfb-run`. The virtual display needs `-noreset`: without it, it restarts whenever a test closes its window, and the next window sometimes finds no display. A failure leaves `actual.png`, `diff.png` (changed pixels in magenta) and `compare.png` (reference | actual | diff) in `build/render-tests/<test>/`.
+
+`render.vaporqube-glow` is the VaporQube frame again with `--glow 2`, and `render.glow` checks glow by numbers on simple shapes. `./imhotep-glow-tests -ns -tc="Cost*"` (from `build/`) prints what glow costs per frame on your machine.
 
 - **References per platform**: `tests/render/references/<linux|macos|windows>/<test>.png`. macOS draws with a different GPU, fonts and Retina scale, so its frames can't match Linux's. A platform with no reference yet reports the test as skipped; run `--update` there once and commit the images.
 - **Linux uses software OpenGL** (Mesa llvmpipe, forced through `LIBGL_ALWAYS_SOFTWARE`), the same renderer as CI, so results don't depend on the local GPU. Runs are pixel-exact; the default tolerance (channel change over 8 on more than 0.02% of pixels) only absorbs small driver updates.
 - **Intended visual changes** (new UI style, shader changes): run `--update` and commit the new references in the same PR, so the reviewer sees the image change.
 - **Adding a test**: give the executable a mode that draws a fixed frame and saves it (see `Editor::RunRenderCapture` and `FrameCapture`), then register it with `imhotep_add_render_test()` in `CMakeLists.txt` (`cmake/RenderTests.cmake` documents the arguments). Anything random must be seeded and time must come from fixed steps.
+
+## Editor window tests
+
+`render.editor-window` (`tests/EditorWindowTests.cpp`) opens the real editor, finds buttons by their handler and sends clicks, drags and keys through `WindowManager`'s input handlers (`SendTestMouseButton`, `SendTestKey`), then checks the editor's state. It compares no pictures. `SetSimulatedPixelRatio(2)` makes the window behave as on a Retina display, so run size and click tests at both 1 and 2. A new button or menu item needs no new test to be checked for a missing handler.
 
 ## CI
 

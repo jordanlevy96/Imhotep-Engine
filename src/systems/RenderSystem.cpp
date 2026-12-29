@@ -215,3 +215,8 @@ void RenderSystem::Update(Camera *cam, float delta)
     // The map is a frame old from here on; no shadows are better than stale ones.
     shadowView.reset();
 }
+
+const SceneEnvironment &RenderSystem::GetEnvironment()
+{
+    return environment;
+}

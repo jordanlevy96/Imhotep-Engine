@@ -1,0 +1,15 @@
+# The tiled background with nothing in front, seen from VaporQube's camera. From build/: ./imhotep --config ../res/conf/terrain_demo.yaml
+game:
+  resourcePath: ../res/
+  logPath: ../logs/terrain_demo.log
+  appName: Terrain demo
+  scenePath: scenes/tests/TerrainDemo.yaml
+  htmlPath: ui/templates/terrain.html
+  cssPath: ui/styles/terrain.css
+  luaStatePath: ui/state/terrain.lua
+  templateName: TerrainDemo
+
+window:
+  targetFPS: 60
+  windowWidth: 1400
+  windowHeight: 840

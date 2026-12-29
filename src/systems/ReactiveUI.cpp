@@ -164,6 +164,21 @@ void ReactiveUI::RenderWithLua()
 
 // === Event Handling Implementation ===
 
+namespace
+{
+    sol::table MakeEventTable(const ReactiveUI::EventData &eventData)
+    {
+        sol::table event = ScriptManager::GetInstance().GetLuaState().create_table();
+        event["x"] = eventData.x;
+        event["y"] = eventData.y;
+        event["across"] = eventData.across;
+        event["button"] = eventData.button;
+        event["elemId"] = eventData.elemId;
+        event["type"] = eventData.eventType;
+        return event;
+    }
+}
+
 void ReactiveUI::DispatchEvent(const std::string &eventType,
                                const std::string &handlerExpr,
                                const EventData &eventData)
@@ -257,19 +272,12 @@ void ReactiveUI::DispatchEvent(const std::string &eventType,
         else if (args[0] == "$event")
         {
             // Event object: handler(self, event)
-            // Create event table using ScriptManager's Lua state
-            sol::state &lua = ScriptManager::GetInstance().GetLuaState();
-            sol::table eventTable = lua.create_table();
-            eventTable["x"] = eventData.x;
-            eventTable["y"] = eventData.y;
-            eventTable["button"] = eventData.button;
-            eventTable["elemId"] = eventData.elemId;
-            eventTable["type"] = eventData.eventType;
-            result = handler(stateTable, eventTable);
+            result = handler(stateTable, MakeEventTable(eventData));
         }
         else
         {
-            // Literal arg: handler(self, arg)
+            // Literal arg: handler(self, arg, event)
+            const sol::table eventTable = MakeEventTable(eventData);
             // Try to evaluate as Lua expression in the state table context
             sol::object argValue;
             bool evaluatedSuccessfully = false;
@@ -321,7 +329,7 @@ void ReactiveUI::DispatchEvent(const std::string &eventType,
             if (evaluatedSuccessfully && argValue.valid())
             {
                 // Use the evaluated value
-                result = handler(stateTable, argValue);
+                result = handler(stateTable, argValue, eventTable);
             }
             else
             {
@@ -329,7 +337,7 @@ void ReactiveUI::DispatchEvent(const std::string &eventType,
                 try
                 {
                     int numArg = std::stoi(args[0]);
-                    result = handler(stateTable, numArg);
+                    result = handler(stateTable, numArg, eventTable);
                 }
                 catch (...)
                 {
@@ -339,7 +347,7 @@ void ReactiveUI::DispatchEvent(const std::string &eventType,
                     {
                         strArg = strArg.substr(1, strArg.length() - 2);
                     }
-                    result = handler(stateTable, strArg);
+                    result = handler(stateTable, strArg, eventTable);
                 }
             }
         }

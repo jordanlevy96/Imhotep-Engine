@@ -5,6 +5,8 @@
 
 #include "editor/SceneViewport.h"
 #include "systems/RenderSystem.h"
+#include "systems/SkyBackgroundRenderer.h"
+#include "systems/TiledBackgroundRenderer.h"
 #include "components/RenderComponent.h"
 #include "components/Lighting.h"
 #include "components/WorldTransform.h"
@@ -44,7 +46,7 @@ bool SceneViewport::Initialize(int width, int height, Camera *camera)
 
     // Update camera perspective for viewport dimensions
     m_camera->SetPerspective(45.0f, static_cast<float>(width), static_cast<float>(height));
-    m_camera->transform.Pos = glm::vec3(0.0f, 5.0f, 15.0f); // Position behind and above origin
+    m_camera->transform.Pos = DefaultCameraPosition;
 
     // Create framebuffer
     if (!CreatePickFramebuffer())
@@ -133,7 +135,7 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
         return;
     }
 
-    RenderSystem::DrawShadows(*m_camera);
+    RenderSystem::DrawShadows(*m_camera, TiledBackgroundRenderer::GetInstance().GetShadowGroundHeight());
 
     // Save scissor state before enabling
     GLboolean prevScissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
@@ -144,7 +146,8 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
     glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClearColor);
 
     // Render only within the viewport rectangle.
-    const SceneTarget::Rect area = m_sceneTarget.Begin({fbX, fbY, fbWidth, fbHeight}, m_samples);
+    const SceneTarget::Rect area = m_sceneTarget.Begin({fbX, fbY, fbWidth, fbHeight}, m_samples,
+                                                        RenderSystem::GetEnvironment().glow);
     glEnable(GL_SCISSOR_TEST);
     glViewport(area.x, area.y, area.width, area.height);
     glScissor(area.x, area.y, area.width, area.height);
@@ -180,6 +183,10 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
         LOG_INFO("Camera position: ({}, {}, {})", m_camera->transform.Pos.x, m_camera->transform.Pos.y, m_camera->transform.Pos.z);
         logged = true;
     }
+
+    // Sky and ground, when a script's preview turned them on (ScriptPreview). Same order as Game::Render.
+    SkyBackgroundRenderer::GetInstance().Render(m_camera, 0.0f);
+    TiledBackgroundRenderer::GetInstance().Render(m_camera, 0.0f);
 
     // Render scene using RenderSystem
     RenderSystem::Update(m_camera, 0.0f);

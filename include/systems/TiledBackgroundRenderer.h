@@ -14,6 +14,7 @@
 #pragma once
 
 #include "Camera.h"
+#include "systems/TerrainHeight.h"
 
 #include <glm/glm.hpp>
 
@@ -69,6 +70,8 @@ struct TiledBackgroundConfig
     //
     // Mountains are rendered by extending tile selection beyond farDistance and displacing vertices in the shader using
     // a height texture layer.
+    TerrainSource mountainSource = TerrainSource::Folds; ///< Where the heights come from (see TerrainHeight.h)
+    bool mountainOcclusion = false;     ///< Near mountains hide the ones behind them; off keeps the first look, where far ones can show through
     float mountainExtraDistance = 0.0f; ///< Extra distance beyond farDistance to render displaced terrain (world units)
     float mountainHeight = 26.0f;       ///< Peak height above planeY (world units)
     float mountainNoiseScale = 0.012f;  ///< Procedural noise scale (world units -> noise space); prefer mountainFeatureSize for tuning
@@ -113,6 +116,7 @@ public:
         int cacheHits = 0;         ///< Resolve hits this frame
         int cacheMisses = 0;       ///< Resolve misses this frame
         int evictions = 0;         ///< LRU evictions this frame
+        int heightRefreshes = 0;   ///< Height tiles refilled this frame, after a change to the mountains
     };
 
     /**
@@ -141,8 +145,10 @@ public:
     void Shutdown();
 
     /**
-     * @brief Configure renderer (recreates GPU cache if needed)
+     * @brief Configure renderer, rebuilding only what the change needs
      * @param config New configuration
+     * @note Cheap enough to call every frame. Most settings are only shader inputs. Settings that shape the mountains
+     *       refill the height tiles in view, on every core. Tile sizes and counts rebuild the whole cache.
      */
     void Configure(const TiledBackgroundConfig &config);
 
@@ -207,6 +213,17 @@ private:
     int ResolveTileLayer(const TileKey &key, bool &outIsNew);
 
     void UploadPendingTiles();
+    void UploadHeights(int slot, const std::vector<std::uint16_t> &heights) const;
+    void RefreshHeights(Camera *camera);
+    void BuildTerrainHeights();
+
+    /// How far ahead of the camera a tile starts and ends, in world units.
+    struct TileSpan
+    {
+        float start = 0.0f;
+        float end = 0.0f;
+    };
+    TileSpan SpanAhead(const TileKey &key, const Camera &camera) const;
     void GenerateTileRGBA8(const TileKey &key, std::vector<std::uint8_t> &outPixels) const;
     void GenerateTileHeightR16(const TileKey &key, std::vector<std::uint16_t> &outPixels) const;
 
@@ -221,9 +238,11 @@ private:
         TileKey key{};
         std::uint64_t lastUsedFrame = 0;
         bool uploaded = false;
+        bool heightsStale = false; ///< Uploaded with heights from before the last change to the mountains
     };
 
     TiledBackgroundConfig m_config{};
+    TerrainHeights m_terrainHeights; ///< Built from m_config
 
     bool m_initialized = false;
     bool m_cacheDirty = true;

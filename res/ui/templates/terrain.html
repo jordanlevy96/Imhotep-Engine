@@ -1,36 +1,26 @@
+<!DOCTYPE html>
 <html>
 <head>
-    <link rel="stylesheet" href="../styles/terrain.css">
+    <!-- CSS_PLACEHOLDER -->
 </head>
 <body>
-    <div class="stats-panel">
-        <div class="title">Terrain Test</div>
-        <div class="stat-row">
-            <span class="label">FPS:</span>
-            <span class="value">{{ fps }}</span>
+    <div class="panel">
+        <div class="bar">
+            <div v-for="look in data.looks" class="button" :class="{on: look.name == data.look}" @click="pick(look.name)">{{ look.label }}</div>
+            <div class="button save" @click="save">Save as mine</div>
+            <div class="note">{{ data.note }}</div>
+            <div class="fps">{{ data.fps }} FPS</div>
         </div>
-        <div class="stat-row">
-            <span class="label">Frame Time:</span>
-            <span class="value">{{ frameTime }}ms</span>
-        </div>
-        <div class="divider"></div>
-        <div class="stat-row">
-            <span class="label">CPU Tiles:</span>
-            <span class="value">{{ cpuTiles }}</span>
-        </div>
-        <div class="stat-row">
-            <span class="label">GPU Slots:</span>
-            <span class="value">{{ gpuSlots }}</span>
-        </div>
-        <div class="divider"></div>
-        <div class="controls">
-            <div>WASD - Move</div>
-            <div>Right Click + Mouse - Look</div>
-            <div>Scroll - Height</div>
-            <div>T - Wireframe</div>
-            <div>P - Print Stats</div>
-            <div>H - Test Height Edit</div>
-            <div>ESC - Quit</div>
+        <div v-for="slider in data.sliders" class="slider">
+            <div class="label">{{ slider.label }}</div>
+            <div class="value">{{ slider.value }}</div>
+            <div class="track" @mousedown="grab(slider.key)" @mousemove="drag($event)" @mouseup="release">
+                <div class="rail">
+                    <div class="fill" style="width: {{ slider.percent }}%;"></div>
+                    <div class="knob" style="left: {{ slider.percent }}%;"></div>
+                </div>
+            </div>
+            <div class="hint">{{ slider.hint }}</div>
         </div>
     </div>
 </body>

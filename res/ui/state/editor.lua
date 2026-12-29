@@ -1,6 +1,37 @@
 -- Editor UI state
 -- Restructured to match standard LuaUIState format (data + methods)
 
+-- The menu bar. To add an item, add a line. Each item has a unique id, a label, and any of:
+--   action, arg  method to call, and its argument
+--   view, tab    view to switch to, and sidebar tab to show in it
+--   key          shortcut to show (the key itself is handled in Editor::HandleEditorInput)
+--   needs        {group, field} under data that must be true, or the item is off
+local menus = {
+    { id = "file", label = "File", items = {
+        { id = "new", label = "New scene", action = "newScene", view = "scene", tab = "scene" },
+        { id = "open", label = "Open scene path", action = "openScene", key = "O", view = "scene", tab = "scene" },
+        { id = "save", label = "Save", action = "saveScene", key = "S" },
+        { id = "saveAs", label = "Save as scene path", action = "saveSceneAs", view = "scene", tab = "scene" },
+        { id = "quit", label = "Quit", action = "requestQuit", key = "Q" },
+    } },
+    { id = "edit", label = "Edit", items = {
+        { id = "undo", label = "Undo", action = "undoScene", key = "Z", needs = { "scene", "canUndo" } },
+        { id = "redo", label = "Redo", action = "redoScene", key = "Y", needs = { "scene", "canRedo" } },
+    } },
+    { id = "view", label = "View", items = {
+        { id = "viewScene", label = "Scene", view = "scene" },
+        { id = "viewUI", label = "UI templates", view = "ui" },
+        { id = "fontUp", label = "Larger text", action = "increaseFont" },
+        { id = "fontDown", label = "Smaller text", action = "decreaseFont" },
+    } },
+    { id = "tools", label = "Tools", items = {
+        { id = "play", label = "Play saved scene", action = "startScenePlay", view = "scene", tab = "game" },
+        { id = "stop", label = "Stop play", action = "stopScenePlay", needs = { "play", "running" } },
+        { id = "gameConfig", label = "Game configuration", view = "scene", tab = "game" },
+        { id = "modules", label = "Lua modules", view = "scene", tab = "modules" },
+    } },
+}
+
 return {
     -- Data section: reactive values that drive the UI template
     data = {
@@ -9,7 +40,13 @@ return {
         focusedField = "",
         cursorPos = 0,
 
+        menus = menus,
+        openMenu = "",         -- id of the open menu, or ""
+        commandKey = "Ctrl",   -- set to "Cmd" on macOS by Editor::LoadEditorUI
+        quitDialog = false,    -- asking what to do with unsaved changes before quitting
+
         layout = {
+            maxPanelWidth = 600,   -- set from the window's width, so side panels leave room for the scene
             leftWidth = 240,
             inspectorWidth = 320
         },
@@ -39,10 +76,6 @@ return {
             luaShader = "",
             luaModel = "",
             assignmentMode = "mesh",
-            hasFlyingProps = false,
-            propertyIndex = 0,
-            propertyName = "models",
-            propertyValue = "",
             sidebarTab = "scene",
             modulePage = 0,
             modulePath = "",
@@ -56,7 +89,20 @@ return {
             dirty = false,
             error = ""
         },
+        -- Settings of the selected object's script. Editor::UpdateControls fills all from the script's controls list.
+        controls = {
+            all = {},
+            groups = {},
+            group = "",        -- the group that shows
+            visible = {},      -- its settings from first + 1 on (the mouse wheel moves it)
+            first = 0,
+            editing = "",      -- key of the setting being typed
+            text = "",         -- what is typed so far
+            error = ""
+        },
         entities = {},
+        visibleEntities = {},  -- entities from firstEntity + 1 on (the mouse wheel moves it)
+        firstEntity = 0,
         selectedEntityId = nil,
         selectedEntityName = "",
         inspector = {
@@ -101,6 +147,24 @@ return {
     -- Methods section: event handlers called from UI interactions
     -- Note: C++ code may add additional handlers (e.g., selectEntity) at runtime
     methods = {
+        -- Panel width as drawn: what the user dragged it to, unless the window is too narrow for that.
+        panelWidth = function(self, width)
+            return math.min(width, self.data.layout.maxPanelWidth)
+        end,
+
+        refreshEntityList = function(self)
+            local data = self.data
+            data.firstEntity = math.max(0, math.min(data.firstEntity, #data.entities - 1))
+            data.visibleEntities = {}
+            for i = data.firstEntity + 1, #data.entities do
+                table.insert(data.visibleEntities, data.entities[i])
+            end
+        end,
+        scrollEntities = function(self, rows)
+            self.data.firstEntity = self.data.firstEntity + rows
+            self.methods.refreshEntityList(self)
+        end,
+
         refreshModulePage = function(self)
             local scene = self.data.scene
             local lastPage = math.max(0, math.ceil(#scene.modules / 5) - 1)
@@ -130,16 +194,81 @@ return {
             self.data.scene.assignmentMode = mode
         end,
 
+        -- Another object is selected: show its settings if it has any.
+        startControls = function(self)
+            local scene = self.data.scene
+            if #self.data.controls.all > 0 then
+                scene.assignmentMode = "settings"
+            elseif scene.assignmentMode == "settings" then
+                scene.assignmentMode = "mesh"
+            end
+            self.data.controls.group = ""
+        end,
+        refreshControls = function(self)
+            local controls = self.data.controls
+            local known = {}
+            controls.groups = {}
+            for _, control in ipairs(controls.all) do
+                if not known[control.group] then
+                    known[control.group] = true
+                    table.insert(controls.groups, control.group)
+                end
+            end
+            if not known[controls.group] then
+                controls.group = controls.groups[1] or ""
+                controls.first = 0
+            end
+            local shown = {}
+            for _, control in ipairs(controls.all) do
+                if control.group == controls.group then table.insert(shown, control) end
+            end
+            controls.first = math.max(0, math.min(controls.first, #shown - 1))
+            controls.visible = {}
+            for i = controls.first + 1, #shown do table.insert(controls.visible, shown[i]) end
+        end,
+        showControlGroup = function(self, group)
+            self.methods.focusInput(self, "")
+            self.data.controls.group = group
+            self.data.controls.first = 0
+            self.methods.refreshControls(self)
+        end,
+        scrollControls = function(self, rows)
+            self.data.controls.first = self.data.controls.first + rows
+            self.methods.refreshControls(self)
+        end,
+
         setActiveView = function(self, viewName)
             self.data.activeView = viewName
         end,
 
-        toggleView = function(self)
-            if self.data.activeView == "scene" then
-                self.data.activeView = "ui"
-            else
-                self.data.activeView = "scene"
+        toggleMenu = function(self, menuId)
+            self.data.openMenu = self.data.openMenu ~= menuId and menuId or ""
+        end,
+
+        closeMenu = function(self)
+            self.data.openMenu = ""
+        end,
+
+        runMenuItem = function(self, itemId)
+            for _, menu in ipairs(self.data.menus) do
+                for _, item in ipairs(menu.items) do
+                    if item.id == itemId then
+                        if item.needs and not self.data[item.needs[1]][item.needs[2]] then return end
+                        self.data.openMenu = ""
+                        if item.view then self.methods.setActiveView(self, item.view) end
+                        if item.tab then self.methods.setSceneSidebarTab(self, item.tab) end
+                        if item.action then self.methods[item.action](self, item.arg) end
+                        return
+                    end
+                end
             end
+        end,
+
+        selectTemplate = function(self, name)
+            self.data.uiEditor.currentTemplate = name
+            self.data.uiEditor.errorMessage = ""
+            self.data.uiEditor.activeTab = "html"
+            if name ~= "" then self.methods.loadTemplate(self) end
         end,
 
         noop = function(self)
@@ -158,14 +287,14 @@ return {
             self.data.resizing.active = true
             self.data.resizing.target = "left"
             self.data.resizing.startX = event.x
-            self.data.resizing.startLeftWidth = self.data.layout.leftWidth
+            self.data.resizing.startLeftWidth = self.methods.panelWidth(self, self.data.layout.leftWidth)
         end,
 
         beginResizeInspector = function(self, event)
             self.data.resizing.active = true
             self.data.resizing.target = "inspector"
             self.data.resizing.startX = event.x
-            self.data.resizing.startInspectorWidth = self.data.layout.inspectorWidth
+            self.data.resizing.startInspectorWidth = self.methods.panelWidth(self, self.data.layout.inspectorWidth)
         end,
 
         onMouseMove = function(self, event)
@@ -177,10 +306,10 @@ return {
 
             if self.data.resizing.target == "left" then
                 local newWidth = self.data.resizing.startLeftWidth + dx
-                self.data.layout.leftWidth = math.max(160, math.min(newWidth, 500))
+                self.data.layout.leftWidth = self.methods.panelWidth(self, math.max(160, math.min(newWidth, 500)))
             elseif self.data.resizing.target == "inspector" then
                 local newWidth = self.data.resizing.startInspectorWidth - dx
-                self.data.layout.inspectorWidth = math.max(200, math.min(newWidth, 600))
+                self.data.layout.inspectorWidth = self.methods.panelWidth(self, math.max(200, math.min(newWidth, 600)))
             end
         end,
 
@@ -213,6 +342,12 @@ return {
 
         onMenuHover = function(self, menuName)
             self.data.hovered.menuItem = menuName
+            -- With a menu open, moving along the bar opens the next one.
+            if self.data.openMenu ~= "" then
+                for _, menu in ipairs(self.data.menus) do
+                    if menu.id == menuName then self.data.openMenu = menuName end
+                end
+            end
         end,
 
         onMenuLeave = function(self)

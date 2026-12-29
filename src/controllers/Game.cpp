@@ -36,6 +36,13 @@ bool Game::Initialize(const std::string& configPath)
         return false;
     }
 
+    if (m_glowStrength)
+    {
+        SceneEnvironment environment = RenderSystem::GetEnvironment();
+        environment.glow.strength = *m_glowStrength;
+        RenderSystem::SetEnvironment(environment);
+    }
+
     // Get references to subsystems
     windowManager = m_core.GetWindowManager();
     htmlRenderer = m_core.GetHTMLRenderer();
@@ -354,7 +361,8 @@ void Game::Render()
     const glm::ivec2 framebuffer = windowManager->GetFramebufferSize();
     RenderSystem::DrawShadows(*cam, TiledBackgroundRenderer::GetInstance().GetShadowGroundHeight());
     glViewport(0, 0, framebuffer.x, framebuffer.y);
-    m_sceneTarget.Begin({0, 0, framebuffer.x, framebuffer.y}, conf.AntiAliasing);
+    m_sceneTarget.Begin({0, 0, framebuffer.x, framebuffer.y}, conf.AntiAliasing,
+                        RenderSystem::GetEnvironment().glow);
 
     // 0. Clear (sky is rendered as a fullscreen pass if enabled)
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);

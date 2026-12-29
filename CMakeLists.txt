@@ -43,9 +43,11 @@ add_library(core SHARED
     "src/controllers/ResourceManager.cpp"
     "src/controllers/ScriptManager.cpp"
     "src/controllers/WindowManager.cpp"
+    "src/systems/Glow.cpp"
     "src/systems/HierarchySystem.cpp"
     "src/systems/RenderSystem.cpp"
     "src/systems/SceneEnvironment.cpp"
+    "src/systems/ScriptFields.cpp"
     "src/systems/SceneTarget.cpp"
     "src/systems/ShadowMap.cpp"
     "src/systems/ShadowView.cpp"
@@ -59,6 +61,7 @@ add_library(core SHARED
     "src/systems/SceneModule.cpp"
     "src/systems/SceneContext.cpp"
     "src/systems/SceneLoader.cpp"
+    "src/systems/TerrainHeight.cpp"
     "src/systems/TiledBackgroundRenderer.cpp"
     "src/systems/SkyBackgroundRenderer.cpp"
     "src/systems/SplashScreen.cpp"
@@ -337,10 +340,10 @@ target_link_libraries(imhotep PRIVATE core)
 set_target_properties(imhotep PROPERTIES ENABLE_EXPORTS ON)
 
 # Editor executable
-add_executable(imhotep-editor
-    "src/editor/main.cpp"
+set(IMHOTEP_EDITOR_SOURCES
     "src/editor/Editor.cpp"
     "src/editor/SceneViewport.cpp"
+    "src/editor/ScriptPreview.cpp"
     "src/editor/SelectionOutline.cpp"
     "src/editor/UITemplateManager.cpp"
     "src/editor/SceneDocument.cpp"
@@ -348,6 +351,7 @@ add_executable(imhotep-editor
     "src/editor/PlaySession.cpp"
     "src/editor/EditorSnapshotIpc.cpp"
 )
+add_executable(imhotep-editor "src/editor/main.cpp" ${IMHOTEP_EDITOR_SOURCES})
 target_link_libraries(imhotep-editor PRIVATE core)
 set_target_properties(imhotep-editor PROPERTIES ENABLE_EXPORTS ON)
 target_compile_definitions(imhotep-editor PRIVATE IMHOTEP_PLAY_EXECUTABLE="$<TARGET_FILE:imhotep>")
@@ -535,6 +539,24 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-game-clock-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.game-clock COMMAND imhotep-game-clock-tests)
 
+    add_executable(imhotep-terrain-height-tests "tests/TerrainHeightTests.cpp")
+    target_link_libraries(imhotep-terrain-height-tests PRIVATE imhotep_test_support core)
+    add_test(NAME engine.terrain-height COMMAND imhotep-terrain-height-tests)
+
+    add_executable(imhotep-terrain-panel-tests "tests/TerrainPanelTests.cpp")
+    target_link_libraries(imhotep-terrain-panel-tests PRIVATE imhotep_test_support core)
+    target_compile_definitions(imhotep-terrain-panel-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    add_test(NAME engine.terrain-panel COMMAND imhotep-terrain-panel-tests)
+
+    add_executable(imhotep-script-preview-tests
+        "tests/ScriptPreviewTests.cpp"
+        "src/editor/ScriptPreview.cpp"
+        "src/editor/SceneDocument.cpp"
+    )
+    target_link_libraries(imhotep-script-preview-tests PRIVATE imhotep_test_support core)
+    target_compile_definitions(imhotep-script-preview-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    add_test(NAME editor.script-preview COMMAND imhotep-script-preview-tests)
+
     add_executable(imhotep-script-manager-shutdown-tests
         "tests/ScriptManagerShutdownTests.cpp"
     )
@@ -588,17 +610,7 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-editor-scene-mutation-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     add_test(NAME editor.scene-session-mutation COMMAND imhotep-editor-scene-mutation-tests)
 
-    add_executable(imhotep-editor-snapshot-tests
-        "tests/EditorSnapshotTests.cpp"
-        "src/editor/Editor.cpp"
-        "src/editor/SceneViewport.cpp"
-        "src/editor/SelectionOutline.cpp"
-        "src/editor/UITemplateManager.cpp"
-        "src/editor/SceneDocument.cpp"
-        "src/editor/SceneSession.cpp"
-        "src/editor/PlaySession.cpp"
-        "src/editor/EditorSnapshotIpc.cpp"
-    )
+    add_executable(imhotep-editor-snapshot-tests "tests/EditorSnapshotTests.cpp" ${IMHOTEP_EDITOR_SOURCES})
     target_include_directories(imhotep-editor-snapshot-tests PRIVATE ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-editor-snapshot-tests PRIVATE imhotep_test_support core)
     target_compile_definitions(imhotep-editor-snapshot-tests PRIVATE
@@ -703,6 +715,22 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --scenario-test --scenario-seed 1 --scenario-capture-dir @OUT_DIR@ --scenario-capture-tick 4
         CAPTURE_FILE scenario-seed-1-tick-4.ppm)
 
+    # VaporQube as in vaporqube-scenario, with neon glow. That test shows that nothing changes without it.
+    imhotep_add_render_test(vaporqube-glow
+        TARGET imhotep
+        ARGS --glow 2 --scenario-test --scenario-seed 1 --scenario-capture-dir @OUT_DIR@ --scenario-capture-tick 4
+        CAPTURE_FILE scenario-seed-1-tick-4.ppm)
+
+    # Glow on simple shapes, by numbers. Needs OpenGL, so it runs with the render tests.
+    add_executable(imhotep-glow-tests "tests/GlowTests.cpp")
+    target_link_libraries(imhotep-glow-tests PRIVATE imhotep_test_support core)
+    add_test(NAME render.glow COMMAND imhotep-glow-tests)
+    set_tests_properties(render.glow PROPERTIES LABELS render TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    if(NOT APPLE AND NOT WIN32)
+        set_tests_properties(render.glow PROPERTIES
+            ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+    endif()
+
     # Editor with the default test scene open and Cube1 selected.
     imhotep_add_render_test(editor-selection
         TARGET imhotep-editor
@@ -715,6 +743,12 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --config ../res/conf/graphics_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 160
         CAPTURE_FILE demo.png)
 
+    # VaporQube's ground and sky with the "peaks" terrain. The default "folds" are in vaporqube-scenario.
+    imhotep_add_render_test(terrain-peaks
+        TARGET imhotep
+        ARGS --config ../res/conf/terrain_demo.yaml --capture-frame @OUT_DIR@/terrain.png --capture-frames 30
+        CAPTURE_FILE terrain.png)
+
     # Play runs with a log (--play). Draws nothing, but loading needs OpenGL, so it runs with the render tests.
     if(Python3_Interpreter_FOUND)
         add_test(NAME render.play-runs
@@ -725,6 +759,27 @@ if(IMHOTEP_BUILD_TESTS)
             set_tests_properties(render.play-runs PROPERTIES
                 ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
         endif()
+    endif()
+
+    # The same editor as on a Retina/HiDPI display: an 800x450 window with 2 pixels per unit.
+    imhotep_add_render_test(editor-hidpi
+        TARGET imhotep-editor
+        ARGS --render-capture @OUT_DIR@/editor.ppm --render-capture-select Cube1 --simulate-pixel-ratio 2
+        CAPTURE_FILE editor.ppm)
+
+    # The editor in a real window, driven with test mouse and keyboard input. Compares state, not pixels.
+    add_executable(imhotep-editor-window-tests "tests/EditorWindowTests.cpp" ${IMHOTEP_EDITOR_SOURCES})
+    target_include_directories(imhotep-editor-window-tests PRIVATE ${core_INCLUDE_DIRS})
+    target_link_libraries(imhotep-editor-window-tests PRIVATE imhotep_test_support core)
+    target_compile_definitions(imhotep-editor-window-tests PRIVATE
+        IMHOTEP_PLAY_EXECUTABLE="$<TARGET_FILE:imhotep>")
+    add_dependencies(imhotep-editor-window-tests imhotep)
+    add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests)
+    set_tests_properties(render.editor-window PROPERTIES
+        LABELS render TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    if(NOT APPLE AND NOT WIN32)
+        set_tests_properties(render.editor-window PROPERTIES
+            ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
     endif()
 
     # MCP feedback tools end to end: game --capture-frame, and live Editor screenshots and timings

@@ -36,6 +36,9 @@
 class RenderSystem
 {
 public:
+    /// What the last SetEnvironment() set
+    static const SceneEnvironment &GetEnvironment();
+
     /**
      * @brief Render all entities with RenderComponent or Lighting components
      * @param cam Camera providing view and projection matrices
