@@ -1040,7 +1040,16 @@ bool SceneDocument::RemoveEffect(size_t index)
             m_error = "The scene has no effect at this place.";
             return false;
         }
-        effects.erase(effects.begin() + static_cast<std::ptrdiff_t>(index));
+        // Built anew: assigning one YAML::Node to another changes what it refers to, so erase() would mix up the list.
+        std::vector<YAML::Node> others;
+        for (size_t i = 0; i < effects.size(); ++i)
+        {
+            if (i != index)
+            {
+                others.push_back(effects[i]);
+            }
+        }
+        effects = std::move(others);
         return true;
     });
 }
@@ -1054,17 +1063,24 @@ bool SceneDocument::MoveEffect(size_t index, size_t to)
             m_error = "The scene has no effect at this place.";
             return false;
         }
-        const YAML::Node moved = effects[index];
-        std::vector<YAML::Node> others;
+        // Built anew, for the reason in RemoveEffect: insert() would assign nodes too.
+        std::vector<YAML::Node> reordered;
         for (size_t i = 0; i < effects.size(); ++i)
         {
             if (i != index)
             {
-                others.push_back(effects[i]);
+                if (reordered.size() == to)
+                {
+                    reordered.push_back(effects[index]);
+                }
+                reordered.push_back(effects[i]);
             }
         }
-        others.insert(others.begin() + static_cast<std::ptrdiff_t>(to), moved);
-        effects = std::move(others);
+        if (reordered.size() < effects.size())
+        {
+            reordered.push_back(effects[index]);
+        }
+        effects = std::move(reordered);
         return true;
     });
 }

@@ -443,6 +443,51 @@ TEST_CASE_FIXTURE(AuthoringFixture, "Screen effects can be added, tuned, reorder
     CHECK_MESSAGE(YAML::Dump(authoring.Snapshot()) == before, "a scene without effects must not keep an empty list");
 }
 
+TEST_CASE_FIXTURE(AuthoringFixture, "Moving or removing one of many effects keeps every other one")
+{
+    fs::create_directories(resources / "shaders/effects");
+    std::vector<std::string> start;
+    for (const std::string name : {"A", "B", "C", "D", "E", "F"})
+    {
+        WriteFile(resources / "shaders/effects" / (name + ".shader"), "");
+        REQUIRE(authoring.AddEffect(res, name));
+        start.push_back(name);
+        const auto names = [&]()
+        {
+            std::vector<std::string> list;
+            for (const auto &effect : authoring.GetEffects())
+            {
+                list.push_back(effect.name);
+            }
+            return list;
+        };
+        for (size_t from = 0; from < start.size(); ++from)
+        {
+            CAPTURE(start.size());
+            CAPTURE(from);
+            auto expected = start;
+            expected.erase(expected.begin() + from);
+            REQUIRE(authoring.RemoveEffect(from));
+            CHECK(names() == expected);
+            REQUIRE(authoring.Undo());
+            for (size_t to = 0; to < start.size(); ++to)
+            {
+                if (to == from)
+                {
+                    continue;
+                }
+                CAPTURE(to);
+                auto moved = expected;
+                moved.insert(moved.begin() + to, start[from]);
+                REQUIRE(authoring.MoveEffect(from, to));
+                CHECK(names() == moved);
+                REQUIRE(authoring.Undo());
+            }
+        }
+        CHECK(names() == start);
+    }
+}
+
 TEST_CASE_FIXTURE(AuthoringFixture, "Wrong changes to effects are refused with a reason and leave the scene alone")
 {
     fs::create_directories(resources / "shaders/effects");
