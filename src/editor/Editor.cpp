@@ -374,14 +374,16 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     };
     methods["selectGameConfig"] = [this](sol::table)
     {
-        const auto path = m_reactiveUI->GetLuaState()->GetValue("data.play.configPath");
-        m_playSession.SelectConfig(conf.ResourcePath, path.is<std::string>() ? path.as<std::string>() : "");
+        SelectGameConfig();
         UpdatePlayStatus();
     };
     methods["startScenePlay"] = [this](sol::table)
     {
-        m_playSession.Start(m_sceneSession.GetPath(), m_sceneSession.IsDirty(),
-                            IMHOTEP_PLAY_EXECUTABLE, std::filesystem::current_path().string());
+        if (SelectGameConfig())
+        {
+            m_playSession.Start(m_sceneSession.GetPath(), m_sceneSession.IsDirty(),
+                                IMHOTEP_PLAY_EXECUTABLE, std::filesystem::current_path().string());
+        }
         UpdatePlayStatus();
     };
     methods["stopScenePlay"] = [this](sol::table)
@@ -1828,6 +1830,7 @@ void Editor::UpdateInspector()
         luaState->SetValue("data.selectedEntityName", "");
         luaState->SetValue("data.scene.script", "");
         luaState->SetValue("data.scene.shader", "");
+        luaState->SetValue("data.scene.shaderProblem", "");
         luaState->SetValue("data.scene.model", "");
         luaState->SetValue("data.scene.luaShader", "");
         luaState->SetValue("data.scene.luaModel", "");
@@ -1849,6 +1852,10 @@ void Editor::UpdateInspector()
     LOG_INFO("[Editor] UpdateInspector: setting selectedEntityId to {}", static_cast<uint32_t>(m_selectedEntityId));
     luaState->SetValue("data.selectedEntityId", static_cast<uint32_t>(m_selectedEntityId));
     luaState->SetValue("data.selectedEntityName", entityName);
+    luaState->SetValue("data.scene.shaderProblem",
+                       m_registry->HasComponent<RenderComponent>(m_selectedEntityId)
+                           ? RenderSystem::FindShaderProblem(m_registry->GetComponent<RenderComponent>(m_selectedEntityId))
+                           : std::string());
 
     if (m_registry->HasComponent<Transform>(m_selectedEntityId))
     {
@@ -2729,6 +2736,17 @@ void Editor::ToggleSceneCapability(const std::string &name)
     const bool current = capabilities && capabilities[name] ? capabilities[name].as<bool>() : false;
     m_sceneSession.SetCapability(name, !current);
     UpdateSceneStatus();
+}
+
+bool Editor::SelectGameConfig()
+{
+    const auto shown = m_reactiveUI->GetLuaState()->GetValue("data.play.configPath");
+    const std::string path = shown.is<std::string>() ? shown.as<std::string>() : "";
+    if (!path.empty() && path == m_playSession.GetConfigPath())
+    {
+        return true; // Start() reads it again.
+    }
+    return m_playSession.SelectConfig(conf.ResourcePath, path);
 }
 
 void Editor::UpdatePlayStatus()

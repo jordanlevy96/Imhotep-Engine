@@ -860,12 +860,12 @@
                 <div class="tabs"><span class="tab" v-bind:class="data.scene.sidebarTab == 'scene' and 'active' or ''" @click="setSceneSidebarTab('scene')">Scene</span>
                     <span class="tab" v-bind:class="data.scene.sidebarTab == 'game' and 'active' or ''" @click="setSceneSidebarTab('game')">Game</span>
                     <span class="tab" v-bind:class="data.scene.sidebarTab == 'modules' and 'active' or ''" @click="setSceneSidebarTab('modules')">Modules</span></div>
-                <div class="ui-editor-error" v-if="data.scene.error">{{ data.scene.error }}</div>
+                <div class="ui-editor-error" v-if="data.scene.error and data.scene.sidebarTab ~= 'scene'">{{ data.scene.error:gsub('/', '/\n') }}</div>
                 <div v-if="data.scene.sidebarTab == 'game'">
                 <h3>Game configuration</h3>
                 <div class="hint">Resource paths are relative to res/.</div>
                 <div class="inspector-input" @click="focusInput('data.play.configPath')">
-                    <span v-if="data.focusedField == 'data.play.configPath'">{{ data.inspectorDisplay }}</span>
+                    <span v-if="data.focusedField == 'data.play.configPath'">{{ data.inspectorDisplay:gsub('/', '/\n') }}</span>
                     <span v-if="data.focusedField ~= 'data.play.configPath'">{{ data.play.configPath:gsub('/', '/\n') }}</span>
                 </div>
                 <div class="btn-row"><span class="btn" @click="selectGameConfig">Use Configuration</span></div>
@@ -877,8 +877,8 @@
                 <div v-if="data.scene.sidebarTab == 'modules'">
                 <h3>Shared Lua modules</h3>
                 <div class="inspector-input" @click="focusInput('data.scene.modulePath')">
-                    <span v-if="data.focusedField == 'data.scene.modulePath'">{{ data.inspectorDisplay }}</span>
-                    <span v-if="data.focusedField ~= 'data.scene.modulePath'">{{ data.scene.modulePath }}</span>
+                    <span v-if="data.focusedField == 'data.scene.modulePath'">{{ data.inspectorDisplay:gsub('/', '/\n') }}</span>
+                    <span v-if="data.focusedField ~= 'data.scene.modulePath'">{{ data.scene.modulePath:gsub('/', '/\n') }}</span>
                 </div>
                 <div class="btn-row"><span class="btn" @click="addSceneModule">Add Module</span></div>
                 <div v-for="module in data.scene.visibleModules" class="list-item">
@@ -905,7 +905,7 @@
                     <span v-if="data.scene.dirty" class="btn danger" @click="discardAndNewScene">Discard and New</span></div>
                 <div class="field-label">Scene path</div>
                 <div class="inspector-input" @click="focusInput('data.scene.path')">
-                    <span v-if="data.focusedField == 'data.scene.path'">{{ data.inspectorDisplay }}</span>
+                    <span v-if="data.focusedField == 'data.scene.path'">{{ data.inspectorDisplay:gsub('/', '/\n') }}</span>
                     <span v-if="data.focusedField ~= 'data.scene.path'">{{ data.scene.path:gsub('/', '/\n') }}</span>
                 </div>
                 <div class="btn-row"><span class="btn" @click="openScene">Open</span>
@@ -916,7 +916,7 @@
                 <div v-if="data.scene.dirty" class="status">Unsaved scene changes
                     <span class="btn danger" @click="discardAndOpenScene">Discard and Open</span></div>
                 <div class="path">{{ data.scene.currentPath:gsub('/', '/\n') }}</div>
-                <div class="ui-editor-error" v-if="data.scene.error">{{ data.scene.error }}</div>
+                <div class="ui-editor-error" v-if="data.scene.error">{{ data.scene.error:gsub('/', '/\n') }}</div>
                 <div class="hint">The scene view shows objects, sky and ground. Scripts add the rest when the game runs.</div>
                 <h3>Scene Hierarchy</h3>
                 <div class="field-label">New object name</div>
@@ -1001,6 +1001,7 @@
                             <span v-if="data.focusedField ~= 'data.scene.model'">{{ data.scene.model }}</span>
                         </div>
                         <span class="btn primary block" @click="assignSceneMesh">Assign Mesh</span>
+                        <div v-if="data.scene.shaderProblem ~= ''" class="ui-editor-error">{{ data.scene.shaderProblem }}</div>
                     </div>
                     <div v-if="data.scene.assignmentMode == 'lua'">
                         <div class="field-label">Lua script (relative to res/)</div>

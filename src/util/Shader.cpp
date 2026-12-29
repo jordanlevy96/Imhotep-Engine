@@ -136,7 +136,7 @@ static unsigned int linkShaders(unsigned int vertexShader, unsigned int fragment
     return id;
 }
 
-Shader::Shader(const std::string &filepath)
+Shader::Shader(const std::string &filepath) : path(filepath)
 {
     ShaderProgramSource source = parseShader(filepath);
     unsigned int vertexShader = 0;
