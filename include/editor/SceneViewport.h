@@ -53,6 +53,9 @@ public:
      */
     void SetSelectedEntity(EntityID entityId) { m_selectedEntityId = entityId; }
 
+    /// Entities to highlight together with the selected one: what its script shows in the editor
+    void SetSelectedParts(std::vector<EntityID> parts) { m_selectedParts = std::move(parts); }
+
     /// Set the selection outline's color and width (width in window points)
     void SetSelectionStyle(const SelectionOutlineStyle &style) { m_selectionStyle = style; }
 
@@ -181,6 +184,7 @@ private:
 
     // Selection state
     EntityID m_selectedEntityId = ENTITY_NULL;  ///< Entity to highlight in viewport
+    std::vector<EntityID> m_selectedParts;      ///< Outlined with it
     SelectionOutline m_selectionOutline;        ///< Draws the selected entity's outline
     SelectionOutlineStyle m_selectionStyle;     ///< Outline color and width (window points)
     ScreenLines m_screenLines;

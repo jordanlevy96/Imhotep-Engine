@@ -61,7 +61,7 @@ An object whose Lua script lists its settings gets a Settings tab in the inspect
 - Save writes the value to the object's component in the scene file. Reset takes it out again, so the script's own value counts.
 - The mouse wheel over the inspector scrolls a long group.
 
-The scene view shows sky and ground, because their scripts ask for it with `editorPreview`. It shows nothing else that scripts add when the game runs, such as VaporQube's playing field and flying shapes.
+The scene view also shows what scripts make, if the script has a [preview](API_CONTRACTS.md#script-previews): in VaporQube the sky, the ground, the board with a few blocks and the flying shapes. They stand still, are never saved in the scene, and change with the object's settings. Click any of them to select the object whose script made it.
 
 ## Saving
 

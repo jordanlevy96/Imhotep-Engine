@@ -122,8 +122,12 @@ private:
     void EndObjectDrag();
     /// Hands the selected object's arrows and rings to the viewport.
     void ShowHandles();
-    /// What the view turns around and zooms to: the selected object, or else the middle of the scene.
+    /// What the view turns around and zooms to: the selected object, or else where most of the scene is.
     glm::vec3 GetViewTarget() const;
+    /// What the scene view draws for an object: its own mesh and what its script made.
+    std::vector<EntityID> GetShownParts(EntityID authored) const;
+    /// Around all of that, for the selected object.
+    SceneViewport::Ball GetSelectedBall() const;
     void LookAtSelected();
     /// Back to where the scene opened: its editorCamera, or the usual place.
     void ResetView();
@@ -132,7 +136,9 @@ private:
     /// An object is selected and the inspector shows it.
     bool IsObjectShown() const;
     void SelectEntity(EntityID entityId);
-    /// Selects what someone clicked on, and shows it in the inspector.
+    /// The scene's object that an entity stands for: the object itself, or the one whose script made it.
+    EntityID GetAuthoredEntity(EntityID entityId) const;
+    /// Selects what someone clicked on, and shows it in the inspector. What a script created stands for its object.
     void PickEntity(EntityID entityId);
     void UpdateInspector();
     void ApplyInspectorEdits();
@@ -181,6 +187,10 @@ private:
     bool ApplyTypedText();
     /// Puts the camera where the scene file wants the editor to look from.
     void PlaceCamera();
+    /// Where the scene file wants the editor to look from, which is where its game does.
+    glm::vec3 GetSceneCamera() const;
+    /// Shows what the scene's scripts have for the scene view, as the scene is now.
+    void ShowScripts();
     // Swap authored preview entities only after the session accepts the candidate.
     bool ApplySceneOperation(const std::function<bool(const SceneSession::PreparePreview &)> &operation,
                              const std::string &selectedName = "");
