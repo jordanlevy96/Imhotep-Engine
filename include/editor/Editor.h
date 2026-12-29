@@ -150,6 +150,8 @@ private:
     // Negative index adds; otherwise direction is -1/0/+1 for move up/remove/move down.
     void EditSceneModules(int index, int direction);
     void ToggleSceneCapability(const std::string &name);
+    /// Takes the configuration the Game page shows. False if it can't be used; the play status then says why.
+    bool SelectGameConfig();
     void UpdatePlayStatus();
     PlaySession m_playSession;
     SceneSession m_sceneSession;

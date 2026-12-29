@@ -84,6 +84,14 @@ public:
      */
     static void SetEnvironment(const SceneEnvironment &environment);
 
+    /**
+     * @brief Why an object's shader can't show it, in words for the user, or empty if nothing is known to be wrong
+     *
+     * Finds shaders that still read their object's place or color as uniforms, which nothing sets.
+     * Update() logs it once per shader file.
+     */
+    static std::string FindShaderProblem(const RenderComponent &object);
+
 private:
     /**
      * @brief Draw every entity with a RenderComponent, alike ones together
