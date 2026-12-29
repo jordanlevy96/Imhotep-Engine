@@ -755,6 +755,12 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --config ../res/conf/graphics_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 160
         CAPTURE_FILE demo.png)
 
+    # VaporQube's ground and sky with the "peaks" terrain. The default "folds" are in vaporqube-scenario.
+    imhotep_add_render_test(terrain-peaks
+        TARGET imhotep
+        ARGS --config ../res/conf/terrain_demo.yaml --capture-frame @OUT_DIR@/terrain.png --capture-frames 30
+        CAPTURE_FILE terrain.png)
+
     # The presets Neon glow and Old TV, on a scene that is only shapes. Game and editor.
     imhotep_add_render_test(effects-demo
         TARGET imhotep
@@ -764,12 +770,6 @@ if(IMHOTEP_BUILD_TESTS)
         TARGET imhotep-editor
         ARGS --scene ../res/scenes/tests/EffectsDemo.yaml --render-capture @OUT_DIR@/editor.ppm --render-capture-effects
         CAPTURE_FILE editor.ppm)
-
-    # VaporQube's ground and sky with the "peaks" terrain. The default "folds" are in vaporqube-scenario.
-    imhotep_add_render_test(terrain-peaks
-        TARGET imhotep
-        ARGS --config ../res/conf/terrain_demo.yaml --capture-frame @OUT_DIR@/terrain.png --capture-frames 30
-        CAPTURE_FILE terrain.png)
 
     # Play runs with a log (--play). Draws nothing, but loading needs OpenGL, so it runs with the render tests.
     if(Python3_Interpreter_FOUND)
