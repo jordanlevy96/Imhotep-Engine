@@ -205,8 +205,9 @@ std::vector<ScreenLine> TransformGizmo::Draw(const std::optional<GizmoHandle> &l
     return lines;
 }
 
-TransformDrag::TransformDrag(const GizmoView &view, const ObjectPlace &start, const GizmoHandle &handle, const glm::vec2 &mouse)
-    : m_view(view), m_start(start), m_place(start), m_handle(handle), m_mouse(mouse)
+TransformDrag::TransformDrag(const GizmoView &view, const ObjectPlace &start, const GizmoHandle &handle, const glm::vec2 &mouse,
+                             const std::optional<glm::vec3> &held)
+    : m_view(view), m_start(start), m_held(held.value_or(glm::vec3(start.position))), m_place(start), m_handle(handle), m_mouse(mouse)
 {
     const glm::vec3 middle(start.position);
     const glm::vec3 sight = view.DirectionTo(middle);
@@ -227,12 +228,12 @@ TransformDrag::TransformDrag(const GizmoView &view, const ObjectPlace &start, co
         m_normal = TransformGizmo::TurnAxis(handle.axis, start.degrees);
         m_edgeOn = std::abs(glm::dot(m_normal, sight)) < kEdgeOn;
     }
-    m_from = view.OnPlane(mouse, middle, m_normal);
+    m_from = view.OnPlane(mouse, m_held, m_normal);
 }
 
 void TransformDrag::Shift(const glm::vec3 &by)
 {
-    const float unit = m_view.UnitAt(glm::vec3(m_start.position));
+    const float unit = m_view.UnitAt(m_held);
     const int decimals = std::clamp(static_cast<int>(std::ceil(-std::log10(std::max(unit, 1e-6f)))), 0, 6);
     for (int axis = 0; axis < 3; ++axis)
     {
@@ -273,7 +274,7 @@ ObjectPlace TransformDrag::MoveTo(const glm::vec2 &mouse)
         const double was = m_start.degrees[m_handle.axis];
         m_place.degrees[m_handle.axis] = std::abs(by) < 0.5 ? was : std::remainder(Round(was + by, 0), 360.0);
     }
-    else if (const auto now = m_view.OnPlane(mouse, glm::vec3(m_start.position), m_normal); now && m_from)
+    else if (const auto now = m_view.OnPlane(mouse, m_held, m_normal); now && m_from)
     {
         const glm::vec3 by = *now - *m_from;
         Shift(m_handle.kind == GizmoHandle::Kind::Move ? WorldAxis(m_handle.axis) * by[m_handle.axis]

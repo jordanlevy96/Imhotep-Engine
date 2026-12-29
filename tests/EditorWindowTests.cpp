@@ -1163,6 +1163,8 @@ TEST_CASE_FIXTURE(EditorWindow, "What scripts show can be picked, dragged, looke
     CHECK(at("posX") > x + 0.5);
     REQUIRE(editor.RunFrame());
     CHECK(registry.GetComponent<WorldTransform>(shape).matrix[3].x == doctest::Approx(place.x + at("posX") - x).epsilon(0.02));
+    CHECK_MESSAGE(glm::distance(inWindow(glm::vec3(registry.GetComponent<WorldTransform>(shape).matrix[3])),
+                                inWindow(place) + glm::vec2(40.0f, 0.0f)) < 2.0f, "the shape must stay under the mouse");
     CHECK(registry.GetEntityCount() == everything);
     Key("Z", InputMods::Control);
     CHECK(at("posX") == doctest::Approx(x));

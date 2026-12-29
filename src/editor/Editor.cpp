@@ -2148,17 +2148,23 @@ bool Editor::GrabObject(const glm::vec2 &at)
         return false;
     }
     const GizmoView view = GetGizmoView();
+    std::optional<glm::vec3> held;
     auto handle = TransformGizmo(view, *place).HandleAt(InView(at));
     if (!handle)
     {
         const auto pixel = ToViewport(at);
-        if (!pixel || GetAuthoredEntity(m_viewport->PickEntityAt(pixel->x, pixel->y)) != m_selectedEntityId)
+        const EntityID picked = pixel ? m_viewport->PickEntityAt(pixel->x, pixel->y) : ENTITY_NULL;
+        if (picked == ENTITY_NULL || GetAuthoredEntity(picked) != m_selectedEntityId)
         {
             return false;
         }
         handle = GizmoHandle{};
+        if (picked != m_selectedEntityId)
+        {
+            held = m_viewport->GetEntityBall(picked).center;
+        }
     }
-    m_objectDrag = ObjectDrag{TransformDrag(view, *place, *handle, InView(at)), at};
+    m_objectDrag = ObjectDrag{TransformDrag(view, *place, *handle, InView(at), held), at};
     return true;
 }
 
