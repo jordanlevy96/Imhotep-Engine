@@ -46,6 +46,20 @@ environment:
   exposure: 0.65                                # brightness of all lit objects
 ```
 
+`glow` in the same block makes bright parts of the scene bleed light, like neon. It is off without the block:
+
+```yaml
+environment:
+  glow:
+    strength: 1.0     # how much light is added, 0 for none
+    threshold: 0.9    # brightness on screen where glowing starts, 0 to 1
+    size: 0.1         # how far the light reaches, as a share of the picture's height
+```
+
+- Brightness is the strongest of red, green and blue, so pure magenta or cyan counts as fully bright.
+- Glow works on the finished picture, so it can't tell objects apart: a bright sky glows too, and a dark block never does. The UI is drawn later and doesn't glow.
+- `./imhotep --glow 2` tries a strength on any scene without editing it.
+
 - Without a `sun` there is none, and ambient light is a soft gray. An unknown field or a wrong value fails the load and is reported by the [scene check](TESTING.md#scene-checks-and-play-runs) with its line.
 - The light a `Lighting` component names adds to the sun. An object with a lit shader in a `RenderComponent` gets only the sun and ambient light.
 - Colors are written as they should look on screen. The shaders add light in linear values and compress highlights so bright colors keep their hue. The sky, the ground grid, `Basic.shader` objects and the UI are not changed by light or exposure.

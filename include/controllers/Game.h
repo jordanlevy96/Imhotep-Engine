@@ -15,6 +15,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #ifdef USE_PYTHON_SCRIPTING
 #include <pybind11/pybind11.h>
@@ -202,6 +203,11 @@ public:
     void SetSceneOverride(const std::string &scenePath) { m_core.SetSceneOverride(scenePath); }
 
     /**
+     * @brief Use this glow strength instead of the scene's, 0 for none (call before Initialize)
+     */
+    void SetGlowStrength(float strength) { m_glowStrength = strength; }
+
+    /**
      * @brief Run @p frames frames of one fixed simulation tick each (none while paused), then save the next frame as a PNG
      * @return false with a message on stderr if the frame could not be read or written
      */
@@ -277,6 +283,7 @@ private:
 
     /// Smooths the edges of the 3D scene; the UI is drawn over it
     SceneTarget m_sceneTarget;
+    std::optional<float> m_glowStrength; ///< Replaces the scene's
 
     SimulationSpeed m_simSpeed = SimulationSpeed::NORMAL;    ///< Current sim speed
     SimulationSpeed m_resumeSpeed = SimulationSpeed::NORMAL; ///< Speed to go back to after a pause

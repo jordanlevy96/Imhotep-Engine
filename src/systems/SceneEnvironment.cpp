@@ -33,16 +33,18 @@ namespace
         }
     }
 
-    void Read(const YAML::Node &node, const std::string &name, float &value, float min)
+    void Read(const YAML::Node &node, const std::string &name, float &value, float min,
+              float max = INFINITY)
     {
         if (!node)
         {
             return;
         }
         const float number = node.IsScalar() ? node.as<float>(NAN) : NAN;
-        if (!std::isfinite(number) || number < min)
+        if (!std::isfinite(number) || number < min || number > max)
         {
-            throw YAML::Exception(node.Mark(), "'" + name + "' must be a number" + (min == 0.0f ? ", 0 or more" : ""));
+            const char *range = max == 1.0f ? " from 0 to 1" : min == 0.0f ? ", 0 or more" : "";
+            throw YAML::Exception(node.Mark(), "'" + name + "' must be a number" + range);
         }
         value = number;
     }
@@ -68,7 +70,7 @@ SceneEnvironment SceneEnvironment::FromScene(const YAML::Node &scene)
     {
         return environment;
     }
-    RequireMapOf(node, "environment", {"sun", "ambient", "exposure"});
+    RequireMapOf(node, "environment", {"sun", "ambient", "exposure", "glow"});
     Read(node["exposure"], "exposure", environment.exposure, 0.0f);
 
     if (const YAML::Node sun = node["sun"])
@@ -98,6 +100,15 @@ SceneEnvironment SceneEnvironment::FromScene(const YAML::Node &scene)
         RequireMapOf(ambient, "ambient", {"sky", "ground"});
         ReadColor(ambient["sky"], "ambient.sky", environment.ambientSky);
         ReadColor(ambient["ground"], "ambient.ground", environment.ambientGround);
+    }
+
+    if (const YAML::Node glow = node["glow"])
+    {
+        RequireMapOf(glow, "glow", {"strength", "threshold", "size"});
+        environment.glow.strength = 1.0f; // Like a sun, a glow that is named should show.
+        Read(glow["strength"], "glow.strength", environment.glow.strength, 0.0f);
+        Read(glow["threshold"], "glow.threshold", environment.glow.threshold, 0.0f, 1.0f);
+        Read(glow["size"], "glow.size", environment.glow.size, 0.0f, 1.0f);
     }
     return environment;
 }

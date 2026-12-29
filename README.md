@@ -59,6 +59,7 @@ cd build
 |---|---|---|
 | `--config <path>` | game | Use another game config |
 | `--scene <path>` | game | Load this scene (relative to `res/`) instead of the config's |
+| `--glow <strength>` | game | Use this neon glow strength instead of the scene's ([glow](docs/architecture/API_CONTRACTS.md#light-and-color)); 0 is none |
 | `--play <ticks>` [`--play-seed <n>`] [`--play-log <file>`] | game | Play with no window and print a [log by tick](docs/architecture/TESTING.md#play-runs) |
 | `--log-level <level>` | game, editor | Override log level (`trace_l3` … `critical`, `off`); also `IMHOTEP_LOG_LEVEL` env var. Flag beats env var beats CMake default |
 | `--smoke-test`, `--click-test` | game | Run the display-backed test modes used by CTest |

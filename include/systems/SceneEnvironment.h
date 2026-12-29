@@ -1,9 +1,11 @@
 /**
  * @file SceneEnvironment.h
- * @brief Scene-wide light: a sun, light from the surroundings, and exposure
+ * @brief Scene-wide light: a sun, light from the surroundings, exposure and glow
  */
 
 #pragma once
+
+#include "systems/GlowSettings.h"
 
 #include <glm/glm.hpp>
 
@@ -26,6 +28,10 @@ namespace YAML
  *     sky: { r: 0.5, g: 0.5, b: 0.55 }        # on surfaces facing up
  *     ground: { r: 0.35, g: 0.35, b: 0.35 }   # on surfaces facing down
  *   exposure: 1.0                             # brightness of all lit objects
+ *   glow:                                     # bright parts of the picture bleed light
+ *     strength: 1.0                           # 0, the default without this block, is no glow
+ *     threshold: 0.9                          # brightness on screen where glowing starts, 0 to 1
+ *     size: 0.1                               # how far it reaches, as a share of the picture's height
  * @endcode
  *
  * @note Colors are display values, like Transform.Color. Shaders convert them (res/shaders/include/Lighting.glsl).
@@ -39,6 +45,7 @@ struct SceneEnvironment
     glm::vec3 ambientSky = glm::vec3(0.5f, 0.5f, 0.55f);
     glm::vec3 ambientGround = glm::vec3(0.35f);
     float exposure = 1.0f;
+    GlowSettings glow;
 
     /**
      * @brief Read the `environment` block of a scene file

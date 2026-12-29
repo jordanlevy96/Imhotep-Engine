@@ -120,3 +120,8 @@ void RenderSystem::Update(Camera *cam, float delta)
     // Disable blending after rendering
     glDisable(GL_BLEND);
 }
+
+const SceneEnvironment &RenderSystem::GetEnvironment()
+{
+    return environment;
+}

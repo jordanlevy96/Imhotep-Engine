@@ -13,6 +13,23 @@ TEST_CASE("A scene without an environment block has no sun")
     const SceneEnvironment environment = SceneEnvironment::FromScene(YAML::Load("scene: { objects: [] }"));
     CHECK(environment.sunIntensity == 0.0f);
     CHECK(environment.exposure == 1.0f);
+    CHECK_MESSAGE(!environment.glow.IsOn(), "scenes from before glow must look the same");
+}
+
+TEST_CASE("A glow block turns glow on")
+{
+    const GlowSettings defaults;
+    const GlowSettings named = SceneEnvironment::FromScene(YAML::Load("environment: { glow: {} }")).glow;
+    CHECK_MESSAGE(named.strength == 1.0f, "a glow without a strength must show");
+    CHECK(named.threshold == defaults.threshold);
+    CHECK(named.size == defaults.size);
+
+    const GlowSettings glow = SceneEnvironment::FromScene(
+        YAML::Load("environment: { glow: { strength: 2.5, threshold: 0.7, size: 0.2 } }")).glow;
+    CHECK(glow.strength == 2.5f);
+    CHECK(glow.threshold == 0.7f);
+    CHECK(glow.size == 0.2f);
+    CHECK(!SceneEnvironment::FromScene(YAML::Load("environment: { glow: { strength: 0 } }")).glow.IsOn());
 }
 
 TEST_CASE("Fields replace the defaults one by one")
@@ -47,6 +64,8 @@ TEST_CASE("Mistakes are reported with their line")
              Mistake{"environment:\n  exposure: high\n", 2, "'exposure' must be a number"},
              Mistake{"environment:\n  sun: { intensity: -1 }\n", 2, "'sun.intensity' must be a number, 0 or more"},
              Mistake{"environment:\n  sun:\n    direction: { x: 0, y: 0 }\n", 3, "'sun.direction' must not be zero"},
+             Mistake{"environment:\n  glow:\n    radius: 3\n", 3, "'glow' has no field 'radius', only strength, threshold, size"},
+             Mistake{"environment:\n  glow: { threshold: 90 }\n", 2, "'glow.threshold' must be a number from 0 to 1"},
          })
     {
         CAPTURE(mistake.yaml);
