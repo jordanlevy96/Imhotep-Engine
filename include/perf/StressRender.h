@@ -39,7 +39,7 @@ namespace imhotep::perf
         std::string glVersion;           ///< GL_VERSION
         int framebufferWidth = 0;        ///< Drawable size in pixels (Retina is 2x the window)
         int framebufferHeight = 0;       ///< Drawable size in pixels
-        size_t drawnEntities = 0;        ///< Entities with a RenderComponent (one draw call each)
+        size_t drawnEntities = 0;        ///< Entities with a RenderComponent
         size_t lightEntities = 0;        ///< Light entities added for the lit shader
         double coveredPixelFraction = 0; ///< Share of the last frame not left at the clear color
     };

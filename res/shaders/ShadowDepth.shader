@@ -2,8 +2,8 @@
 #shader vertex
 #version 330 core
 layout (location = 0) in vec3 aPos;
+layout (location = 4) in mat4 model; // one per object, as in include/Object.glsl
 
-uniform mat4 model;
 uniform mat4 worldToClip;
 
 void main()

@@ -2,13 +2,13 @@
 //
 // Colors arrive as display values (what you would pick in a paint program). Light only adds up correctly in
 // linear values, so LitColor converts them, sums the light, and converts the result back for the screen.
-// RenderSystem sets the uniforms.
+// RenderSystem sets the uniforms. The vertex section must include Object.glsl.
 
 uniform vec3 viewPos;
 
 // The light named by the object's Lighting component. Black when it has none.
-uniform vec3 lightColor;
-uniform vec3 lightPos;
+flat in vec3 lightColor;
+flat in vec3 lightPos;
 
 // The scene's environment (SceneEnvironment.h).
 uniform vec3 sunColor;
