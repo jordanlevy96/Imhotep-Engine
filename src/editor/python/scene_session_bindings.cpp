@@ -180,6 +180,12 @@ PYBIND11_MODULE(imhotep_scene_session, module)
             }
         }, py::arg("handle"), py::arg("expected_revision"), py::arg("x"), py::arg("y"), py::arg("z"),
            "Set an object's position when handle and expected revision are current; raises RuntimeError on failure.")
+        .def("set_rotation", [](SceneSession &session, const AuthoredObjectHandle &handle,
+                                uint64_t revision, double x, double y, double z)
+        {
+            Require(session, session.SetRotation(RequireName(session, handle, revision), x, y, z));
+        }, py::arg("handle"), py::arg("expected_revision"), py::arg("x"), py::arg("y"), py::arg("z"),
+           "Turn an object, in degrees around X, then Y, then Z; raises RuntimeError on failure.")
         .def("undo_position", [](SceneSession &session, const AuthoredObjectHandle &handle, uint64_t revision)
         {
             if (!session.UndoPosition(handle, revision))

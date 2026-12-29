@@ -387,9 +387,19 @@ bool SceneSession::SetScaleText(const std::string &name, size_t axis, const std:
     return SetTransformText(name, "scale", axis, text);
 }
 
+bool SceneSession::SetRotationText(const std::string &name, size_t axis, const std::string &text)
+{
+    return SetTransformText(name, "rotation", axis, text);
+}
+
+bool SceneSession::SetRotation(const std::string &name, double x, double y, double z)
+{
+    return Edit([&](SceneDocument &document) { return document.SetRotation(name, x, y, z); }, {});
+}
+
 bool SceneSession::SetTransformText(const std::string &name, const std::string &group, size_t axis, const std::string &text)
 {
-    const size_t draftAxis = axis + (group == "scale" ? 3 : 0);
+    const size_t draftAxis = axis + (group == "scale" ? 3 : group == "rotation" ? 6 : 0);
     if (!m_document.IsLoaded())
     {
         m_error = "No scene is open";
@@ -430,8 +440,10 @@ bool SceneSession::SetTransformText(const std::string &name, const std::string &
             }
         }
         coordinates[axis] = value;
-        const bool edited = group == "scale" ? candidate.SetScale(name, coordinates[0], coordinates[1], coordinates[2])
-                                             : candidate.SetPosition(name, coordinates[0], coordinates[1], coordinates[2]);
+        const auto set = group == "scale"      ? &SceneDocument::SetScale
+                         : group == "rotation" ? &SceneDocument::SetRotation
+                                               : &SceneDocument::SetPosition;
+        const bool edited = (candidate.*set)(name, coordinates[0], coordinates[1], coordinates[2]);
         if (!edited)
         {
             m_error = candidate.GetError();

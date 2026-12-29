@@ -737,6 +737,36 @@ TEST_CASE_FIXTURE(EditorWindow, "The scene view turns, slides and zooms with the
     CHECK_FALSE(Get<bool>("data.viewMoved"));
 }
 
+TEST_CASE_FIXTURE(EditorWindow, "The selected object can be turned by typing degrees, with undo")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    std::filesystem::copy_file("../res/scenes/EditorTest.yaml", path);
+    State()->SetValue("data.scene.path", path.string());
+    Click("openScene");
+    Select("Cube1");
+    CHECK(Get<std::string>("data.inspector.rotY") == "0");
+    const std::string straight = Picture();
+    Click("focusInput('data.inspector.rotY')");
+    Key("A", InputMods::Control);
+    Type("3");
+    Type("0");
+    Key("ENTER");
+    const std::string turned = Picture();
+    CHECK(turned != straight);
+    Click("saveScene");
+    CHECK(ReadFile(path) == doctest::Contains("rotation:\n          x: 0\n          y: 30\n          z: 0"));
+
+    Key("Z", InputMods::Control);
+    CHECK_MESSAGE(Get<std::string>("data.inspector.rotY") == "0", "one run of typing must be one step");
+    CHECK(Picture() == straight);
+    State()->SetValue("data.scene.path", path.string());
+    Click("discardAndOpenScene");
+    Select("Cube1");
+    CHECK(Get<std::string>("data.inspector.rotY") == "30");
+    CHECK(Picture() == turned);
+}
+
 TEST_CASE_FIXTURE(EditorWindow, "The sky and ground leave with their scene")
 {
     const std::string before = Picture();

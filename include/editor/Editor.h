@@ -165,7 +165,9 @@ private:
                              const std::string &selectedName = "");
     /// Undoes (or redoes) one authored scene edit and rebuilds the preview entities.
     bool StepSceneHistory(bool redo);
-    /// Copies an object's authored position into its preview entity after an outside edit.
+    /// Puts an object's preview entity where the authored scene has the object.
+    void ShowAuthoredTransform(EntityID entity, const std::string &name);
+    /// The same after an outside edit, and in the inspector.
     void SyncAuthoredPosition(const std::string &name);
     void SaveSceneDocument(bool saveAs = false);
     void UpdateSceneStatus();

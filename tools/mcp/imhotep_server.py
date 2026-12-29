@@ -254,6 +254,13 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
             return json.dumps({"session_id": session_id, "revision": session.revision}, indent=2)
 
     @register_session_tool(annotations=in_memory)
+    def set_scene_rotation(session_id: str, object_handle: str, expected_revision: int,
+                           x: float, y: float, z: float) -> str:
+        """Turn an object to these angles in degrees: around the world's X axis first, then Y, then Z. 0, 0, 0 is not turned. Undoable; no disk write occurs."""
+        return object_edit(session_id, object_handle, expected_revision,
+                           lambda session, handle: session.set_rotation(handle, expected_revision, x, y, z))
+
+    @register_session_tool(annotations=in_memory)
     def undo_scene_position(session_id: str, object_handle: str, expected_revision: int) -> str:
         """Undo the most recent position edit for this handle in the in-memory session; no disk write occurs."""
         if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0:

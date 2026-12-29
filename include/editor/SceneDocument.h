@@ -83,6 +83,8 @@ public:
     std::vector<SceneProblem> FindProblems(const std::string &resourceRoot) const;
     bool SetPosition(const std::string &objectName, double x, double y, double z);
     bool SetScale(const std::string &objectName, double x, double y, double z);
+    /// Degrees; see SceneTransform::FromDegrees for the order.
+    bool SetRotation(const std::string &objectName, double x, double y, double z);
 
     /// A field the scene gives an object's Lua script, or empty when it leaves the script's own value.
     std::optional<std::string> GetScriptField(const std::string &objectName, const std::string &key) const;

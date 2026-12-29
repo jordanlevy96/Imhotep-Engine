@@ -71,6 +71,8 @@ public:
     /// Empty path saves to the current path.
     bool Save(const std::string &path = "");
     bool SetPosition(const std::string &name, double x, double y, double z);
+    /// Degrees; see SceneTransform::FromDegrees for the order.
+    bool SetRotation(const std::string &name, double x, double y, double z);
     /// Successful authored changes advance this optimistic-concurrency revision.
     uint64_t GetRevision() const { return m_revision; }
 
@@ -127,6 +129,8 @@ public:
     /// Invalid field text remains a dirty draft and blocks saving until corrected or discarded.
     bool SetScaleText(const std::string &name, size_t axis, const std::string &text);
     bool SetPositionText(const std::string &name, size_t axis, const std::string &text);
+    /// Degrees around one axis.
+    bool SetRotationText(const std::string &name, size_t axis, const std::string &text);
     /// Sets a field the scene gives an object's Lua script; no value removes it, so the script's own counts again.
     /// Edits to the same field are one undo step until EndEditGroup(). Setting what is there changes nothing.
     bool SetScriptField(const std::string &name, const std::string &resourceRoot, const std::string &key,

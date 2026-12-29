@@ -95,7 +95,7 @@ bool SceneDocument::Load(const std::string &path)
             {
                 continue;
             }
-            for (const char *group : {"pos", "scale", "color"})
+            for (const char *group : {"pos", "rotation", "scale", "color"})
             {
                 const auto values = transform[group];
                 if (!values)
@@ -140,6 +140,11 @@ bool SceneDocument::SetPosition(const std::string &objectName, double x, double 
 bool SceneDocument::SetScale(const std::string &objectName, double x, double y, double z)
 {
     return SetTransformVector(objectName, "scale", x, y, z);
+}
+
+bool SceneDocument::SetRotation(const std::string &objectName, double x, double y, double z)
+{
+    return SetTransformVector(objectName, "rotation", x, y, z);
 }
 
 bool SceneDocument::SetTransformVector(const std::string &objectName, const std::string &group, double x, double y, double z)
