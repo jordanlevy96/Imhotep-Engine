@@ -53,6 +53,7 @@ namespace
         {"rotation", "data.inspector.rot", 0.0},
         {"scale", "data.inspector.scale", 1.0},
     };
+    constexpr float kStill = 3.0f; ///< Window units a hand may shake during a click
     constexpr const char *kAxes[] = {"x", "y", "z"};
     constexpr const char *kFieldAxes[] = {"X", "Y", "Z"};
 
@@ -771,6 +772,7 @@ bool Editor::RunFrame()
         return HandleLiveEditorReply(request, reply);
     });
     ApplyControlDrag();
+    ApplyObjectDrag();
     m_playSession.Poll();
     UpdatePlayStatus();
     if (m_windowManager->ShouldClose())
@@ -1049,6 +1051,7 @@ void Editor::Render()
         m_viewport->SetPixelScale(pixelRatio);
         {
             imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "SceneViewport");
+            ShowHandles();
             m_viewport->RenderToScreen(fbX, fbY, iw, ih);
         }
         if (m_viewport->GetEffects().GetErrors().size() != m_knownEffectErrors)
@@ -1203,6 +1206,10 @@ bool Editor::HandleScroll(const InputEvent &event)
     }
     if (ToViewport(m_cursor))
     {
+        if (m_objectDrag)
+        {
+            return true; // The object would no longer be under the mouse.
+        }
         m_view->Zoom(std::get<glm::vec2>(event.input).y, GetViewTarget());
         ShowViewMoved();
         return true;
@@ -1379,9 +1386,19 @@ bool Editor::HandleEditorInput(const InputEvent &event)
         return true;
     }
 
-    // ESC - Close the open menu, leave the text field, or quit the editor
+    // ESC - Put back a held object, close the open menu, leave the text field, or quit the editor
     if (key == "ESCAPE" && event.mods == 0)
     {
+        if (m_objectDrag)
+        {
+            const bool moved = m_objectDrag->moved;
+            EndObjectDrag();
+            if (moved)
+            {
+                StepSceneHistory(false);
+            }
+            return true;
+        }
         if (IsOverlayOpen())
         {
             auto state = m_reactiveUI->GetLuaState();
@@ -1752,6 +1769,10 @@ void Editor::SelectEntity(EntityID entityId)
     {
         entityId = ENTITY_NULL;
     }
+    if (entityId != m_selectedEntityId)
+    {
+        m_objectDrag.reset();
+    }
     m_selectedEntityId = entityId;
 
     if (m_viewport)
@@ -1921,6 +1942,11 @@ bool Editor::HandleUIClick(float x, float y, int button)
     {
         if (const auto at = ToViewport({x, y}))
         {
+            if (m_objectDrag)
+            {
+                PickEntity(m_selectedEntityId); // Its handles may be over another object.
+                return true;
+            }
             const EntityID picked = m_viewport->PickEntityAt(at->x, at->y);
             LOG_INFO("[Editor] Viewport click at ({}, {}) picked entity {}", at->x, at->y, static_cast<uint32_t>(picked));
             if (picked == ENTITY_NULL && m_viewDrag)
@@ -1989,6 +2015,12 @@ bool Editor::HandleViewDrag(const InputEvent &event)
         const int button = static_cast<int>(mouse.z);
         if (static_cast<int>(mouse.w) == InputActions::Release)
         {
+            if (m_objectDrag && button == MouseButtons::Left)
+            {
+                ApplyObjectDrag();
+                EndObjectDrag();
+                return true;
+            }
             if (!m_viewDrag || m_viewDrag->button != button)
             {
                 return false;
@@ -2001,7 +2033,7 @@ bool Editor::HandleViewDrag(const InputEvent &event)
             }
             return true;
         }
-        if (m_viewDrag || !ToViewport(at))
+        if (m_viewDrag || m_objectDrag || !ToViewport(at))
         {
             return false;
         }
@@ -2009,15 +2041,26 @@ bool Editor::HandleViewDrag(const InputEvent &event)
         {
             m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
         }
+        if (button == MouseButtons::Left && (event.mods & (InputMods::Shift | InputMods::Alt)) == 0 && GrabObject(at))
+        {
+            return true;
+        }
         m_viewDrag = ViewDrag{button, button != MouseButtons::Left || (event.mods & InputMods::Shift) != 0, at, at,
                               m_view->Ahead(GetViewTarget())};
         return true;
     }
+    if (event.type == InputTypes::Cursor && m_objectDrag)
+    {
+        const auto at = std::get<glm::vec2>(event.input);
+        if (m_objectDrag->moved || glm::distance(at, m_objectDrag->start) >= kStill)
+        {
+            m_objectDrag->next = at;
+        }
+    }
     if (event.type == InputTypes::Cursor && m_viewDrag)
     {
         const auto at = std::get<glm::vec2>(event.input);
-        constexpr float still = 3.0f; ///< Window units a hand may shake during a click
-        if (!m_viewDrag->moved && glm::distance(at, m_viewDrag->start) < still)
+        if (!m_viewDrag->moved && glm::distance(at, m_viewDrag->start) < kStill)
         {
             return false;
         }
@@ -2036,6 +2079,108 @@ bool Editor::HandleViewDrag(const InputEvent &event)
         ShowViewMoved();
     }
     return false;
+}
+
+GizmoView Editor::GetGizmoView() const
+{
+    return {*m_camera, glm::vec2(m_viewport->GetWidth(), m_viewport->GetHeight()) / m_windowManager->GetPixelRatio()};
+}
+
+glm::vec2 Editor::InView(const glm::vec2 &at) const
+{
+    return at - glm::vec2(m_viewportRectX, m_viewportRectY) / m_windowManager->GetPixelRatio();
+}
+
+std::optional<ObjectPlace> Editor::GetSelectedPlace()
+{
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    if (selected == m_authoredEntities.end())
+    {
+        return std::nullopt;
+    }
+    const std::pair current(m_selectedEntityId, m_sceneSession.GetRevision());
+    if (m_selectedPlace && m_selectedPlaceOf == current)
+    {
+        return m_selectedPlace;
+    }
+    const auto read = [&](const char *group)
+    {
+        const auto values = m_sceneSession.GetTransform(selected->second, group);
+        return glm::dvec3(values[0], values[1], values[2]);
+    };
+    m_selectedPlaceOf = current;
+    m_selectedPlace = ObjectPlace{read("pos"), read("rotation")};
+    return m_selectedPlace;
+}
+
+bool Editor::GrabObject(const glm::vec2 &at)
+{
+    const auto place = GetSelectedPlace();
+    if (!place)
+    {
+        return false;
+    }
+    const GizmoView view = GetGizmoView();
+    auto handle = TransformGizmo(view, *place).HandleAt(InView(at));
+    if (!handle)
+    {
+        const auto pixel = ToViewport(at);
+        if (!pixel || m_viewport->PickEntityAt(pixel->x, pixel->y) != m_selectedEntityId)
+        {
+            return false;
+        }
+        handle = GizmoHandle{};
+    }
+    m_objectDrag = ObjectDrag{TransformDrag(view, *place, *handle, InView(at)), at};
+    return true;
+}
+
+void Editor::ApplyObjectDrag()
+{
+    if (!m_objectDrag || !m_objectDrag->next)
+    {
+        return;
+    }
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    if (selected == m_authoredEntities.end())
+    {
+        m_objectDrag.reset();
+        return;
+    }
+    const ObjectPlace place = m_objectDrag->drag.MoveTo(InView(*m_objectDrag->next));
+    m_objectDrag->next.reset();
+    const bool turns = m_objectDrag->drag.GetHandle().kind == GizmoHandle::Kind::Turn;
+    const glm::dvec3 &values = turns ? place.degrees : place.position;
+    const uint64_t before = m_sceneSession.GetRevision();
+    m_sceneSession.SetTransform(selected->second, turns ? "rotation" : "pos", {values.x, values.y, values.z});
+    m_objectDrag->moved = m_objectDrag->moved || m_sceneSession.GetRevision() != before;
+    SyncAuthoredPosition(selected->second);
+}
+
+void Editor::EndObjectDrag()
+{
+    m_objectDrag.reset();
+    m_sceneSession.EndEditGroup();
+}
+
+void Editor::ShowHandles()
+{
+    std::vector<ScreenLine> lines;
+    if (const auto place = GetSelectedPlace())
+    {
+        const TransformGizmo gizmo(GetGizmoView(), *place);
+        std::optional<GizmoHandle> lit;
+        if (m_objectDrag)
+        {
+            lit = m_objectDrag->drag.GetHandle();
+        }
+        else if (!m_viewDrag && ToViewport(m_cursor))
+        {
+            lit = gizmo.HandleAt(InView(m_cursor));
+        }
+        lines = gizmo.Draw(lit);
+    }
+    m_viewport->SetLines(std::move(lines));
 }
 
 glm::vec3 Editor::GetViewTarget() const

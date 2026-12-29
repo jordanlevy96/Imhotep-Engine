@@ -67,6 +67,8 @@ bool SceneViewport::Initialize(int width, int height, Camera *camera)
         LOG_WARNING("SceneViewport: selection outline unavailable");
     }
 
+    m_screenLines.Initialize();
+
     m_initialized = true;
     LOG_INFO("SceneViewport initialized successfully");
     return true;
@@ -195,6 +197,7 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
     glViewport(fbX, fbY, fbWidth, fbHeight);
 
     RenderSelectionOutline(fbX, fbY, fbWidth, fbHeight);
+    m_screenLines.Draw(m_lines, glm::vec2(fbWidth, fbHeight) / m_pixelScale, m_pixelScale);
 }
 
 SceneViewport::MeshBounds SceneViewport::ComputeMeshBounds(const Mesh &mesh)
@@ -292,6 +295,7 @@ void SceneViewport::Shutdown()
         m_pickShader = nullptr;
     }
     m_selectionOutline.Shutdown();
+    m_screenLines.Shutdown();
     m_sceneTarget.Shutdown();
     DeleteFramebuffer();
     m_initialized = false;

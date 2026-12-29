@@ -9,6 +9,7 @@
 
 #include "Camera.h"
 #include "controllers/Registry.h"
+#include "editor/ScreenLines.h"
 #include "editor/SelectionOutline.h"
 #include "systems/SceneTarget.h"
 
@@ -16,6 +17,8 @@
 #include <glm/glm.hpp>
 
 #include <cmath>
+#include <utility>
+#include <vector>
 
 class Shader;
 class Mesh;
@@ -52,6 +55,9 @@ public:
 
     /// Set the selection outline's color and width (width in window points)
     void SetSelectionStyle(const SelectionOutlineStyle &style) { m_selectionStyle = style; }
+
+    /// Lines to draw over the scene from now on, such as the selected object's handles
+    void SetLines(std::vector<ScreenLine> lines) { m_lines = std::move(lines); }
 
     /// Samples per pixel for smooth edges, 0 for none (Config::AntiAliasing)
     void SetAntiAliasing(int samples) { m_samples = samples; }
@@ -177,5 +183,7 @@ private:
     EntityID m_selectedEntityId = ENTITY_NULL;  ///< Entity to highlight in viewport
     SelectionOutline m_selectionOutline;        ///< Draws the selected entity's outline
     SelectionOutlineStyle m_selectionStyle;     ///< Outline color and width (window points)
+    ScreenLines m_screenLines;
+    std::vector<ScreenLine> m_lines;
     float m_pixelScale = 1.0f;                  ///< Framebuffer pixels per window point
 };

@@ -3,6 +3,7 @@
 
 #include "editor/SceneDocument.h"
 #include "systems/SceneEffect.h"
+#include <array>
 #include <functional>
 #include <cstdint>
 #include <map>
@@ -118,8 +119,8 @@ public:
     /// Revision-checked forms for external clients.
     bool Undo(uint64_t expectedRevision);
     bool Redo(uint64_t expectedRevision);
-    /// Ends the current run of same-field edits (typing, or a slider's drag), so the next one starts a new undo step.
-    /// Call when focus or selection changes, and when a slider is let go.
+    /// Ends the current run of same-field edits (typing, or the drag of a slider or an object), so the next one starts a new undo step.
+    /// Call when focus or selection changes, and when a slider or an object is let go.
     void EndEditGroup() { m_mergeKey.clear(); }
     bool CanUndo() const { return !m_undo.empty(); }
     bool CanRedo() const { return !m_redo.empty(); }
@@ -131,6 +132,11 @@ public:
     bool SetPositionText(const std::string &name, size_t axis, const std::string &text);
     /// Degrees around one axis.
     bool SetRotationText(const std::string &name, size_t axis, const std::string &text);
+    /// An object's `transform.<group>` (pos, rotation or scale), with what the scene means where it says nothing.
+    std::array<double, 3> GetTransform(const std::string &name, const std::string &group) const;
+    /// Sets all of it. Edits to the same group are one undo step until EndEditGroup(). Setting what is there changes
+    /// nothing.
+    bool SetTransform(const std::string &name, const std::string &group, const std::array<double, 3> &values);
     /// Sets a field the scene gives an object's Lua script; no value removes it, so the script's own counts again.
     /// Edits to the same field are one undo step until EndEditGroup(). Setting what is there changes nothing.
     bool SetScriptField(const std::string &name, const std::string &resourceRoot, const std::string &key,

@@ -20,13 +20,31 @@ Select an object and use the buttons under its name, the Edit menu, or a key: F2
 - An object with a script can't be renamed, because the game finds the script's table by the object's name.
 - An object that others use as their light can't be deleted. The error names one that does.
 
+## Moving and turning objects
+
+Type the numbers in the inspector, or drag in the scene view. Select an object first, then drag:
+
+| Part | To |
+|---|---|
+| The object, or the white dot in its middle | Move it in the plane that faces you most: sideways and up from the front, over the ground from above |
+| An arrow | Move it along X (red), Y (green) or Z (blue) |
+| A ring | Turn it around that axis, in whole degrees |
+
+- One drag is one undo step. Esc during a drag puts the object back.
+- Positions are rounded to about one pixel, so zoom in for finer ones. Values that a drag doesn't change stay as they are.
+- Each ring changes one of the three rotation values. They apply in order (X, then Y, then Z), so the red and green rings tilt along with the later values.
+- An arrow that points at you is hidden. Turn the view to reach it.
+- The handles show for every object. For one with a script, what a move does is up to the script.
+
+`TransformGizmo` places the handles and `TransformDrag` turns the mouse's way into numbers, both without drawing. `ScreenLines` draws them, and can draw any other lines over the scene.
+
 ## Looking around
 
 The scene view opens where the scene's `editorCamera` says, or behind and above the origin. The mouse in the view moves it:
 
 | Do | To |
 |---|---|
-| Drag | Turn around the selected object, or else the middle of the scene |
+| Drag beside the selected object, or with Alt | Turn around the selected object, or else the middle of the scene |
 | Drag with the right or middle button, or with Shift | Slide sideways, up and down |
 | Scroll | Zoom |
 | F, or View > Look at selected | Bring the selected object into view |
@@ -71,7 +89,7 @@ Side panels take at most 38% of the window's width each. The mouse wheel over th
 `SceneSession` keeps the last 100 scene states, shared with the MCP session tools.
 
 - Undo: Ctrl/Cmd+Z. Redo: Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y. The Scene view also has Undo/Redo.
-- One run of typing in a field is one step, and so is one drag of a slider.
+- One run of typing in a field is one step, and so is one drag of a slider or an object.
 - Open and New clear the history. Undoing past a save marks the scene unsaved.
 - Edits an MCP client makes in the open editor (see [MCP server](../guides/MCP_SERVER.md#live-editor)) are steps here too.
 
@@ -90,6 +108,8 @@ The viewport is hidden when the active view is not `scene`. Its size follows the
 - `src/editor/Editor.cpp` — startup, UI state, input, and frame rendering.
 - `src/editor/SceneViewport.cpp` and `include/editor/SceneViewport.h` — scene rendering, selection, and picking.
 - `src/editor/EditorCamera.cpp` — turns, slides and zooms the scene view.
+- `src/editor/TransformGizmo.cpp` — the selected object's arrows and rings, and what dragging them does.
+- `src/editor/ScreenLines.cpp` and `res/shaders/ScreenLines.shader` — lines over the scene view.
 - `src/editor/ScriptPreview.cpp` — reads scripts' settings and runs the previews.
 - `src/editor/EffectSettings.cpp` — reads effect shaders' settings. `SettingControl.cpp` has what it shares with scripts.
 - `src/editor/SelectionOutline.cpp` and `res/shaders/SelectionMask.shader`, `SelectionOutline.shader` — selection outline.

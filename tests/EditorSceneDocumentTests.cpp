@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <limits>
 #include <string>
@@ -230,6 +231,37 @@ TEST_CASE_FIXTURE(SceneFilesFixture, "Save As, Save and reopen")
     CHECK_MESSAGE(session.Snapshot()["scene"]["objects"].size() == 5, "runtime objects appeared in authored save");
     CHECK_MESSAGE(session.Snapshot()["scene"]["objects"][0]["transform"]["pos"]["x"].as<int>() == 11,
                   "reopened session lost edit");
+}
+
+TEST_CASE_FIXTURE(SceneFilesFixture, "A drag of an object is one undo step, and going nowhere is none")
+{
+    using Values = std::array<double, 3>;
+    SceneSession session;
+    REQUIRE(session.Open(source.string()));
+    const Values start = session.GetTransform("light", "pos");
+    CHECK(start == Values{9, 24, -14});
+    CHECK_MESSAGE((session.GetTransform("light", "rotation") == Values{0, 0, 0}), "the scene says nothing about it");
+    CHECK(session.GetTransform("missing", "scale") == Values{1, 1, 1});
+
+    REQUIRE(session.SetTransform("light", "pos", start));
+    CHECK_FALSE(session.IsDirty());
+    CHECK(session.GetUndoDepth() == 0);
+    for (const double x : {9.5, 10.25, 11.0})
+    {
+        REQUIRE(session.SetTransform("light", "pos", {x, 24, -14}));
+    }
+    CHECK(session.GetUndoDepth() == 1);
+    session.EndEditGroup();
+    REQUIRE(session.SetTransform("light", "pos", {12, 24, -14}));
+    REQUIRE(session.SetTransform("light", "rotation", {0, 45, 0}));
+    CHECK(session.GetUndoDepth() == 3);
+    CHECK(session.GetTransform("light", "rotation") == Values{0, 45, 0});
+    REQUIRE(session.Undo());
+    REQUIRE(session.Undo());
+    CHECK(session.GetTransform("light", "pos") == Values{11, 24, -14});
+    REQUIRE(session.Undo());
+    CHECK(session.GetTransform("light", "pos") == start);
+    CHECK_FALSE(session.SetTransform("missing", "pos", {1, 2, 3}));
 }
 
 TEST_CASE_FIXTURE(SceneFilesFixture, "Invalid transform text blocks saving until it is fixed or discarded")

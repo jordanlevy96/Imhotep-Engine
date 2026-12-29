@@ -8,6 +8,7 @@
 #include "systems/ReactiveUI.h"
 #include "editor/EditorCamera.h"
 #include "editor/SceneViewport.h"
+#include "editor/TransformGizmo.h"
 #include "editor/EffectSettings.h"
 #include "editor/ScriptPreview.h"
 #include "editor/UITemplateManager.h"
@@ -102,8 +103,22 @@ private:
     bool IsSceneViewOpen() const;
     /// Pixel of the scene view under a place in the window, or none when something else is there.
     std::optional<glm::ivec2> ToViewport(const glm::vec2 &at);
-    /// Dragging in the scene view turns it, or slides it with another button or Shift.
+    /// Dragging in the scene view moves what it holds of the selected object. Elsewhere it turns the view, or slides it
+    /// with another button or Shift.
     bool HandleViewDrag(const InputEvent &event);
+    /// The scene view as the selected object's handles need it.
+    GizmoView GetGizmoView() const;
+    /// The same place in window units from the scene view's top left corner, also outside of it.
+    glm::vec2 InView(const glm::vec2 &at) const;
+    /// Where the scene file has the selected object, or none.
+    std::optional<ObjectPlace> GetSelectedPlace();
+    /// Starts to drag the selected object, if that or one of its handles is under the mouse.
+    bool GrabObject(const glm::vec2 &at);
+    /// Puts the held object where the mouse last was. Runs once per frame, however often the mouse moved.
+    void ApplyObjectDrag();
+    void EndObjectDrag();
+    /// Hands the selected object's arrows and rings to the viewport.
+    void ShowHandles();
     /// What the view turns around and zooms to: the selected object, or else the middle of the scene.
     glm::vec3 GetViewTarget() const;
     void LookAtSelected();
@@ -233,7 +248,18 @@ private:
         bool moved = false;
         bool onNothing = false; ///< There is no object where it went down
     };
+    /// The selected object, or one of its handles, while the mouse holds it.
+    struct ObjectDrag
+    {
+        TransformDrag drag;
+        glm::vec2 start{0.0f};         ///< Window units
+        std::optional<glm::vec2> next; ///< Where the mouse went, until ApplyObjectDrag()
+        bool moved = false;
+    };
     std::optional<EditorCamera> m_view;
+    std::optional<ObjectDrag> m_objectDrag;
+    std::optional<ObjectPlace> m_selectedPlace; ///< Of the entity and scene revision below, to read the scene only once
+    std::pair<EntityID, uint64_t> m_selectedPlaceOf{ENTITY_NULL, 0};
     std::optional<ViewDrag> m_viewDrag;
 
     // UI Editor state

@@ -359,6 +359,8 @@ set(IMHOTEP_EDITOR_SOURCES
     "src/editor/ScriptPreview.cpp"
     "src/editor/SettingControl.cpp"
     "src/editor/SelectionOutline.cpp"
+    "src/editor/ScreenLines.cpp"
+    "src/editor/TransformGizmo.cpp"
     "src/editor/UITemplateManager.cpp"
     "src/editor/SceneDocument.cpp"
     "src/editor/SceneSession.cpp"
@@ -601,6 +603,10 @@ if(IMHOTEP_BUILD_TESTS)
     add_executable(imhotep-editor-camera-tests "tests/EditorCameraTests.cpp" "src/editor/EditorCamera.cpp")
     target_link_libraries(imhotep-editor-camera-tests PRIVATE imhotep_test_support core)
     add_test(NAME editor.camera COMMAND imhotep-editor-camera-tests)
+
+    add_executable(imhotep-transform-gizmo-tests "tests/TransformGizmoTests.cpp" "src/editor/TransformGizmo.cpp")
+    target_link_libraries(imhotep-transform-gizmo-tests PRIVATE imhotep_test_support core)
+    add_test(NAME editor.gizmo COMMAND imhotep-transform-gizmo-tests)
 
     add_executable(imhotep-editor-template-tests
         "tests/EditorTemplateTests.cpp"

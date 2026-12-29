@@ -7,6 +7,8 @@
 #include "systems/ReactiveUI.h"
 
 #include <chrono>
+#include <cmath>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -163,13 +165,14 @@ namespace
         }
 
         /// Holds a mouse button from one place in the window to another.
-        void DragMouse(const glm::vec2 &from, const glm::vec2 &to, int button)
+        void DragMouse(const glm::vec2 &from, const glm::vec2 &to, int button, int mods = 0)
         {
             window.SendTestCursor(from);
-            window.SendTestMouseButton(from, true, button);
+            window.SendTestMouseButton(from, true, button, mods);
             for (int step = 1; step <= 4; ++step)
             {
                 window.SendTestCursor(from + (to - from) * (step / 4.0f));
+                REQUIRE(editor.RunFrame());
             }
             window.SendTestMouseButton(to, false, button);
             Settle();
@@ -765,6 +768,136 @@ TEST_CASE_FIXTURE(EditorWindow, "The selected object can be turned by typing deg
     Select("Cube1");
     CHECK(Get<std::string>("data.inspector.rotY") == "30");
     CHECK(Picture() == turned);
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The selected object follows the mouse, by itself, an arrow or a ring, at 1x and 2x")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    std::ofstream(path) << "scene:\n"
+                           "  objects:\n"
+                           "    - name: Box\n"
+                           "      transform: { pos: { x: 0, y: 5, z: 0 }, scale: { x: 2, y: 2, z: 2 } }\n"
+                           "      components: [{ type: RenderComponent, shader: Basic.shader, model: cube.obj }]\n"
+                           "    - name: Other\n"
+                           "      transform: { pos: { x: 4, y: 5, z: 0 } }\n"
+                           "      components: [{ type: RenderComponent, shader: Basic.shader, model: cube.obj }]\n";
+    State()->SetValue("data.scene.path", path.string());
+    Click("openScene");
+    REQUIRE(Names() == "Box Other ");
+    const auto at = [&](const std::string &field) { return std::stod(Get<std::string>("data.inspector." + field)); };
+    for (const float ratio : {1.0f, 2.0f})
+    {
+        CAPTURE(ratio);
+        window.SetSimulatedPixelRatio(ratio);
+        Settle();
+        // The view opens at height 5, so the box is in its middle.
+        const Box view = Find("onViewportClick($event)");
+        const glm::vec2 box = Center(view);
+        const float unit = view.height / window.GetPixelRatio() / (2.0f * 15.0f * std::tan(glm::radians(22.5f)));
+        const glm::vec2 body = box + glm::vec2(20.0f, -15.0f);
+
+        // An object that isn't selected stays, however someone drags over it.
+        const std::string home = Picture();
+        DragMouse(body, body + glm::vec2(50.0f, 0.0f), MouseButtons::Left);
+        CHECK(Get<std::string>("data.selectedEntityName") == "Box");
+        CHECK(at("posX") == 0.0);
+        CHECK(Get<bool>("data.viewMoved"));
+        Key("HOME");
+        const std::string selected = Picture();
+        CHECK_MESSAGE(selected != home, "the selected object shows its handles");
+
+        DragMouse(body, body + glm::vec2(2.0f, -1.0f) * unit, MouseButtons::Left);
+        CHECK(at("posX") == doctest::Approx(2.0).epsilon(0.02));
+        CHECK(at("posY") == doctest::Approx(6.0).epsilon(0.02));
+        CHECK(at("posZ") == 0.0);
+        CHECK_FALSE(Get<bool>("data.viewMoved"));
+        CHECK(Picture() != selected);
+        Key("Z", InputMods::Control);
+        CHECK_MESSAGE(at("posX") == 0.0, "one drag must be one step");
+        CHECK(at("posY") == 5.0);
+        CHECK_FALSE(Get<bool>("data.scene.canUndo"));
+        CHECK(Get<std::string>("data.selectedEntityName") == "Box");
+        window.SendTestCursor({0.0f, 0.0f});
+        CHECK(Picture() == selected);
+
+        // The arrow to the right.
+        const glm::vec2 arrow = box + glm::vec2(115.0f, 0.0f);
+        DragMouse(arrow, arrow + glm::vec2(1.5f, 1.0f) * unit, MouseButtons::Left);
+        CHECK(at("posX") == doctest::Approx(1.5).epsilon(0.02));
+        CHECK(at("posY") == 5.0);
+        Key("Z", InputMods::Control);
+
+        // The ring that faces the camera: a quarter to the left.
+        DragMouse(box + glm::vec2(56.6f, 56.6f), box + glm::vec2(56.6f, -56.6f), MouseButtons::Left);
+        CHECK(at("rotZ") == 90.0);
+        CHECK(at("rotX") == 0.0);
+        CHECK(at("posX") == 0.0);
+        CHECK(at("posY") == 5.0);
+        Key("Z", InputMods::Control);
+        CHECK(at("rotZ") == 0.0);
+
+        // Alt and Shift are for the view, also from the object.
+        for (const int mods : {InputMods::Alt, InputMods::Shift})
+        {
+            DragMouse(body, body + glm::vec2(60.0f, 0.0f), MouseButtons::Left, mods);
+            CHECK(at("posX") == 0.0);
+            CHECK(Get<bool>("data.viewMoved"));
+            Key("HOME");
+        }
+
+        // A click with a shaky hand, a wheel that turns meanwhile, and Escape change nothing.
+        DragMouse(body, body + glm::vec2(1.0f, 1.0f), MouseButtons::Left);
+        CHECK_FALSE(Get<bool>("data.scene.canUndo"));
+        window.SendTestCursor(body);
+        window.SendTestMouseButton(body, true);
+        window.SendTestCursor(body + glm::vec2(80.0f, 0.0f));
+        Settle();
+        CHECK(at("posX") > 0.5);
+        window.SendTestScroll({0.0f, 3.0f});
+        CHECK_FALSE(Get<bool>("data.viewMoved"));
+        Key("ESCAPE");
+        CHECK(open);
+        CHECK(at("posX") == 0.0);
+        window.SendTestCursor(body + glm::vec2(120.0f, 0.0f));
+        window.SendTestMouseButton(body + glm::vec2(120.0f, 0.0f), false);
+        Settle();
+        CHECK(at("posX") == 0.0);
+        CHECK_FALSE(Get<bool>("data.scene.dirty"));
+        CHECK_FALSE(Get<bool>("data.viewMoved"));
+
+        // The key that deletes it, while it is held.
+        window.SendTestMouseButton(body, true);
+        Key("DELETE");
+        CHECK(Names() == "Other ");
+        window.SendTestCursor(body + glm::vec2(80.0f, 0.0f));
+        window.SendTestMouseButton(body + glm::vec2(80.0f, 0.0f), false);
+        Settle();
+        Key("Z", InputMods::Control);
+        CHECK(Names() == "Box Other ");
+        CHECK(at("posX") == 0.0);
+        const glm::vec2 empty = glm::vec2(view.x + view.width * 0.2f, view.y + view.height * 0.2f) / window.GetPixelRatio();
+        window.SendTestMouseButton(empty, true);
+        window.SendTestMouseButton(empty, false);
+        Settle();
+        CHECK(Get<std::string>("data.selectedEntityName").empty());
+        window.SendTestCursor({0.0f, 0.0f});
+        CHECK(Picture() == home);
+    }
+
+    Select("Box");
+    const glm::vec2 body = Center(Find("onViewportClick($event)")) + glm::vec2(20.0f, -15.0f);
+    DragMouse(body, body + glm::vec2(50.0f, 0.0f), MouseButtons::Left);
+    const std::string x = Get<std::string>("data.inspector.posX");
+    CHECK_MESSAGE(x.size() <= 4, "a dragged value must stay short: ", x);
+    const glm::vec2 moved = body + glm::vec2(50.0f, 0.0f);
+    DragMouse(moved, moved + glm::vec2(40.0f, 0.0f), MouseButtons::Left);
+    CHECK(Get<std::string>("data.inspector.posX") != x);
+    Key("Z", InputMods::Control);
+    CHECK_MESSAGE(Get<std::string>("data.inspector.posX") == x, "the next drag must be a step of its own");
+    Click("saveScene");
+    CHECK(ReadFile(path) == doctest::Contains("x: " + x));
+    CHECK_FALSE(Get<bool>("data.scene.dirty"));
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "The sky and ground leave with their scene")
