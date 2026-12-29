@@ -374,7 +374,9 @@ TEST_CASE_FIXTURE(RecreatedSceneFixture, "The VaporQube scene can be recreated t
     const auto complete = recreated.Snapshot();
     CHECK_MESSAGE(complete["scene"]["objects"].size() == reference["scene"]["objects"].size(),
                   "runtime objects entered authored scene");
-    CHECK_MESSAGE(complete["scene"]["objects"][0]["transform"]["scale"]["x"].as<double>() == 0.5, "light scale lost");
+    CHECK_MESSAGE(complete["scene"]["objects"][0]["transform"]["scale"]["x"].as<double>() ==
+                      reference["scene"]["objects"][0]["transform"]["scale"]["x"].as<double>(),
+                  "light scale lost");
     for (size_t index = 0; index < reference["scene"]["objects"].size(); ++index)
     {
         const auto expected = reference["scene"]["objects"][index];
