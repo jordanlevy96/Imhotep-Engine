@@ -3,6 +3,7 @@
 
 #include <yaml-cpp/yaml.h>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -87,7 +88,8 @@ public:
     /// Whether relative names an existing file with this extension inside root.
     static bool IsResourceFile(const std::string &root, const std::string &relative, const std::string &extension);
 
-    /// Writes through a sibling temporary file; failure retains dirty state.
+    /// Writes through a sibling temporary file; failure retains dirty state. Rewrites only the lines of the opened
+    /// file that edits changed, so comments, order and layout stay (YamlText::Update says what goes with what).
     bool Save(const std::string &path);
 
     /** Returns a detached copy; edits to it do not modify this document. */
@@ -111,6 +113,9 @@ private:
     bool ValidateComponent(const std::string &objectName, const std::string &resourceRoot,
                            const YAML::Node &component);
     YAML::Node m_scene;
+    /// The file as it was opened, shared by the copies in the undo history. Every save starts from it, so undoing
+    /// a removal brings the comments back even after a save.
+    std::shared_ptr<const std::string> m_source;
     bool m_loaded = false;
     bool m_dirty = false;
     std::string m_error;
