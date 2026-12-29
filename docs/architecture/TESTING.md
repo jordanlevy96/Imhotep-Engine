@@ -68,7 +68,7 @@ scripts/render-tests.sh --update   # replace the references with fresh captures 
 scripts/render-tests.sh -R editor  # extra arguments go to ctest
 ```
 
-On Linux without a display the script uses `xvfb-run`. A failure leaves `actual.png`, `diff.png` (changed pixels in magenta) and `compare.png` (reference | actual | diff) in `build/render-tests/<test>/`.
+On Linux without a display the script uses `xvfb-run`. The virtual display needs `-noreset`: without it, it restarts whenever a test closes its window, and the next window sometimes finds no display. A failure leaves `actual.png`, `diff.png` (changed pixels in magenta) and `compare.png` (reference | actual | diff) in `build/render-tests/<test>/`.
 
 - **References per platform**: `tests/render/references/<linux|macos|windows>/<test>.png`. macOS draws with a different GPU, fonts and Retina scale, so its frames can't match Linux's. A platform with no reference yet reports the test as skipped; run `--update` there once and commit the images.
 - **Linux uses software OpenGL** (Mesa llvmpipe, forced through `LIBGL_ALWAYS_SOFTWARE`), the same renderer as CI, so results don't depend on the local GPU. Runs are pixel-exact; the default tolerance (channel change over 8 on more than 0.02% of pixels) only absorbs small driver updates.

@@ -84,7 +84,7 @@ public:
      */
     void LoadHTML(const std::string& html);
 
-    /// Returns a revision that completes when this HTML reaches the front buffer.
+    /// Returns a revision that completes when this HTML, at the current size and pixel ratio, reaches the front buffer.
     std::uint64_t LoadHTMLAndGetRevision(const std::string& html);
 
     /// Waits at most timeout for this exact revision to reach the front buffer.
@@ -273,6 +273,9 @@ private:
     /// Current hit-test elements (cheap shared snapshot, safe to use without locks).
     InteractiveSnapshot GetInteractiveSnapshot() const;
 
+    /// The element that got the last mousedown, in the current page, or null.
+    const InteractiveElement *FindCaptured(const InteractiveSnapshot &elements) const;
+
     /// Hand the current size and pixel ratio to the render thread.
     void RequestLayout();
 
@@ -320,9 +323,9 @@ private:
     mutable std::condition_variable m_frameCv; ///< Signals published HTML frame revisions
     uint64_t m_nextFrameNumber = 0;     ///< Monotonic counter for frame versioning (render thread only)
     uint64_t m_lastFrameNumber = 0;     ///< Last uploaded frame number (main thread only)
-    uint64_t m_frontHTMLRevision = 0;   ///< HTML revision in front buffer; protected by m_bufferMutex
-    uint64_t m_nextHTMLRevision = 0;    ///< Revision for new HTML submissions; protected by m_mutex
-    uint64_t m_pendingHTMLRevision = 0; ///< Revision of pending HTML; protected by m_mutex
+    uint64_t m_frontHTMLRevision = 0;   ///< Revision of the page in front buffer; protected by m_bufferMutex
+    uint64_t m_nextHTMLRevision = 0;    ///< Latest revision: new HTML, or a new size for it; protected by m_mutex
+    uint64_t m_pendingHTMLRevision = 0; ///< Revision the render thread picks up next; protected by m_mutex
 
     /// Interactive elements, published by the render thread as immutable snapshots
     InteractiveSnapshot m_frontInteractiveElements;              ///< Protected by m_interactiveElementsMutex
@@ -331,6 +334,7 @@ private:
     std::shared_ptr<const EventHandlerMap> m_eventHandlers;      ///< From TemplateParser
     std::string m_lastHoveredElement;                            ///< Track hover state for mouseout events
     std::string m_mouseCaptureElement;                           ///< Element that received last mousedown (for mouseup capture)
+    std::string m_mouseCaptureHandler;                           ///< Its mousedown handler: a page that changed during a drag may number its elements anew
     int m_mouseCaptureButton = -1;                               ///< Mouse button captured for mouseup
 
     /// OpenGL resources (main thread only)

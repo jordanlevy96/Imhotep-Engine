@@ -76,10 +76,6 @@ return {
             luaShader = "",
             luaModel = "",
             assignmentMode = "mesh",
-            hasFlyingProps = false,
-            propertyIndex = 0,
-            propertyName = "models",
-            propertyValue = "",
             sidebarTab = "scene",
             modulePage = 0,
             modulePath = "",
@@ -91,6 +87,17 @@ return {
             path = "../res/scenes/EditorTest.yaml",
             currentPath = "",
             dirty = false,
+            error = ""
+        },
+        -- Settings of the selected object's script. Editor::UpdateControls fills all from the script's controls list.
+        controls = {
+            all = {},
+            groups = {},
+            group = "",        -- the group that shows
+            visible = {},      -- its settings from first + 1 on (the mouse wheel moves it)
+            first = 0,
+            editing = "",      -- key of the setting being typed
+            text = "",         -- what is typed so far
             error = ""
         },
         entities = {},
@@ -185,6 +192,49 @@ return {
         setAssignmentMode = function(self, mode)
             self.methods.focusInput(self, "")
             self.data.scene.assignmentMode = mode
+        end,
+
+        -- Another object is selected: show its settings if it has any.
+        startControls = function(self)
+            local scene = self.data.scene
+            if #self.data.controls.all > 0 then
+                scene.assignmentMode = "settings"
+            elseif scene.assignmentMode == "settings" then
+                scene.assignmentMode = "mesh"
+            end
+            self.data.controls.group = ""
+        end,
+        refreshControls = function(self)
+            local controls = self.data.controls
+            local known = {}
+            controls.groups = {}
+            for _, control in ipairs(controls.all) do
+                if not known[control.group] then
+                    known[control.group] = true
+                    table.insert(controls.groups, control.group)
+                end
+            end
+            if not known[controls.group] then
+                controls.group = controls.groups[1] or ""
+                controls.first = 0
+            end
+            local shown = {}
+            for _, control in ipairs(controls.all) do
+                if control.group == controls.group then table.insert(shown, control) end
+            end
+            controls.first = math.max(0, math.min(controls.first, #shown - 1))
+            controls.visible = {}
+            for i = controls.first + 1, #shown do table.insert(controls.visible, shown[i]) end
+        end,
+        showControlGroup = function(self, group)
+            self.methods.focusInput(self, "")
+            self.data.controls.group = group
+            self.data.controls.first = 0
+            self.methods.refreshControls(self)
+        end,
+        scrollControls = function(self, rows)
+            self.data.controls.first = self.data.controls.first + rows
+            self.methods.refreshControls(self)
         end,
 
         setActiveView = function(self, viewName)

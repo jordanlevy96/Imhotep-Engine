@@ -1,25 +1,16 @@
 -- Terrain sliders: drag a slider and TiledBackground's mountains change with it. Used by res/conf/terrain_demo.yaml.
 -- Nothing is kept until save, which writes the look "mine" (TiledBackground:minePath()).
 
--- One slider per setting of TiledBackground.lua. To add one, add a line.
-local SLIDERS = {
-    { key = "mountainHeight", label = "Mountain height", min = 0, max = 500, digits = 0,
-      hint = "How tall the peaks are." },
-    { key = "mountainFeatureSize", label = "Peak size", min = 30, max = 300, digits = 0,
-      hint = "How wide each mountain is. Low gives many small ones, high gives a few broad ones." },
-    { key = "mountainDetail", label = "Ruggedness", min = 0, max = 1, digits = 2,
-      hint = "Low is smooth hills. High is sharp, jagged ridges." },
-    { key = "mountainFadeDistance", label = "Climb", min = 5, max = 100, digits = 0,
-      hint = "Low lifts the land right at the horizon. High makes it climb slowly toward the back." },
-    { key = "mountainSideOffsetX", label = "Valley width", min = 0, max = 200, digits = 0,
-      hint = "How far apart the two ranges stand." },
-    { key = "mountainSideWidthX", label = "Valley sides", min = 1, max = 150, digits = 0,
-      hint = "Low is a steep step up from the valley. High is a wide, gentle bowl." },
-    { key = "mountainSideBase", label = "Valley floor", min = 0, max = 1, digits = 2,
-      hint = "Low is a flat valley. High fills it with mountains." },
-    { key = "mountainGridScale", label = "Line spacing", min = 1, max = 10, digits = 1,
-      hint = "How far apart the lines on the mountains are. The land itself stays the same." },
-}
+-- The mountain sliders in TiledBackground.lua's controls list. To add one, add a line there.
+local function sliders()
+    local mountains = {}
+    for _, control in ipairs(TiledBackground.controls) do
+        if control.min and control.key:find("^mountain") then
+            table.insert(mountains, control)
+        end
+    end
+    return mountains
+end
 
 local LOOKS = {
     { name = "folds", label = "Folds (VaporQube today)" },
@@ -37,7 +28,7 @@ local changed = false  -- settings have not reached the ground yet
 
 local function show()
     panel.data.sliders = {}
-    for _, slider in ipairs(SLIDERS) do
+    for _, slider in ipairs(sliders()) do
         local value = tonumber(settings[slider.key])
         local across = math.max(0, math.min(1, (value - slider.min) / (slider.max - slider.min)))
         table.insert(panel.data.sliders, {
@@ -73,7 +64,7 @@ function panel.methods.drag(_self, event)
     if not grabbed then
         return
     end
-    for _, slider in ipairs(SLIDERS) do
+    for _, slider in ipairs(sliders()) do
         if slider.key == grabbed then
             local value = slider.min + math.max(0, math.min(1, event.across)) * (slider.max - slider.min)
             settings[slider.key] = tonumber(string.format("%." .. slider.digits .. "f", value))
@@ -94,7 +85,7 @@ function panel.methods.save()
     for _, name in ipairs(ALSO_SAVED) do
         table.insert(names, name)
     end
-    for _, slider in ipairs(SLIDERS) do
+    for _, slider in ipairs(sliders()) do
         table.insert(names, slider.key)
     end
 

@@ -6,9 +6,24 @@ The editor loads `res/conf/editor_settings.yaml` and opens a saved scene through
 
 ## Scene authoring and play
 
-The Scene view can create, open, and save scene YAML. It supports adding objects, editing position and scale, assigning render components or Lua scripts, configuring scene modules and capabilities, and saving a scene to a selected path. The editor keeps edits in a scene session and reports validation and save errors in its UI.
+The Scene view can create, open, and save scene YAML. It supports adding objects, editing position and scale, assigning render components or Lua scripts, changing script settings, configuring scene modules and capabilities, and saving a scene to a selected path. The editor keeps edits in a scene session and reports validation and save errors in its UI.
 
 The Game view can select an existing game configuration and play the saved scene in a separate process. The editor tracks and stops the process it starts. Runtime gameplay uses its own registry and Lua state; unsaved editor changes do not become the runtime scene.
+
+`imhotep-editor --scene <file.yaml>` opens that scene at the start.
+
+## Script settings
+
+An object whose Lua script lists its settings gets a Settings tab in the inspector: sliders, buttons and text, in groups. The list is in the script ([format](API_CONTRACTS.md#script-settings)); `SkyBackground.lua`, `TiledBackground.lua` and `FlyingProps.lua` have one.
+
+- Dragging changes the scene view as you go. One drag is one undo step.
+- Click a value to type it, and press Enter.
+- Save writes the value to the object's component in the scene file. Reset takes it out again, so the script's own value counts.
+- The mouse wheel over the inspector scrolls a long group.
+
+The scene view shows sky and ground, because their scripts ask for it with `editorPreview`. It shows nothing else that scripts add when the game runs, such as VaporQube's playing field and flying shapes. The light, exposure and other `environment` settings have no controls yet.
+
+Saving rewrites the scene file, which loses its comments.
 
 ## Menus and closing
 
@@ -16,14 +31,14 @@ The menu bar is data: `menus` at the top of `res/ui/state/editor.lua`. Most item
 
 Closing with unsaved changes (window button, Esc, Ctrl/Cmd+Q or File > Quit) asks: Save and quit, Quit without saving, or Cancel. A failed save keeps the editor open and shows why. Esc first closes an open menu.
 
-Side panels take at most 38% of the window's width each. The mouse wheel scrolls the object list.
+Side panels take at most 38% of the window's width each. The mouse wheel over the left one scrolls the object list.
 
 ## Undo and redo
 
 `SceneSession` keeps the last 100 scene states, shared with the MCP session tools.
 
 - Undo: Ctrl/Cmd+Z. Redo: Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y. The Scene view also has Undo/Redo.
-- One run of typing in a field is one step.
+- One run of typing in a field is one step, and so is one drag of a slider.
 - Open and New clear the history. Undoing past a save marks the scene unsaved.
 - Edits an MCP client makes in the open editor (see [MCP server](../guides/MCP_SERVER.md#live-editor)) are steps here too.
 
@@ -41,6 +56,7 @@ The viewport is hidden when the active view is not `scene`. Its size follows the
 
 - `src/editor/Editor.cpp` — startup, UI state, input, and frame rendering.
 - `src/editor/SceneViewport.cpp` and `include/editor/SceneViewport.h` — scene rendering, selection, and picking.
+- `src/editor/ScriptPreview.cpp` — reads scripts' settings and runs the previews.
 - `src/editor/SelectionOutline.cpp` and `res/shaders/SelectionMask.shader`, `SelectionOutline.shader` — selection outline.
 - `src/editor/SceneDocument.cpp`, `SceneSession.cpp`, and `PlaySession.cpp` — scene files, edits, and owned game process.
 - `res/ui/editor.html`, `res/ui/styles/editor.css`, and `res/ui/state/editor.lua` — editor interface.

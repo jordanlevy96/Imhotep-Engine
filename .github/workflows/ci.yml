@@ -66,7 +66,7 @@ jobs:
       # Golden-image render tests: Mesa software OpenGL under a virtual display.
       - name: Test rendering against reference images
         run: >-
-          xvfb-run -a -s "-screen 0 1920x1200x24"
+          xvfb-run -a -s "-screen 0 1920x1200x24 -noreset"
           ctest --test-dir build
           --output-on-failure
           -L render

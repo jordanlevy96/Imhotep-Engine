@@ -2,6 +2,7 @@
 #pragma once
 
 #include <yaml-cpp/yaml.h>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -67,10 +68,11 @@ public:
     bool SetPosition(const std::string &objectName, double x, double y, double z);
     bool SetScale(const std::string &objectName, double x, double y, double z);
 
-    static const std::vector<std::string> &FlyingPropsProperties();
-    /// Accepts only the scalar keys exposed by FlyingPropsProperties().
-    bool SetFlyingPropsProperty(const std::string &objectName, const std::string &resourceRoot,
-                                const std::string &property, const std::string &value);
+    /// A field the scene gives an object's Lua script, or empty when it leaves the script's own value.
+    std::optional<std::string> GetScriptField(const std::string &objectName, const std::string &key) const;
+
+    /// Whether relative names an existing file with this extension inside root.
+    static bool IsResourceFile(const std::string &root, const std::string &relative, const std::string &extension);
 
     /// Writes through a sibling temporary file; failure retains dirty state.
     bool Save(const std::string &path);

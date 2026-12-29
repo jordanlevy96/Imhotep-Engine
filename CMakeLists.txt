@@ -46,6 +46,7 @@ add_library(core SHARED
     "src/systems/HierarchySystem.cpp"
     "src/systems/RenderSystem.cpp"
     "src/systems/SceneEnvironment.cpp"
+    "src/systems/ScriptFields.cpp"
     "src/systems/SceneTarget.cpp"
     "src/systems/ScriptSystem.cpp"
     "src/systems/TweenSystem.cpp"
@@ -339,6 +340,7 @@ set_target_properties(imhotep PROPERTIES ENABLE_EXPORTS ON)
 set(IMHOTEP_EDITOR_SOURCES
     "src/editor/Editor.cpp"
     "src/editor/SceneViewport.cpp"
+    "src/editor/ScriptPreview.cpp"
     "src/editor/SelectionOutline.cpp"
     "src/editor/UITemplateManager.cpp"
     "src/editor/SceneDocument.cpp"
@@ -543,6 +545,15 @@ if(IMHOTEP_BUILD_TESTS)
     target_compile_definitions(imhotep-terrain-panel-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME engine.terrain-panel COMMAND imhotep-terrain-panel-tests)
 
+    add_executable(imhotep-script-preview-tests
+        "tests/ScriptPreviewTests.cpp"
+        "src/editor/ScriptPreview.cpp"
+        "src/editor/SceneDocument.cpp"
+    )
+    target_link_libraries(imhotep-script-preview-tests PRIVATE imhotep_test_support core)
+    target_compile_definitions(imhotep-script-preview-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    add_test(NAME editor.script-preview COMMAND imhotep-script-preview-tests)
+
     add_executable(imhotep-script-manager-shutdown-tests
         "tests/ScriptManagerShutdownTests.cpp"
     )
@@ -741,7 +752,7 @@ if(IMHOTEP_BUILD_TESTS)
     add_dependencies(imhotep-editor-window-tests imhotep)
     add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests)
     set_tests_properties(render.editor-window PROPERTIES
-        LABELS render TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+        LABELS render TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
     if(NOT APPLE AND NOT WIN32)
         set_tests_properties(render.editor-window PROPERTIES
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")

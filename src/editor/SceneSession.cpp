@@ -510,7 +510,8 @@ bool SceneSession::Create(const std::string &name, bool discardEdits, const Prep
     return true;
 }
 
-bool SceneSession::Edit(const std::function<bool(SceneDocument &)> &operation, const PreparePreview &prepare)
+bool SceneSession::Edit(const std::function<bool(SceneDocument &)> &operation, const PreparePreview &prepare,
+                        const std::string &mergeKey)
 {
     if (!m_invalidTransforms.empty())
     {
@@ -539,7 +540,7 @@ bool SceneSession::Edit(const std::function<bool(SceneDocument &)> &operation, c
     {
         return false;
     }
-    Commit(std::move(candidate));
+    Commit(std::move(candidate), mergeKey);
     m_error.clear();
     return true;
 }
@@ -583,10 +584,25 @@ bool SceneSession::SetStrictMode(bool enabled)
     return Edit([&](SceneDocument &document) { return document.SetStrictMode(enabled); }, {});
 }
 
-bool SceneSession::SetFlyingPropsProperty(const std::string &name, const std::string &root,
-                                           const std::string &property, const std::string &value)
+bool SceneSession::SetScriptField(const std::string &name, const std::string &resourceRoot, const std::string &key,
+                                  const std::optional<std::string> &value)
 {
-    return Edit([&](SceneDocument &document) { return document.SetFlyingPropsProperty(name, root, property, value); }, {});
+    if (key.empty() || key == "type" || key == "script")
+    {
+        m_error = "'" + key + "' is not a script setting.";
+        return false;
+    }
+    if (m_document.GetScriptField(name, key) == value)
+    {
+        m_error.clear();
+        return true;
+    }
+    YAML::Node fields;
+    fields[key] = value ? YAML::Node(*value) : YAML::Node(YAML::NodeType::Null);
+    return Edit([&](SceneDocument &document)
+    {
+        return document.SetComponent(name, resourceRoot, "LuaScript", fields);
+    }, {}, name + "/script/" + key);
 }
 
 bool SceneSession::CheckRevision(uint64_t expectedRevision)

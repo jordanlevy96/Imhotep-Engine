@@ -1,0 +1,247 @@
+/** @file ScriptPreviewTests.cpp Script settings and previews for the editor, with stand-ins for the renderers. */
+
+#include "controllers/ScriptManager.h"
+#include "editor/ScriptPreview.h"
+#include "support/LoggedTestMain.h"
+#include "support/TestFiles.h"
+#include "systems/ScriptFields.h"
+
+#include <map>
+#include <string>
+
+namespace
+{
+    const std::string Resources = std::string(IMHOTEP_SOURCE_DIR) + "/res";
+
+    struct PreviewFixture
+    {
+        TemporaryDirectory folder{"script-preview"};
+        sol::state &lua = ScriptManager::GetInstance().GetLuaState();
+        ScriptPreview preview;
+
+        PreviewFixture()
+        {
+            lua["GameManager"] = lua.create_table_with("conf", lua.create_table_with("resPath", folder.Path().generic_string() + "/"));
+            lua.script(R"(
+                Calls = {}
+                local function count(name) Calls[name] = (Calls[name] or 0) + 1 end
+                Spawn = function() count("Spawn") end
+                BackgroundTiles = { Configure = function(s) Ground = s count("Ground") end, Enable = function() end }
+                BackgroundSky = { Configure = function(s) Sky = s count("Sky") end, Enable = function() end }
+                log_error = error
+                log_warning = error
+            )");
+        }
+
+        ~PreviewFixture() { preview.Clear(); }
+
+        int Calls(const std::string &name) { return lua["Calls"][name].get_or(0); }
+
+        /// A scene with one object whose script is the given Lua text.
+        YAML::Node SceneWith(const std::string &script, const std::string &fields = "")
+        {
+            WriteFile(folder.Path() / "Thing.lua", script);
+            return YAML::Load("scene: {objects: [{name: Thing, components: [{type: LuaScript, script: Thing.lua" +
+                              (fields.empty() ? "" : ", " + fields) + "}]}]}");
+        }
+
+        void Show(const YAML::Node &scene) { preview.Show(scene, folder.Path().generic_string()); }
+
+        ScriptPreview::Setting Setting(const std::string &object, const std::string &key)
+        {
+            for (const auto &setting : preview.GetSettings(object))
+            {
+                if (setting.control.key == key)
+                {
+                    return setting;
+                }
+            }
+            FAIL("no setting ", key);
+            return {};
+        }
+    };
+}
+
+int main(int argc, char **argv)
+{
+    ScriptManager::GetInstance().GetLuaState().open_libraries(sol::lib::base, sol::lib::math, sol::lib::string,
+                                                              sol::lib::table, sol::lib::io);
+    return RunLoggedTests(argc, argv, "logs/script-preview-tests.log");
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "Scene fields keep the type the script gave them")
+{
+    sol::table script = lua.script("return { count = 3, size = 0.5, on = false, name = 'a', pos = { x = 1, y = 2 } }");
+    ScriptFields::Apply(script, YAML::Load("{type: LuaScript, script: a.lua, count: 24, size: 2, on: true, name: 7, "
+                                           "pos.y: 0.25, extra: 5, extra.y: 6}"));
+    CHECK(script["count"].get_type() == sol::type::number);
+    CHECK(script["count"].get<int>() == 24);
+    CHECK(script["size"].get<double>() == 2.0);
+    CHECK(script["on"].get_type() == sol::type::boolean);
+    CHECK(script["on"].get<bool>());
+    CHECK(script["name"].get<std::string>() == "7");
+    CHECK(script["pos"]["y"].get<double>() == 0.25);
+    CHECK(script["pos"]["x"].get<double>() == 1.0);
+    // Nothing to go by: text, as before.
+    CHECK(script["extra"].get_type() == sol::type::string);
+    CHECK(script["extra.y"].get<std::string>() == "6");
+    CHECK_FALSE(script["type"].valid());
+    CHECK(script["__sceneFields"]["pos.y"].get<bool>());
+    CHECK_FALSE(script["__sceneFields"]["pos.x"].get_or(false));
+
+    // A number that isn't one stays what the scene says, so the script can complain about it.
+    ScriptFields::Set(script, "count", "many");
+    CHECK(script["count"].get<std::string>() == "many");
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "A controls list becomes sliders, choices, colors and text")
+{
+    const auto controls = ScriptControl::ReadList(lua.script(R"(return { controls = {
+        { key = "height", label = "Height", min = 10, max = 20, digits = 1, hint = "Up" },
+        { key = "look", options = { "a", { value = 2, label = "Two" } }, group = "Looks" },
+        { key = "tint", label = "Tint", color = true },
+        { key = "name" },
+        { label = "No key" },
+        { key = "script", min = 0, max = 1 },
+        { key = "backwards", min = 5, max = 1 },
+    } })"));
+    REQUIRE(controls.size() == 7);
+    CHECK(controls[0].kind == ScriptControl::Kind::Slider);
+    CHECK(controls[0].group == "Settings");
+    CHECK(controls[0].At(0.25) == "12.5");
+    CHECK(controls[0].At(-3.0) == "10.0");
+    CHECK(controls[0].At(3.0) == "20.0");
+    CHECK(controls[0].Across(12.5) == 0.25);
+    CHECK(controls[0].Across(99.0) == 1.0);
+    CHECK(controls[1].kind == ScriptControl::Kind::Choice);
+    CHECK(controls[1].options == std::vector<std::pair<std::string, std::string>>{{"a", "a"}, {"2", "Two"}});
+    CHECK(controls[2].key == "tint.r");
+    CHECK(controls[4].key == "tint.b");
+    CHECK(controls[4].channel == "b");
+    CHECK(controls[5].kind == ScriptControl::Kind::Text);
+    CHECK(controls[5].label == "name");
+    CHECK(controls[6].kind == ScriptControl::Kind::Text);
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "Typed values are checked")
+{
+    std::string error;
+    ScriptControl slider;
+    slider.kind = ScriptControl::Kind::Slider;
+    slider.label = "Height";
+    slider.digits = 0;
+    CHECK(slider.FromTyping(" 240 ", "", error) == "240");
+    CHECK(slider.FromTyping("700.4", "", error) == "700"); // Past the slider's end is allowed.
+    CHECK(slider.FromTyping("-0.2", "", error) == "0");
+    for (const std::string wrong : {"", "tall", "12x", "nan", "inf", "1e300"})
+    {
+        CAPTURE(wrong);
+        error.clear();
+        CHECK_FALSE(slider.FromTyping(wrong, "", error));
+        CHECK(error == "Height needs a number.");
+    }
+
+    ScriptControl files;
+    files.label = "Shapes";
+    files.files = "models/*.obj";
+    CHECK(files.FromTyping("cube.obj , pyramid.obj", Resources, error) == "cube.obj,pyramid.obj");
+    for (const std::string wrong : {"", "cube.obj,", "missing.obj", "../shaders/Basic.shader"})
+    {
+        CAPTURE(wrong);
+        CHECK_FALSE(files.FromTyping(wrong, Resources, error));
+    }
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "Only a script that asks for it runs in the editor, and its globals stay its own")
+{
+    lua["Thing"] = "the page's own";
+    const std::string body = "Thing = { controls = { { key = 'size', min = 0, max = 10 } }, size = 4, "
+                             "ready = function(self) Spawn() Leaked = self.size end";
+
+    Show(SceneWith(body + " }"));
+    CHECK(preview.GetSettings("Thing").size() == 1);
+    CHECK(Calls("Spawn") == 0);
+
+    auto scene = SceneWith(body + ", editorPreview = true }");
+    preview.Clear();
+    Show(scene);
+    CHECK(Calls("Spawn") == 1);
+    Show(scene);
+    CHECK_MESSAGE(Calls("Spawn") == 1, "an unchanged object ran again");
+    Show(SceneWith(body + ", editorPreview = true }", "size: 7"));
+    CHECK(Calls("Spawn") == 2);
+    CHECK(Setting("Thing", "size").value == "7.00");
+    CHECK(Setting("Thing", "size").across == doctest::Approx(0.7));
+    CHECK(Setting("Thing", "size").authored);
+
+    CHECK(lua["Thing"].get<std::string>() == "the page's own");
+    CHECK_FALSE(lua["Leaked"].valid());
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "A script that can't load or run alone does no harm")
+{
+    Show(SceneWith("Spawn() Thing = { controls = { { key = 'size' } } }"));
+    CHECK(preview.GetSettings("Thing").empty());
+    CHECK(Calls("Spawn") == 0);
+    Show(SceneWith("this is not Lua"));
+    CHECK(preview.GetSettings("Thing").empty());
+
+    preview.Clear();
+    Show(SceneWith("Thing = { editorPreview = true, controls = { { key = 'size' } }, ready = function() error('broken') end }"));
+    CHECK(preview.GetError("Thing") == doctest::Contains("broken"));
+    CHECK(preview.GetSettings("Thing").size() == 1);
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "The scene's own terrain settings win over the look it names")
+{
+    const auto scene = [](const std::string &fields)
+    {
+        return YAML::Load("scene: {objects: [{name: TiledBackground, components: [{type: LuaScript, "
+                          "script: scripts/backgrounds/TiledBackground.lua" + fields + "}]}]}");
+    };
+    preview.Show(scene(""), Resources);
+    CHECK(lua["Ground"]["mountainHeight"].get<double>() == 240.0);
+    CHECK(Setting("TiledBackground", "terrain").value == "folds");
+
+    preview.Show(scene(", terrain: peaks"), Resources);
+    CHECK(lua["Ground"]["mountainHeight"].get<double>() == 200.0);
+    CHECK(Setting("TiledBackground", "mountainHeight").value == "200");
+    CHECK_FALSE(Setting("TiledBackground", "mountainHeight").authored);
+
+    preview.Show(scene(", terrain: peaks, mountainHeight: 320"), Resources);
+    CHECK(lua["Ground"]["mountainHeight"].get<double>() == 320.0);
+    CHECK(lua["Ground"]["mountainSource"].get<std::string>() == "peaks");
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "Every setting VaporQube's scripts offer exists, and its slider reaches today's value")
+{
+    preview.Show(YAML::LoadFile(Resources + "/games/vaporqube/scenes/Scene.yaml"), Resources);
+    CHECK(Calls("Sky") == 1);
+    CHECK(Calls("Ground") == 1);
+    for (const std::string object : {"SkyBackground", "TiledBackground", "FlyingProps"})
+    {
+        const auto settings = preview.GetSettings(object);
+        CHECK(settings.size() >= 14);
+        std::map<std::string, int> keys;
+        for (const auto &[control, value, across, authored] : settings)
+        {
+            CAPTURE(object);
+            CAPTURE(control.key);
+            CHECK(++keys[control.key] == 1);
+            REQUIRE_FALSE(value.empty());
+            if (control.kind == ScriptControl::Kind::Slider)
+            {
+                const double number = std::stod(value);
+                CHECK(number >= control.min);
+                CHECK(number <= control.max);
+            }
+            if (control.kind == ScriptControl::Kind::Choice)
+            {
+                CHECK(std::any_of(control.options.begin(), control.options.end(),
+                                  [&](const auto &option) { return option.first == value; }));
+            }
+        }
+    }
+    CHECK(preview.GetSettings("light").empty());
+    CHECK(preview.GetSettings("GameGrid").empty());
+}

@@ -100,6 +100,81 @@ namespace
             Settle();
         }
 
+        /// Opens a copy of VaporQube's scene and selects one of its objects.
+        void OpenVaporQube(const std::filesystem::path &path, const std::string &object)
+        {
+            std::filesystem::copy_file("../res/games/vaporqube/scenes/Scene.yaml", path);
+            State()->SetValue("data.scene.path", path.string());
+            Click("openScene");
+            REQUIRE(Get<std::string>("data.scene.currentPath") == path.string());
+            Select(object);
+        }
+
+        void Select(const std::string &object)
+        {
+            for (const auto &[index, entity] : Get<sol::table>("data.entities"))
+            {
+                if (entity.as<sol::table>()["name"].get<std::string>() == object)
+                {
+                    const int id = entity.as<sol::table>()["id"];
+                    Click("selectEntity(" + std::to_string(id) + ")");
+                    return;
+                }
+            }
+            FAIL("no object named ", object);
+        }
+
+        /// Drags a setting's slider from one place on it to another (0 left, 1 right), in small steps.
+        void Drag(const std::string &key, float from, float to)
+        {
+            const Box track = Find("grabControl(\"" + key + "\")", "mousedown");
+            const auto at = [&](float across)
+            {
+                return glm::vec2(track.x + across * track.width, track.y + track.height / 2.0f) / window.GetPixelRatio();
+            };
+            window.SendTestCursor(at(from));
+            window.SendTestMouseButton(at(from), true);
+            Settle();
+            for (int step = 1; step <= 2; ++step)
+            {
+                window.SendTestCursor(at(from + (to - from) * step / 2.0f));
+                Settle();
+            }
+            window.SendTestMouseButton(at(to), false);
+            Settle();
+        }
+
+        /// What the inspector shows for a setting of the selected object.
+        std::string Setting(const std::string &key) const
+        {
+            for (const auto &[index, control] : Get<sol::table>("data.controls.all"))
+            {
+                if (control.as<sol::table>()["key"].get<std::string>() == key)
+                {
+                    return control.as<sol::table>()["value"];
+                }
+            }
+            return "";
+        }
+
+        /// The scene view as PNG, after the ground has had time to load its tiles.
+        std::string Picture()
+        {
+            for (int frame = 0; frame < 20; ++frame)
+            {
+                REQUIRE(editor.RunFrame());
+            }
+            std::string png, error;
+            REQUIRE_MESSAGE(editor.CaptureFramePNG(true, png, error), error);
+            return png;
+        }
+
+        void Type(const std::string &text)
+        {
+            window.SendTestText(text);
+            Settle();
+        }
+
         /// Leaves an unsaved change in a scene file of the test's own.
         void EditCopyOfScene(const std::filesystem::path &path)
         {
@@ -131,6 +206,18 @@ TEST_CASE_FIXTURE(EditorWindow, "Controls keep their size on a Retina display")
     CHECK(retina.height == doctest::Approx(standard.height * 2).epsilon(0.05));
     CHECK(retina.width == doctest::Approx(standard.width * 2).epsilon(0.05));
     CHECK(Find("beginResizeLeft($event)", "mousedown").x == doctest::Approx(panel * 2).epsilon(0.02));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "Waiting for the page also waits for its new size")
+{
+    const Box standard = Find("toggleMenu(\"file\")");
+    const std::string html = ReactiveUI::GetInstance().GetRenderedHTML();
+    const auto before = page.LoadHTMLAndGetRevision(html);
+    page.SetPixelRatio(2.0f);
+    const auto after = page.LoadHTMLAndGetRevision(html); // The same page, so only its size is new.
+    CHECK(after > before);
+    REQUIRE(page.WaitForHTMLRevision(after, std::chrono::seconds(5)));
+    CHECK(Find("toggleMenu(\"file\")").height == doctest::Approx(standard.height * 2).epsilon(0.05));
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "Clicks and drags land where the mouse is, at 1x and 2x")
@@ -352,4 +439,107 @@ TEST_CASE_FIXTURE(EditorWindow, "With changes, the editor asks and can quit with
         Click("quitWithoutSaving");
         CHECK_FALSE(open);
     }
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "A script's slider changes the scene view while it moves, as one undo step, at 1x and 2x")
+{
+    // The scene's path shows in the side panel. macOS has long names in it, which once ran out over the scene.
+    TemporaryDirectory folder("a-folder-with-a-name-much-wider-than-the-side-panel");
+    for (const float ratio : {1.0f, 2.0f})
+    {
+        CAPTURE(ratio);
+        window.SetSimulatedPixelRatio(ratio);
+        Settle();
+        const auto path = folder.Path() / ("Scene" + std::to_string(static_cast<int>(ratio)) + ".yaml");
+        OpenVaporQube(path, "SkyBackground");
+        REQUIRE(Get<std::string>("data.scene.assignmentMode") == "settings");
+        const bool pictures = ratio == 1.0f; // They take long to draw in software, and one size is enough.
+        const std::string before = pictures ? Picture() : "";
+
+        // The first move makes the scene dirty, which adds buttons to the page and renumbers its elements. The drag goes on.
+        REQUIRE_FALSE(Get<bool>("data.scene.dirty"));
+        Drag("sunPos.y", 0.6f, 0.8f);
+        CHECK(std::stod(Setting("sunPos.y")) == doctest::Approx(0.8).epsilon(0.02));
+        const std::string moved = Setting("sunPos.y");
+        CHECK((!pictures || Picture() != before));
+
+        // Past the end of the slider and off the panel, it stays at its end.
+        Drag("sunRadius", 0.24f, 2.5f);
+        CHECK(Setting("sunRadius") == "0.50");
+
+        Key("Z", InputMods::Control);
+        CHECK(Setting("sunRadius") == "0.12");
+        CHECK(Setting("sunPos.y") == moved);
+        Click("saveScene");
+        CHECK(ReadFile(path) == doctest::Contains("sunPos.y: " + moved));
+
+        Key("Z", InputMods::Control);
+        CHECK(Setting("sunPos.y") == "0.60");
+        CHECK((!pictures || Picture() == before));
+        Key("Y", InputMods::Control);
+        Click("resetControl(\"sunPos.y\")");
+        CHECK(Setting("sunPos.y") == "0.60");
+        CHECK((!pictures || Picture() == before));
+        Click("saveScene");
+        CHECK(ReadFile(path) != doctest::Contains("sunPos.y"));
+    }
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "Settings can be chosen, typed and scrolled")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    OpenVaporQube(folder.Path() / "Scene.yaml", "TiledBackground");
+    const std::string folds = Picture();
+    Click("chooseControl(\"terrain=peaks\")");
+    CHECK(Setting("terrain") == "peaks");
+    CHECK(Setting("mountainHeight") == "200");
+    CHECK(Picture() != folds);
+
+    const auto typeOver = [&](const std::string &key, const std::string &text)
+    {
+        Click("editControl(\"" + key + "\")");
+        Key("A", InputMods::Control);
+        Type(text);
+        Key("ENTER");
+    };
+    typeOver("mountainHeight", "620");
+    CHECK(Setting("mountainHeight") == "620");
+    CHECK(Get<std::string>("data.focusedField").empty());
+
+    typeOver("mountainHeight", "tall");
+    CHECK(Setting("mountainHeight") == "620");
+    CHECK(Get<std::string>("data.controls.error") == doctest::Contains("needs a number"));
+    CHECK(Get<std::string>("data.focusedField") == "data.controls.text");
+
+    Click("showControlGroup(\"Valley\")");
+    CHECK_FALSE(Has("editControl(\"mountainHeight\")"));
+    const auto valley = Center(Find("grabControl(\"mountainSideOffsetX\")", "mousedown"));
+    window.SendTestCursor(valley);
+    window.SendTestScroll({0.0f, -1.0f});
+    Settle();
+    CHECK_FALSE(Has("grabControl(\"mountainSideOffsetX\")", "mousedown"));
+    Click("scrollControls(-1)");
+    CHECK(Has("grabControl(\"mountainSideOffsetX\")", "mousedown"));
+
+    Select("FlyingProps");
+    typeOver("models", "cube.obj, bunny.obj");
+    CHECK(Setting("models") == "cube.obj,bunny.obj");
+    typeOver("models", "cube.obj, dragon.obj");
+    CHECK(Get<std::string>("data.controls.error") == doctest::Contains("dragon.obj"));
+
+    // An object without settings goes back to the other tabs.
+    Select("light");
+    CHECK(Get<std::string>("data.scene.assignmentMode") == "mesh");
+    CHECK(Has("assignSceneMesh"));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The sky and ground leave with their scene")
+{
+    const std::string before = Picture();
+    TemporaryDirectory folder("imhotep-editor-window");
+    OpenVaporQube(folder.Path() / "Scene.yaml", "SkyBackground");
+    CHECK(Picture() != before);
+    State()->SetValue("data.scene.path", std::string("../res/scenes/EditorTest.yaml"));
+    Click("openScene");
+    CHECK(Picture() == before);
 }

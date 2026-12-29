@@ -5,7 +5,7 @@
         /*
          * Editor theme. Notes for the litehtml software renderer:
          * use px (em padding and margins resolve to 0), margins instead of `gap`,
-         * no box-shadow or overflow clipping. Rounded corners, linear gradients,
+         * no box-shadow. Rounded corners, linear gradients, `overflow: hidden`,
          * bold and monospace families are supported.
          */
         html, body {
@@ -196,10 +196,9 @@
 
         .scene-tree, .inspector {
             height: 100%;
-            padding: 10px;
+            padding: 10px 10px 0; /* litehtml cuts at the padding's inside. */
             background: #1f2228;
-            overflow-y: auto;
-            overflow-x: hidden;
+            overflow: hidden; /* A long path stays out of the scene. */
             box-sizing: border-box;
             min-width: 0;
         }
@@ -638,7 +637,6 @@
             box-sizing: border-box;
             user-select: none;
             white-space: nowrap;
-            overflow: hidden;
             min-width: 0;
             min-height: 24px;
             cursor: text;
@@ -669,6 +667,103 @@
             padding: 24px 8px;
             text-align: center;
             font-size: 0.85em;
+        }
+
+        /* ---- Script settings ---- */
+        .control {
+            margin-top: 10px;
+        }
+
+        .control-head {
+            font-size: 0.82em;
+            min-height: 18px;
+        }
+
+        .control-label {
+            color: #dfe2e8;
+        }
+
+        .control-value {
+            float: right;
+            min-width: 40px;
+            padding: 1px 6px;
+            background: #16181d;
+            border: 1px solid #2f333c;
+            border-radius: 4px;
+            color: #8fb8ff;
+            font-family: monospace;
+            text-align: right;
+            cursor: text;
+        }
+
+        .control-value.focused {
+            background: #151b26;
+            border-color: #2f6fd6;
+            color: #ffffff;
+        }
+
+        .control-reset {
+            float: right;
+            padding: 2px 8px;
+            color: #e0b15a;
+            cursor: pointer;
+        }
+
+        .control-swatch {
+            float: right;
+            width: 34px;
+            height: 16px;
+            margin: 2px 6px 0 0;
+            border: 1px solid #434957;
+            border-radius: 4px;
+        }
+
+        .control-more {
+            cursor: pointer;
+        }
+
+        /* Taller than the rail, so it is easy to hit. */
+        .control-track {
+            clear: both;
+            height: 22px;
+            cursor: pointer;
+        }
+
+        .control-rail {
+            position: relative;
+            top: 8px;
+            height: 6px;
+            border-radius: 3px;
+            background: #3a404b;
+        }
+
+        .control-fill {
+            height: 6px;
+            border-radius: 3px;
+            background: #2f6fd6;
+        }
+
+        .control-fill.r { background: #a8423f; }
+        .control-fill.g { background: #4b8a3c; }
+        .control-fill.b { background: #3a64b8; }
+
+        .control-knob {
+            position: absolute;
+            top: -5px;
+            width: 8px;
+            height: 16px;
+            margin-left: -4px;
+            border-radius: 3px;
+            background: #eef0f3;
+        }
+
+        .control-text {
+            clear: both;
+            white-space: normal;
+        }
+
+        .control .hint {
+            margin: 0;
         }
 
         /* ---- Hierarchy ---- */
@@ -780,7 +875,7 @@
                     <span class="btn danger" @click="discardAndOpenScene">Discard and Open</span></div>
                 <div class="path">{{ data.scene.currentPath:gsub('/', '/\n') }}</div>
                 <div class="ui-editor-error" v-if="data.scene.error">{{ data.scene.error }}</div>
-                <div class="hint">Preview does not run scripts.</div>
+                <div class="hint">The scene view shows objects, sky and ground. Scripts add the rest when the game runs.</div>
                 <h3>Scene Hierarchy</h3>
                 <div class="field-label">New object name</div>
                 <div class="inspector-input" @click="focusInput('data.scene.objectName')">
@@ -824,23 +919,25 @@
                         <span class="inspector-section-title">Rendering and script</span>
                     </div>
                     <div class="inspector-section-body">
-                    <div class="tabs"><span class="tab" v-bind:class="data.scene.assignmentMode == 'mesh' and 'active' or ''" @click="setAssignmentMode('mesh')">Mesh</span>
-                    <span class="tab" v-bind:class="data.scene.assignmentMode == 'lua' and 'active' or ''" @click="setAssignmentMode('lua')">Lua</span>
-                    <span v-if="data.scene.hasFlyingProps" class="tab" v-bind:class="data.scene.assignmentMode == 'properties' and 'active' or ''" @click="setAssignmentMode('properties')">Props</span></div>
-                    <div v-if="data.scene.assignmentMode == 'properties'">
-                        <div v-if="data.scene.hasFlyingProps">
-                            <h3>FlyingProps settings</h3>
-                            <div class="btn-row"><span class="btn" @click="previousFlyingProperty">Previous</span>
-                            <span class="hint">{{ data.scene.propertyIndex + 1 }} / 17</span>
-                            <span class="btn" @click="nextFlyingProperty">Next</span></div>
-                            <div class="field-label">{{ data.scene.propertyName }}</div>
-                            <div class="inspector-input" @click="focusInput('data.scene.propertyValue')">
-                                <span v-if="data.focusedField == 'data.scene.propertyValue'">{{ data.inspectorDisplay }}</span>
-                                <span v-if="data.focusedField ~= 'data.scene.propertyValue'">{{ data.scene.propertyValue }}</span>
+                    <div class="tabs"><span v-if="#data.controls.all > 0" class="tab" v-bind:class="data.scene.assignmentMode == 'settings' and 'active' or ''" @click="setAssignmentMode('settings')">Settings</span>
+                    <span class="tab" v-bind:class="data.scene.assignmentMode == 'mesh' and 'active' or ''" @click="setAssignmentMode('mesh')">Mesh</span>
+                    <span class="tab" v-bind:class="data.scene.assignmentMode == 'lua' and 'active' or ''" @click="setAssignmentMode('lua')">Lua</span></div>
+                    <div v-if="data.scene.assignmentMode == 'settings'">
+                        <div v-if="#data.controls.groups > 1" class="btn-row"><span v-for="group in data.controls.groups" class="btn" v-bind:class="group == data.controls.group and 'primary' or ''" @click="showControlGroup(group)">{{ group }}</span></div>
+                        <div v-if="data.controls.error ~= ''" class="ui-editor-error">{{ data.controls.error }}</div>
+                        <div v-if="data.controls.first > 0" class="hint control-more" @click="scrollControls(-1)">{{ data.controls.first }} more above</div>
+                        <div v-for="control in data.controls.visible" class="control">
+                            <div class="control-head">
+                                <span v-if="control.kind == 'slider'" class="control-value" v-bind:class="data.focusedField == 'data.controls.text' and data.controls.editing == control.key and 'focused' or ''" @click="editControl(control.key)">{{ data.focusedField == 'data.controls.text' and data.controls.editing == control.key and data.inspectorDisplay or control.value }}</span>
+                                <span v-if="control.authored" class="control-reset" @click="resetControl(control.key)">Reset</span>
+                                <span v-if="control.color" class="control-swatch" style="background: {{ control.color }};"></span>
+                                <span class="control-label">{{ control.label }}</span>
                             </div>
-                            <div class="hint">Models: comma-separated files in models/. Other settings: numbers. A blank display has no authored override. Enter a value to add or change it.</div>
-                            <span class="btn primary block" @click="applyFlyingProperty">Apply Value to Scene</span>
-                            <div class="hint">Apply before saving. Previous/Next discards unapplied text.</div>
+                            <div v-if="control.kind == 'slider'" class="control-track" @mousedown="grabControl(control.key)" @mousemove="dragControl($event)" @mouseup="releaseControl"><div class="control-rail"><div class="control-fill" v-bind:class="control.channel" style="width: {{ control.percent }}%;"></div><div class="control-knob" style="left: {{ control.percent }}%;"></div></div></div>
+                            <div v-if="control.kind == 'choice'" class="btn-row"><span v-for="option in control.options" class="btn" v-bind:class="option.on and 'primary' or ''" @click="chooseControl(option.id)">{{ option.label }}</span></div>
+                            <div v-if="control.kind == 'text'" class="inspector-input control-text" v-bind:class="data.focusedField == 'data.controls.text' and data.controls.editing == control.key and 'focused' or ''" @click="editControl(control.key)">{{ (data.focusedField == 'data.controls.text' and data.controls.editing == control.key and data.inspectorDisplay or control.value):gsub(',', ', ') }}</div>
+                            <div v-if="control.hint ~= ''" class="hint">{{ control.hint }}</div>
+                            <div v-if="data.focusedField == 'data.controls.text' and data.controls.editing == control.key" class="hint">Press Enter to use it.</div>
                         </div>
                     </div>
                     <div v-if="data.scene.assignmentMode == 'mesh'">
@@ -873,11 +970,11 @@
                             <span v-if="data.focusedField ~= 'data.scene.luaModel'">{{ data.scene.luaModel }}</span>
                         </div>
                         <span class="btn primary block" @click="assignSceneScript">Assign Lua</span>
-                        <div class="hint">Lua filename and exported global table must match the object name. Blank optional fields retain existing properties. Scripts are not executed here; module dependencies are configured separately.</div>
+                        <div class="hint">Lua filename and exported global table must match the object name. Blank optional fields retain existing properties. Module dependencies are configured separately.</div>
                     </div>
                     </div>
                 </div>
-                <div class="inspector-section">
+                <div v-if="data.scene.assignmentMode ~= 'settings'" class="inspector-section">
                     <div class="inspector-section-header">
                         <span class="inspector-section-title">Transform</span>
                     </div>

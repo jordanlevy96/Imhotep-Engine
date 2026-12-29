@@ -2,7 +2,7 @@
  * @file main.cpp (editor)
  * @brief Imhotep Editor entry point
  *
- * Program contract: accepts an optional --mcp-snapshot-socket path and an optional
+ * Program contract: --scene <file.yaml> opens that scene at the start. Accepts an optional --mcp-snapshot-socket path and an optional
  * --log-level name, initializes the Editor, runs its event loop, and shuts it down before returning.
  * With --render-capture <file.ppm> [--render-capture-select <object name>] [--render-capture-frames <n>]
  * it instead renders a fixed number of frames, saves the last one and exits (used by render tests).
@@ -29,6 +29,7 @@ int main(int argc, char *argv[])
     } loggerShutdown;
 
     std::string snapshotIpcEndpoint;
+    std::string scenePath;
     std::string renderCapturePath;
     std::string renderCaptureSelect;
     int renderCaptureFrames = 30;
@@ -39,6 +40,10 @@ int main(int argc, char *argv[])
         if (arg == "--mcp-snapshot-socket" && i + 1 < argc)
         {
             snapshotIpcEndpoint = argv[++i];
+        }
+        else if (arg == "--scene" && i + 1 < argc)
+        {
+            scenePath = argv[++i];
         }
         else if (arg == "--render-capture" && i + 1 < argc)
         {
@@ -63,7 +68,7 @@ int main(int argc, char *argv[])
         }
         else
         {
-            std::cerr << "Usage: imhotep-editor [--mcp-snapshot-socket <absolute-private-socket-path>] "
+            std::cerr << "Usage: imhotep-editor [--scene <file.yaml>] [--mcp-snapshot-socket <absolute-private-socket-path>] "
                          "[--log-level <trace_l3|trace_l2|trace_l1|debug|info|warning|error|critical|off>] "
                          "[--render-capture <file.ppm> [--render-capture-select <object name>] "
                          "[--render-capture-frames <1..600>]] [--simulate-pixel-ratio <1..4>]\n";
@@ -83,7 +88,7 @@ int main(int argc, char *argv[])
     WindowManager::GetInstance().SetSimulatedPixelRatio(pixelRatio);
     Editor &editor = Editor::GetInstance();
 
-    if (!editor.Initialize(snapshotIpcEndpoint))
+    if (!editor.Initialize(snapshotIpcEndpoint, scenePath))
     {
         std::cerr << "Editor initialization failed" << std::endl;
         return 1;

@@ -32,7 +32,7 @@ if [[ "$(uname -s)" == "Linux" && -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}"
         echo "No display and no xvfb-run. Install Xvfb (Ubuntu: sudo apt-get install xvfb) or run with a display." >&2
         exit 1
     fi
-    run=(xvfb-run -a -s "-screen 0 1920x1200x24" "${run[@]}")
+    run=(xvfb-run -a -s "-screen 0 1920x1200x24 -noreset" "${run[@]}")
 fi
 
 status=0

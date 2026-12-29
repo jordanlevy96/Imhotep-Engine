@@ -208,6 +208,7 @@ public:
             return;
         }
 
+        m_clips.assign(1, {0, 0, static_cast<int>(m_buffer->width), static_cast<int>(m_buffer->height)});
         litehtml::position clip(0, 0, CssWidth(), CssHeight());
         m_document->draw((litehtml::uint_ptr)0, 0, 0, &clip);
     }
@@ -290,11 +291,11 @@ public:
 
         // Clip the glyph rectangle once instead of bounds-checking every pixel.
         const int bufW = static_cast<int>(m_buffer->width);
-        const int bufH = static_cast<int>(m_buffer->height);
-        const int x0 = std::max(0, -x);
-        const int y0 = std::max(0, -y);
-        const int x1 = std::min(glyph.width, bufW - x);
-        const int y1 = std::min(glyph.height, bufH - y);
+        const ClipRect &clip = m_clips.back();
+        const int x0 = std::max(0, clip.left - x);
+        const int y0 = std::max(0, clip.top - y);
+        const int x1 = std::min(glyph.width, clip.right - x);
+        const int y1 = std::min(glyph.height, clip.bottom - y);
         if (x0 >= x1 || y0 >= y1)
             return;
 
@@ -416,11 +417,11 @@ public:
 
         // Visible destination range only.
         const int bufW = static_cast<int>(m_buffer->width);
-        const int bufH = static_cast<int>(m_buffer->height);
-        const int x0 = std::max(0, -dst_x);
-        const int y0 = std::max(0, -dst_y);
-        const int x1 = std::min(dst_w, bufW - dst_x);
-        const int y1 = std::min(dst_h, bufH - dst_y);
+        const ClipRect &clip = m_clips.back();
+        const int x0 = std::max(0, clip.left - dst_x);
+        const int y0 = std::max(0, clip.top - dst_y);
+        const int x1 = std::min(dst_w, clip.right - dst_x);
+        const int y1 = std::min(dst_h, clip.bottom - dst_y);
         if (x0 >= x1 || y0 >= y1)
             return;
 
@@ -532,8 +533,27 @@ public:
     void set_cursor(const char *cursor) override {}
     void transform_text(litehtml::string &text, litehtml::text_transform tt) override {}
     void import_css(litehtml::string &text, const litehtml::string &url, litehtml::string &baseurl) override {}
-    void set_clip(const litehtml::position &pos, const litehtml::border_radiuses &bdr_radius) override {}
-    void del_clip() override {}
+
+    /// An element whose `overflow` isn't visible keeps what it holds inside its padding. Corners clip square.
+    void set_clip(const litehtml::position &pos, const litehtml::border_radiuses &bdr_radius) override
+    {
+        const litehtml::position box = ToBuffer(pos);
+        ClipRect clip = m_clips.back();
+        clip.left = std::max(clip.left, static_cast<int>(std::floor(box.x)));
+        clip.top = std::max(clip.top, static_cast<int>(std::floor(box.y)));
+        clip.right = std::min(clip.right, static_cast<int>(std::ceil(box.x + box.width)));
+        clip.bottom = std::min(clip.bottom, static_cast<int>(std::ceil(box.y + box.height)));
+        m_clips.push_back(clip);
+    }
+
+    void del_clip() override
+    {
+        // litehtml calls this for inline elements too, without a set_clip before it. The buffer's own clip stays.
+        if (m_clips.size() > 1)
+        {
+            m_clips.pop_back();
+        }
+    }
 
     void get_viewport(litehtml::position &viewport) const override
     {
@@ -970,11 +990,11 @@ private:
         const CornerRadii radii = radiiIn.Clamped(static_cast<float>(box.width), static_cast<float>(box.height));
 
         const int bufW = static_cast<int>(m_buffer->width);
-        const int bufH = static_cast<int>(m_buffer->height);
-        const int x0 = std::max(0, static_cast<int>(std::floor(l)));
-        const int y0 = std::max(0, static_cast<int>(std::floor(t)));
-        const int x1 = std::min(bufW, static_cast<int>(std::ceil(r)));
-        const int y1 = std::min(bufH, static_cast<int>(std::ceil(b)));
+        const ClipRect &clip = m_clips.back();
+        const int x0 = std::max(clip.left, static_cast<int>(std::floor(l)));
+        const int y0 = std::max(clip.top, static_cast<int>(std::floor(t)));
+        const int x1 = std::min(clip.right, static_cast<int>(std::ceil(r)));
+        const int y1 = std::min(clip.bottom, static_cast<int>(std::ceil(b)));
 
         for (int py = y0; py < y1; ++py)
         {
@@ -1007,11 +1027,11 @@ private:
         const CornerRadii inner = outer.Inset(width);
 
         const int bufW = static_cast<int>(m_buffer->width);
-        const int bufH = static_cast<int>(m_buffer->height);
-        const int x0 = std::max(0, static_cast<int>(box.x));
-        const int y0 = std::max(0, static_cast<int>(box.y));
-        const int x1 = std::min(bufW, static_cast<int>(box.x + box.width));
-        const int y1 = std::min(bufH, static_cast<int>(box.y + box.height));
+        const ClipRect &clip = m_clips.back();
+        const int x0 = std::max(clip.left, static_cast<int>(box.x));
+        const int y0 = std::max(clip.top, static_cast<int>(box.y));
+        const int x1 = std::min(clip.right, static_cast<int>(box.x + box.width));
+        const int y1 = std::min(clip.bottom, static_cast<int>(box.y + box.height));
 
         for (int py = y0; py < y1; ++py)
         {
@@ -1037,13 +1057,13 @@ private:
         if (color.alpha == 0)
             return;
 
-        // Clamp to buffer bounds (64-bit math so huge boxes can't overflow)
+        // Clamp to the clip (64-bit math so huge boxes can't overflow)
         const int64_t bufW = m_buffer->width;
-        const int64_t bufH = m_buffer->height;
-        const int64_t left = std::max<int64_t>(x, 0);
-        const int64_t top = std::max<int64_t>(y, 0);
-        const int64_t right = std::min<int64_t>(static_cast<int64_t>(x) + width, bufW);
-        const int64_t bottom = std::min<int64_t>(static_cast<int64_t>(y) + height, bufH);
+        const ClipRect &clip = m_clips.back();
+        const int64_t left = std::max<int64_t>(x, clip.left);
+        const int64_t top = std::max<int64_t>(y, clip.top);
+        const int64_t right = std::min<int64_t>(static_cast<int64_t>(x) + width, clip.right);
+        const int64_t bottom = std::min<int64_t>(static_cast<int64_t>(y) + height, clip.bottom);
         if (left >= right || top >= bottom)
             return;
 
@@ -1083,7 +1103,14 @@ private:
         }
     }
 
+    /// The part of the buffer that may be drawn to, in buffer pixels.
+    struct ClipRect
+    {
+        int left = 0, top = 0, right = 0, bottom = 0;
+    };
+
     FrameBuffer *m_buffer;
+    std::vector<ClipRect> m_clips; ///< The whole buffer, then one for each clipping element being drawn
     FT_Library m_ft_library = nullptr;
     struct FaceSlot
     {
@@ -1396,6 +1423,11 @@ void HTMLRendererMT::RequestLayout()
         m_newHeight = m_height;
         m_newPixelRatio = m_pixelRatio;
         m_needsResize = true;
+        if (m_nextHTMLRevision > 0)
+        {
+            // The page looks different now, so whoever waits for it waits for this layout too.
+            m_pendingHTMLRevision = ++m_nextHTMLRevision;
+        }
     }
     m_cv.notify_one();
 }
@@ -1437,6 +1469,7 @@ void HTMLRendererMT::Shutdown()
     }
     m_lastHoveredElement.clear();
     m_mouseCaptureElement.clear();
+    m_mouseCaptureHandler.clear();
     m_mouseCaptureButton = -1;
 
     // Clean up OpenGL resources
@@ -1493,6 +1526,7 @@ void HTMLRendererMT::RenderThreadLoop()
                 m_backBuffer.height = static_cast<uint32_t>(m_newHeight);
                 m_backBuffer.pixelRatio = m_newPixelRatio;
                 m_needsResize = false;
+                currentHTMLRevision = m_pendingHTMLRevision;
                 needsRender = !currentHTML.empty();
             }
 
@@ -1528,6 +1562,11 @@ void HTMLRendererMT::RenderThreadLoop()
             auto elements = std::make_shared<const InteractiveElementList>(
                 renderer.ExtractInteractiveElements(currentHandlers.get()));
 
+            {
+                // Before the frame: whoever waits for its revision goes on to look for elements.
+                std::lock_guard<std::mutex> lock(m_interactiveElementsMutex);
+                m_frontInteractiveElements = std::move(elements);
+            }
             uint64_t newFrameNumber;
             {
                 std::lock_guard<std::mutex> lock(m_bufferMutex);
@@ -1541,10 +1580,6 @@ void HTMLRendererMT::RenderThreadLoop()
                 m_backBuffer.width = m_frontBuffer.width;
                 m_backBuffer.height = m_frontBuffer.height;
                 m_backBuffer.pixelRatio = m_frontBuffer.pixelRatio;
-            }
-            {
-                std::lock_guard<std::mutex> lock(m_interactiveElementsMutex);
-                m_frontInteractiveElements = std::move(elements);
             }
             m_frameCv.notify_all();
 
@@ -1608,6 +1643,29 @@ bool HTMLRendererMT::DispatchToElement(const InteractiveElement &elem, const cha
     return true;
 }
 
+const HTMLRendererMT::InteractiveElement *HTMLRendererMT::FindCaptured(const InteractiveSnapshot &elements) const
+{
+    if (m_mouseCaptureElement.empty() || !elements)
+    {
+        return nullptr;
+    }
+    const InteractiveElement *captured = nullptr;
+    for (const auto &elem : *elements)
+    {
+        const auto handler = elem.handlers.find("mousedown");
+        if (handler == elem.handlers.end() || handler->second != m_mouseCaptureHandler)
+        {
+            continue;
+        }
+        if (elem.id == m_mouseCaptureElement)
+        {
+            return &elem;
+        }
+        captured = captured ? captured : &elem;
+    }
+    return captured;
+}
+
 bool HTMLRendererMT::HandleClickEvent(float x, float y, int button)
 {
     glm::vec2 fb = WindowToFramebuffer(x, y);
@@ -1657,6 +1715,7 @@ bool HTMLRendererMT::HandleMouseButtonEvent(float x, float y, int button, int ac
                 {
                     // Capture for a matching mouseup even if the cursor leaves the element.
                     m_mouseCaptureElement = it->id;
+                    m_mouseCaptureHandler = it->handlers.at("mousedown");
                     m_mouseCaptureButton = button;
                 }
                 break;
@@ -1664,22 +1723,17 @@ bool HTMLRendererMT::HandleMouseButtonEvent(float x, float y, int button, int ac
         }
 
         // Released outside the element: deliver mouseup to the captured element.
-        if (!handled && action == InputActions::Release && !m_mouseCaptureElement.empty() && m_mouseCaptureButton == button)
+        const InteractiveElement *captured = FindCaptured(elements);
+        if (!handled && action == InputActions::Release && captured && m_mouseCaptureButton == button)
         {
-            for (const auto &elem : *elements)
-            {
-                if (elem.id == m_mouseCaptureElement)
-                {
-                    handled = DispatchToElement(elem, eventType, fb.x, fb.y, button);
-                    break;
-                }
-            }
+            handled = DispatchToElement(*captured, eventType, fb.x, fb.y, button);
         }
     }
 
     if (action == InputActions::Release)
     {
         m_mouseCaptureElement.clear();
+        m_mouseCaptureHandler.clear();
         m_mouseCaptureButton = -1;
     }
 
@@ -1786,19 +1840,8 @@ void HTMLRendererMT::UpdateHoverState(float x, float y)
     }
 
     // A pressed element keeps getting moves outside its bounds, so a drag doesn't end at its edge.
-    const InteractiveElement *moved = hovered;
-    if (!m_mouseCaptureElement.empty() && elements)
-    {
-        for (const auto &elem : *elements)
-        {
-            if (elem.id == m_mouseCaptureElement && elem.handlers.count("mousemove") > 0)
-            {
-                moved = &elem;
-                break;
-            }
-        }
-    }
-
+    const InteractiveElement *captured = FindCaptured(elements);
+    const InteractiveElement *moved = captured && captured->handlers.count("mousemove") > 0 ? captured : hovered;
     if (moved)
     {
         DispatchToElement(*moved, "mousemove", fb.x, fb.y, -1);

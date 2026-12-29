@@ -23,6 +23,7 @@
 #include "controllers/ScriptManager.h"
 #include "systems/RenderSystem.h"
 #include "systems/SceneLoader.h"
+#include "systems/ScriptFields.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -355,18 +356,7 @@ bool Registry::LoadScene(const std::string &src)
                         sol::table scriptClass = scriptGlobal.as<sol::table>();
                         scriptClass["__entityId"] = id;
                         scriptClass["__entityName"] = name;
-                        for (const auto &property : componentNode)
-                        {
-                            std::string key = property.first.as<std::string>();
-                            // "type" and "script" are already handled above
-                            if (key == "type" || key == "script")
-                            {
-                                continue;
-                            }
-
-                            // Assume all other keys are meant as strings for the Lua script
-                            scriptClass[key] = property.second.as<std::string>();
-                        }
+                        ScriptFields::Apply(scriptClass, componentNode);
 
                         ScriptComponent sc = ScriptComponent(name, scriptClass);
                         RegisterComponent<ScriptComponent>(id, sc);

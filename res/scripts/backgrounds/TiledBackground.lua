@@ -4,6 +4,40 @@
 -- This is intentionally lightweight: heavy lifting lives in C++.
 
 TiledBackground = {
+    -- The editor calls ready() to show the ground, and again after each change to a setting below.
+    editorPreview = true,
+
+    -- The settings the editor offers, one line each (docs/architecture/API_CONTRACTS.md, Script settings).
+    -- The terrain demo's panel (res/ui/state/terrain.lua) shows the mountain sliders too.
+    controls = {
+        { group = "Mountains", key = "terrain", label = "Terrain", hint = "The sliders you have moved stay as they are.",
+          options = { { value = "folds", label = "Folds" }, { value = "peaks", label = "Peaks" } } },
+        { group = "Mountains", key = "mountainHeight", label = "Mountain height", min = 0, max = 500, digits = 0,
+          hint = "How tall the peaks are." },
+        { group = "Mountains", key = "mountainFeatureSize", label = "Peak size", min = 30, max = 300, digits = 0,
+          hint = "How wide each mountain is. Low gives many small ones, high gives a few broad ones." },
+        { group = "Mountains", key = "mountainDetail", label = "Ruggedness", min = 0, max = 1, digits = 2,
+          hint = "Low is smooth hills. High is sharp, jagged ridges." },
+        { group = "Mountains", key = "mountainFadeDistance", label = "Climb", min = 5, max = 100, digits = 0,
+          hint = "Low lifts the land right at the horizon. High makes it climb slowly toward the back." },
+        { group = "Valley", key = "mountainSideOffsetX", label = "Valley width", min = 0, max = 200, digits = 0,
+          hint = "How far apart the two ranges stand." },
+        { group = "Valley", key = "mountainSideWidthX", label = "Valley sides", min = 1, max = 150, digits = 0,
+          hint = "Low is a steep step up from the valley. High is a wide, gentle bowl." },
+        { group = "Valley", key = "mountainSideBase", label = "Valley floor", min = 0, max = 1, digits = 2,
+          hint = "Low is a flat valley. High fills it with mountains." },
+        { group = "Lines", key = "mountainGridScale", label = "Line spacing", min = 1, max = 10, digits = 1,
+          hint = "How far apart the lines on the mountains are. The land itself stays the same." },
+        { group = "Lines", key = "gridSpacing", label = "Ground line spacing", min = 1, max = 16, digits = 1,
+          hint = "How far apart the blue lines are, on the ground and the mountains." },
+        { group = "Lines", key = "majorEvery", label = "Pink line every", min = 1, max = 12, digits = 0,
+          hint = "Every how many lines one is pink." },
+        { group = "Lines", key = "minorLineWidth", label = "Blue line width", min = 0, max = 0.5, digits = 2 },
+        { group = "Lines", key = "majorLineWidth", label = "Pink line width", min = 0, max = 0.5, digits = 2 },
+        { group = "Lines", key = "horizonLinePixels", label = "Horizon line", min = 0, max = 10, digits = 1,
+          hint = "How thick the pink line at the horizon is." }
+    },
+
     -- YAML-configurable (strings supported by C++ Configure parser)
     enabled = true,
     planeY = 0.0,
@@ -123,7 +157,7 @@ TiledBackground = {
         }
     },
 
-    -- Every setting, with the look that terrain names applied.
+    -- Every setting in use: this script's own, then the look that terrain names, then what the scene sets.
     settings = function(self)
         local settings = {
             enabled = self.enabled,
@@ -170,8 +204,11 @@ TiledBackground = {
         if not look then
             log_warning("[TiledBackground] No terrain named '" .. tostring(self.terrain) .. "'; using the settings as they are")
         end
+        local fromScene = self.__sceneFields or {}
         for name, value in pairs(look or {}) do
-            settings[name] = value
+            if not fromScene[name] then
+                settings[name] = value
+            end
         end
         return settings
     end,

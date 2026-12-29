@@ -27,6 +27,9 @@ class Mesh;
  */
 class SceneViewport {
 public:
+    /// Behind and above the origin; a scene file can ask for another place with editorCamera
+    static constexpr glm::vec3 DefaultCameraPosition{0.0f, 5.0f, 15.0f};
+
     SceneViewport() = default;
     ~SceneViewport();
 

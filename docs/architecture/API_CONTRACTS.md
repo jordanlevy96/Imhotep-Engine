@@ -66,14 +66,55 @@ To look at it all, from `build/`: `./imhotep --config ../res/conf/graphics_demo.
 | `peaks` | Separate peaks and passes; near mountains hide the ones behind them |
 | `mine` | The look saved with the sliders, once there is one |
 
-- A scene picks one with `terrain: "peaks"` under its `TiledBackground` script, and Lua with `TiledBackground:setTerrain("peaks")`. To add a look, add its settings to `terrains`.
+- A scene picks one with `terrain: "peaks"` under its `TiledBackground` script. Other settings the scene gives, such as `mountainHeight: 320`, win over the look. Lua picks one with `TiledBackground:setTerrain("peaks")`. To add a look, add its settings to `terrains`.
 - `mountainOcclusion` is what hides the far mountains. It is off for `folds`, because it changes their look a little.
 - `mountainSource` is the noise the heights are made of, `"folds"` or `"peaks"`.
 - A new source, such as a height map image, is a function from world X and Z to a height between 0 and 1 (`TerrainHeights` in `TerrainHeight.h`). The valley, height tiles and drawing work on any source.
 
-**Sliders.** From `build/`: `./imhotep --config ../res/conf/terrain_demo.yaml` shows the ground from VaporQube's camera, with a button per look and a slider for each of eight settings. Moving one changes nothing on disk. **Save as mine** writes `res/scripts/backgrounds/TerrainMine.lua`, which a game uses only when its scene says `terrain: "mine"`. A new slider is one line in `SLIDERS` in `res/ui/state/terrain.lua`.
+**Sliders.** From `build/`: `./imhotep --config ../res/conf/terrain_demo.yaml` shows the ground from VaporQube's camera, with a button per look and a slider for each of eight settings. Moving one changes nothing on disk. **Save as mine** writes `res/scripts/backgrounds/TerrainMine.lua`, which a game uses only when its scene says `terrain: "mine"`. Its sliders are the mountain settings in `TiledBackground.lua`'s `controls` list, which the [editor](EDITOR.md#script-settings) shows too, and saves in the scene.
 
 `BackgroundTiles.Configure` can be called every frame. It rebuilds only what changed: most settings go straight to the shader, those that shape the mountains refill the height tiles in view, and tile sizes and counts rebuild all tiles.
+
+### Script settings
+
+Every other field of a `LuaScript` component goes to the script before its `ready()`:
+
+```yaml
+- type: "LuaScript"
+  script: "scripts/backgrounds/SkyBackground.lua"
+  sunRadius: 0.2
+  sunPos.y: 0.75      # field y of the script's table sunPos
+```
+
+A field that is a number or a boolean in the script stays one. Anything else arrives as text. `self.__sceneFields` names the fields the scene set.
+
+**Settings in the editor.** A script lists what the editor should offer in `controls`. A new slider is one line, with no engine or editor code:
+
+```lua
+SkyBackground = {
+    editorPreview = true,
+    controls = {
+        { group = "Sun", key = "sunRadius", label = "Sun size", min = 0, max = 0.5, digits = 2, hint = "Shown below the slider." },
+        { group = "Colors", key = "topColor", label = "Top of the sky", color = true },
+    },
+    sunRadius = 0.12,
+    topColor = { r = 0.12, g = 0.65, b = 0.90 },
+```
+
+| Line has | Shown as |
+|---|---|
+| `min`, `max`, `digits` (default 2) | A slider. A typed number may go past its ends |
+| `color = true` | Three sliders, for `key.r`, `key.g` and `key.b` |
+| `options = { "a", { value = 1, label = "One" } }` | A button each |
+| `files = "models/*.obj"` | Text: existing files in that resource folder, with commas between them |
+| none of these | Text |
+
+- `key` is the field. `label`, `hint` and `group` are optional. Each group is a button above the settings.
+- The editor runs the file by itself, with only Lua's basic functions, to read the list. A script that needs its game to load (as `GameGrid.lua` does) has no settings in the editor.
+- `editorPreview = true` lets the editor call `ready()` too, with all engine functions, when the scene opens and after each change. Use it only when `ready()` does nothing but tell a renderer what to draw.
+- If the values in use come from more than the script's own fields, a `settings()` method can return them, as `TiledBackground.lua` does for its looks.
+
+`editorCamera: { x: 9, y: 19, z: 54.1 }` at the top level of a scene is where the editor looks from. The game ignores it.
 
 ## Lua scene-module contract
 
