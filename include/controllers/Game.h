@@ -203,7 +203,7 @@ public:
     void SetSceneOverride(const std::string &scenePath) { m_core.SetSceneOverride(scenePath); }
 
     /**
-     * @brief Use this glow strength instead of the scene's, 0 for none (call before Initialize)
+     * @brief Use this strength for the scene's bloom, adding one if it has none; 0 for none (call before Initialize)
      */
     void SetGlowStrength(float strength) { m_glowStrength = strength; }
 
@@ -284,6 +284,7 @@ private:
     /// Smooths the edges of the 3D scene; the UI is drawn over it
     SceneTarget m_sceneTarget;
     std::optional<float> m_glowStrength; ///< Replaces the scene's
+    double m_effectSeconds = 0.0;        ///< Game time for screen effects that move
 
     SimulationSpeed m_simSpeed = SimulationSpeed::NORMAL;    ///< Current sim speed
     SimulationSpeed m_resumeSpeed = SimulationSpeed::NORMAL; ///< Speed to go back to after a pause

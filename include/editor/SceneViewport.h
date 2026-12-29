@@ -15,6 +15,8 @@
 #include <glad/glad.h>
 #include <glm/glm.hpp>
 
+#include <cmath>
+
 class Shader;
 class Mesh;
 
@@ -56,6 +58,12 @@ public:
 
     /// Framebuffer pixels per window point (2 on most HiDPI displays)
     void SetPixelScale(float scale) { m_pixelScale = scale > 0.0f ? scale : 1.0f; }
+
+    /// Moves the time that screen effects see
+    void AdvanceTime(double seconds) { m_seconds = static_cast<float>(std::fmod(m_seconds + seconds, 3600.0)); }
+
+    /// The scene's screen effects, for why one can't be drawn
+    ScreenEffects &GetEffects() { return m_sceneTarget.GetEffects(); }
 
     /**
      * @brief Render scene to the default framebuffer within a rectangle
@@ -143,6 +151,7 @@ private:
 
     SceneTarget m_sceneTarget;
     int m_samples = 0;
+    float m_seconds = 0.0f;
 
     // Picking resources
     GLuint m_pickFramebuffer = 0;   ///< Offscreen framebuffer for ID rendering

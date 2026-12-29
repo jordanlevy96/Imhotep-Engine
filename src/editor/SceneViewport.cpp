@@ -147,7 +147,7 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
 
     // Render only within the viewport rectangle.
     const SceneTarget::Rect area = m_sceneTarget.Begin({fbX, fbY, fbWidth, fbHeight}, m_samples,
-                                                        RenderSystem::GetEnvironment().glow);
+                                                        RenderSystem::GetEnvironment().effects, m_seconds);
     glEnable(GL_SCISSOR_TEST);
     glViewport(area.x, area.y, area.width, area.height);
     glScissor(area.x, area.y, area.width, area.height);

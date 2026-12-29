@@ -22,6 +22,13 @@ async def main():
         (resources / "models/cube.obj").write_text("v 0 0 0\n", encoding="utf-8")
         (resources / "shaders").mkdir()
         (resources / "shaders/Basic.shader").write_text("// fixture\n", encoding="utf-8")
+        (resources / "shaders/effects").mkdir()
+        for effect in ("Dim", "Lines"):
+            (resources / f"shaders/effects/{effect}.shader").write_text(
+                "uniform float amount = 0.5; // { min = 0, max = 1 }\n", encoding="utf-8")
+        (resources / "shaders/effects/presets").mkdir()
+        (resources / "shaders/effects/presets/Two.yaml").write_text(
+            "name: Two at once\neffects:\n  - effect: Dim\n    amount: 0.75\n  - effect: Lines\n", encoding="utf-8")
         (resources / "scenes/valid.yaml").write_text(
             "name: ProtocolTest\nmetadata: {keep: yes}\nscene:\n  objects:\n"
             "    - name: light\n      extra: preserve\n      transform:\n"
@@ -56,6 +63,7 @@ async def main():
                     "set_scene_position", "undo_scene_position", "close_edit_session",
                     "undo_scene_edit", "redo_scene_edit", "create_edit_session", "add_scene_object",
                     "delete_scene_object", "set_scene_component", "remove_scene_component", "save_edit_session",
+                    "add_scene_effect", "use_scene_effect_preset", "set_scene_effect", "move_scene_effect", "remove_scene_effect",
                 }
                 assert tool_map["inspect_scene"].annotations.readOnlyHint is True
                 assert tool_map["inspect_edit_session"].annotations.readOnlyHint is True
@@ -242,6 +250,37 @@ async def main():
                 assert [item["name"] for item in state["objects"]] == ["crate"]
                 state = await call("undo_scene_edit", session_id=authored_id, expected_revision=state["revision"])
                 assert (await call("inspect_edit_session", session_id=authored_id))["scene_yaml"] == before_delete
+
+                # Screen effects: add, tune, reorder, remove, with mistakes refused.
+                async def effect_edit(tool, **arguments):
+                    return await call(tool, session_id=authored_id, expected_revision=state["revision"], **arguments)
+
+                without_effects = before_delete
+                state = await effect_edit("add_scene_effect", effect="Dim")
+                state = await effect_edit("add_scene_effect", effect="Lines")
+                state = await effect_edit("set_scene_effect", index=0, fields={"amount": 0.25, "enabled": False})
+                state = await effect_edit("move_scene_effect", index=0, to_index=1)
+                assert state["effects"] == [{"index": 0, "effect": "Lines", "enabled": True},
+                                            {"index": 1, "effect": "Dim", "enabled": False}]
+                state = await effect_edit("use_scene_effect_preset", preset="Two")
+                assert [entry["effect"] for entry in state["effects"]] == ["Lines", "Dim", "Dim", "Lines"]
+                state = await effect_edit("use_scene_effect_preset", preset="Two", replace=True)
+                assert [entry["effect"] for entry in state["effects"]] == ["Dim", "Lines"]
+                for undone in range(2):
+                    state = await call("undo_scene_edit", session_id=authored_id, expected_revision=state["revision"])
+                for tool, arguments in (("add_scene_effect", {"effect": "Missing"}),
+                                        ("use_scene_effect_preset", {"preset": "Missing"}),
+                                        ("use_scene_effect_preset", {"preset": "../../../scenes/valid"}),
+                                        ("set_scene_effect", {"index": 1, "fields": {"amuont": 1}}),
+                                        ("set_scene_effect", {"index": 7, "fields": {"amount": 1}}),
+                                        ("remove_scene_effect", {"index": -1})):
+                    refused = await client.call_tool(tool, {
+                        "session_id": authored_id, "expected_revision": state["revision"], **arguments})
+                    assert refused.isError, tool
+                assert "amount: 0.25" in (await call("inspect_edit_session", session_id=authored_id))["scene_yaml"]
+                state = await effect_edit("remove_scene_effect", index=0)
+                state = await effect_edit("remove_scene_effect", index=0)
+                assert (await call("inspect_edit_session", session_id=authored_id))["scene_yaml"] == without_effects
 
                 # Save: a new scene needs a path; other existing files need overwrite; escapes are refused.
                 assert (await client.call_tool("save_edit_session", {

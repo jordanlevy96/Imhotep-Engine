@@ -2,6 +2,7 @@
 #pragma once
 
 #include "editor/SceneDocument.h"
+#include "systems/SceneEffect.h"
 #include <functional>
 #include <cstdint>
 #include <map>
@@ -128,6 +129,15 @@ public:
     /// Edits to the same field are one undo step until EndEditGroup(). Setting what is there changes nothing.
     bool SetScriptField(const std::string &name, const std::string &resourceRoot, const std::string &key,
                         const std::optional<std::string> &value);
+    /// Screen effects; see SceneDocument. Changes to one setting are one undo step until EndEditGroup(), and setting
+    /// what is there changes nothing.
+    bool AddEffect(const std::string &resourceRoot, const std::string &name);
+    bool UseEffectPreset(const std::string &resourceRoot, const std::string &id, bool replace);
+    bool RemoveEffect(size_t index);
+    bool MoveEffect(size_t index, size_t to);
+    bool SetEffect(const std::string &resourceRoot, size_t index, const YAML::Node &fields);
+    /// The scene's effects in drawing order, empty if its list can't be read.
+    std::vector<SceneEffect> GetEffects() const;
     void DiscardInvalidTransformDrafts(const std::string &name);
 
     /** Returns a detached copy of the current authored YAML. */

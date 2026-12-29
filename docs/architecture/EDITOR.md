@@ -21,9 +21,20 @@ An object whose Lua script lists its settings gets a Settings tab in the inspect
 - Save writes the value to the object's component in the scene file. Reset takes it out again, so the script's own value counts.
 - The mouse wheel over the inspector scrolls a long group.
 
-The scene view shows sky and ground, because their scripts ask for it with `editorPreview`. It shows nothing else that scripts add when the game runs, such as VaporQube's playing field and flying shapes. The light, exposure and other `environment` settings have no controls yet.
+The scene view shows sky and ground, because their scripts ask for it with `editorPreview`. It shows nothing else that scripts add when the game runs, such as VaporQube's playing field and flying shapes. The light, exposure and other `environment` settings have no controls yet, apart from the [screen effects](#screen-effects).
 
 Saving rewrites the scene file, which loses its comments.
+
+## Screen effects
+
+The inspector's Effects tab (also Tools > Screen effects) lists what happens to the scene's finished picture, in order. The effects and how to write one are in [Screen effects](API_CONTRACTS.md#screen-effects).
+
+- **Add effect** lists general effects: Bloom, Color, Lens, Lines, Noise, Pixels and Wave. Combine them freely, also the same one twice.
+- **Presets** lists ready-made combinations. Use replaces the list, Add puts the preset after it. Its effects are then ordinary ones, to tune, reorder or remove.
+- Click an effect in the list to see its settings, which work like [script settings](#script-settings).
+- On/Off keeps an effect in the list without drawing it. Move up and Move down change the order, which matters: a Bloom after Lines makes the lines glow.
+- An effect that can't be drawn is marked, and its settings say why. After fixing a shader file, open the scene again.
+- The selection outline and clicks ignore effects, so with curved glass they are a little off near the edges.
 
 ## Menus and closing
 
@@ -57,6 +68,7 @@ The viewport is hidden when the active view is not `scene`. Its size follows the
 - `src/editor/Editor.cpp` — startup, UI state, input, and frame rendering.
 - `src/editor/SceneViewport.cpp` and `include/editor/SceneViewport.h` — scene rendering, selection, and picking.
 - `src/editor/ScriptPreview.cpp` — reads scripts' settings and runs the previews.
+- `src/editor/EffectSettings.cpp` — reads effect shaders' settings. `SettingControl.cpp` has what it shares with scripts.
 - `src/editor/SelectionOutline.cpp` and `res/shaders/SelectionMask.shader`, `SelectionOutline.shader` — selection outline.
 - `src/editor/SceneDocument.cpp`, `SceneSession.cpp`, and `PlaySession.cpp` — scene files, edits, and owned game process.
 - `res/ui/editor.html`, `res/ui/styles/editor.css`, and `res/ui/state/editor.lua` — editor interface.

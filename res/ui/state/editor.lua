@@ -29,6 +29,7 @@ local menus = {
         { id = "stop", label = "Stop play", action = "stopScenePlay", needs = { "play", "running" } },
         { id = "gameConfig", label = "Game configuration", view = "scene", tab = "game" },
         { id = "modules", label = "Lua modules", view = "scene", tab = "modules" },
+        { id = "effects", label = "Screen effects", action = "showInspectorTab", arg = "effects", view = "scene" },
     } },
 }
 
@@ -89,7 +90,15 @@ return {
             dirty = false,
             error = ""
         },
-        -- Settings of the selected object's script. Editor::UpdateControls fills all from the script's controls list.
+        inspectorTab = "object",   -- or "effects"
+        -- The scene's screen effects, filled by Editor::UpdateEffects. Places count from 0.
+        effects = {
+            list = {},         -- index, name, on, and wrong if it can't be drawn as asked
+            adding = "",       -- which choices are open: "effect", "preset" or none
+            choices = {},      -- id, label, hint
+            selected = 0
+        },
+        -- Settings of the selected object's script or the selected effect, filled by Editor::UpdateControls.
         controls = {
             all = {},
             groups = {},
@@ -194,10 +203,18 @@ return {
             self.data.scene.assignmentMode = mode
         end,
 
-        -- Another object is selected: show its settings if it has any.
+        showInspectorTab = function(self, tab)
+            self.methods.focusInput(self, "")
+            self.data.inspectorTab = tab
+            self.methods.refreshInspector(self)
+        end,
+
+        -- Another object or effect is selected: show its settings if it has any.
         startControls = function(self)
             local scene = self.data.scene
-            if #self.data.controls.all > 0 then
+            if self.data.inspectorTab == "effects" then
+                -- Effects have nothing but settings.
+            elseif #self.data.controls.all > 0 then
                 scene.assignmentMode = "settings"
             elseif scene.assignmentMode == "settings" then
                 scene.assignmentMode = "mesh"

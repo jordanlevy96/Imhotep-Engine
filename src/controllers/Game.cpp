@@ -15,6 +15,7 @@
 #include "util/FrameTiming.h"
 #include "util/FrameCapture.h"
 #include <algorithm>
+#include <cmath>
 #include <vector>
 #include <chrono>
 #include <iostream>
@@ -39,7 +40,15 @@ bool Game::Initialize(const std::string& configPath)
     if (m_glowStrength)
     {
         SceneEnvironment environment = RenderSystem::GetEnvironment();
-        environment.glow.strength = *m_glowStrength;
+        auto &effects = environment.effects;
+        auto bloom = std::find_if(effects.begin(), effects.end(),
+                                  [](const SceneEffect &effect) { return effect.name == SceneEffect::Bloom; });
+        if (bloom == effects.end())
+        {
+            bloom = effects.insert(effects.begin(), SceneEffect{SceneEffect::Bloom, true, {}});
+        }
+        bloom->enabled = true;
+        bloom->settings["strength"] = *m_glowStrength;
         RenderSystem::SetEnvironment(environment);
     }
 
@@ -282,6 +291,8 @@ void Game::AdvanceSimulation(const FrameStep &step)
         }
         restMs -= tweenMs;
     }
+    // Starts over once an hour, because a shader's floats lose their small steps in large numbers.
+    m_effectSeconds = std::fmod(m_effectSeconds + gameDelta / 1000.0, 3600.0);
 
     HierarchySystem::Update();
 }
@@ -362,7 +373,7 @@ void Game::Render()
     RenderSystem::DrawShadows(*cam, TiledBackgroundRenderer::GetInstance().GetShadowGroundHeight());
     glViewport(0, 0, framebuffer.x, framebuffer.y);
     m_sceneTarget.Begin({0, 0, framebuffer.x, framebuffer.y}, conf.AntiAliasing,
-                        RenderSystem::GetEnvironment().glow);
+                        RenderSystem::GetEnvironment().effects, static_cast<float>(m_effectSeconds));
 
     // 0. Clear (sky is rendered as a fullscreen pass if enabled)
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);

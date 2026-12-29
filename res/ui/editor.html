@@ -766,6 +766,48 @@
             margin: 0;
         }
 
+        /* ---- Effects ---- */
+        .effect {
+            min-height: 32px;
+        }
+
+        .effect .entity-item {
+            margin-left: 52px;
+        }
+
+        .effect-switch {
+            float: left;
+            width: 28px;
+            margin: 0;
+            text-align: center;
+        }
+
+        .choice-hint {
+            font-size: 0.85em;
+            color: #868d99;
+            white-space: normal;
+        }
+
+        .preset {
+            min-height: 40px;
+            padding: 3px 0 3px 8px;
+            font-size: 0.88em;
+            color: #c9ccd3;
+        }
+
+        .preset-name {
+            margin-right: 116px;
+        }
+
+        .preset-button {
+            float: right;
+            margin: 2px 0 0 6px;
+        }
+
+        .entity-item.wrong {
+            color: #f28b82;
+        }
+
         /* ---- Hierarchy ---- */
         .entity-item {
             padding: 5px 8px;
@@ -907,8 +949,33 @@
              @mouseup="endResize"></div>
 
         <div class="inspector" style="width: {{ data.layout.inspectorWidth < data.layout.maxPanelWidth and data.layout.inspectorWidth or data.layout.maxPanelWidth }}px;">
-            <h3>Inspector</h3>
-            <div v-if="data.selectedEntityId ~= nil">
+            <div class="tabs"><span class="tab" v-bind:class="data.inspectorTab == 'object' and 'active' or ''" @click="showInspectorTab('object')">Object</span>
+                <span class="tab" v-bind:class="data.inspectorTab == 'effects' and 'active' or ''" @click="showInspectorTab('effects')">Effects</span></div>
+            <div v-if="data.inspectorTab == 'effects'">
+                <div class="hint">Effects change the finished 3D picture, one after the other from the top. The UI has none.</div>
+                <div v-for="effect in data.effects.list" class="effect">
+                    <span class="btn effect-switch" v-bind:class="effect.on and 'primary' or ''" @click="toggleEffect(effect.index)">{{ effect.on and 'On' or 'Off' }}</span>
+                    <div class="entity-item" v-bind:class="(effect.index == data.effects.selected and 'selected' or '') .. (effect.wrong and ' wrong' or '')" @click="selectEffect(effect.index)">{{ effect.name }}{{ effect.wrong and ' has a problem' or '' }}</div>
+                </div>
+                <div v-if="#data.effects.list > 0" class="btn-row"><span v-if="data.effects.selected > 0" class="btn" @click="moveEffect(-1)">Move up</span>
+                    <span v-if="data.effects.selected + 1 < #data.effects.list" class="btn" @click="moveEffect(1)">Move down</span>
+                    <span class="btn danger" @click="removeEffect">Remove</span></div>
+                <div class="btn-row"><span class="btn" v-bind:class="data.effects.adding == 'effect' and 'primary' or ''" @click="showEffectChoices('effect')">Add effect</span>
+                    <span class="btn" v-bind:class="data.effects.adding == 'preset' and 'primary' or ''" @click="showEffectChoices('preset')">Presets</span></div>
+                <div v-if="data.effects.adding == 'preset'" class="hint">Use replaces the list, Add puts the preset after it. Then tune the effects as you like.</div>
+                <div v-if="data.effects.adding == 'effect'">
+                    <div v-for="choice in data.effects.choices" class="entity-item" @click="addEffect(choice.id)">{{ choice.label }}<div class="choice-hint">{{ choice.hint }}</div></div>
+                </div>
+                <div v-if="data.effects.adding == 'preset'">
+                    <div v-for="choice in data.effects.choices" class="preset">
+                        <span class="btn preset-button" @click="addPreset(choice.id)">Add</span>
+                        <span class="btn preset-button" @click="usePreset(choice.id)">Use</span>
+                        <div class="preset-name">{{ choice.label }}<div class="choice-hint">{{ choice.hint }}</div></div>
+                    </div>
+                </div>
+                <h3 v-if="#data.effects.list > 0 and data.effects.adding == ''">Settings of {{ data.effects.list[data.effects.selected + 1].name }}</h3>
+            </div>
+            <div v-if="data.inspectorTab == 'object' and data.selectedEntityId ~= nil">
                 <div class="inspector-header">
                     <span class="inspector-header-name">{{ data.selectedEntityName }}</span>
                     <span class="inspector-header-id">#{{ data.selectedEntityId }}</span>
@@ -922,24 +989,6 @@
                     <div class="tabs"><span v-if="#data.controls.all > 0" class="tab" v-bind:class="data.scene.assignmentMode == 'settings' and 'active' or ''" @click="setAssignmentMode('settings')">Settings</span>
                     <span class="tab" v-bind:class="data.scene.assignmentMode == 'mesh' and 'active' or ''" @click="setAssignmentMode('mesh')">Mesh</span>
                     <span class="tab" v-bind:class="data.scene.assignmentMode == 'lua' and 'active' or ''" @click="setAssignmentMode('lua')">Lua</span></div>
-                    <div v-if="data.scene.assignmentMode == 'settings'">
-                        <div v-if="#data.controls.groups > 1" class="btn-row"><span v-for="group in data.controls.groups" class="btn" v-bind:class="group == data.controls.group and 'primary' or ''" @click="showControlGroup(group)">{{ group }}</span></div>
-                        <div v-if="data.controls.error ~= ''" class="ui-editor-error">{{ data.controls.error }}</div>
-                        <div v-if="data.controls.first > 0" class="hint control-more" @click="scrollControls(-1)">{{ data.controls.first }} more above</div>
-                        <div v-for="control in data.controls.visible" class="control">
-                            <div class="control-head">
-                                <span v-if="control.kind == 'slider'" class="control-value" v-bind:class="data.focusedField == 'data.controls.text' and data.controls.editing == control.key and 'focused' or ''" @click="editControl(control.key)">{{ data.focusedField == 'data.controls.text' and data.controls.editing == control.key and data.inspectorDisplay or control.value }}</span>
-                                <span v-if="control.authored" class="control-reset" @click="resetControl(control.key)">Reset</span>
-                                <span v-if="control.color" class="control-swatch" style="background: {{ control.color }};"></span>
-                                <span class="control-label">{{ control.label }}</span>
-                            </div>
-                            <div v-if="control.kind == 'slider'" class="control-track" @mousedown="grabControl(control.key)" @mousemove="dragControl($event)" @mouseup="releaseControl"><div class="control-rail"><div class="control-fill" v-bind:class="control.channel" style="width: {{ control.percent }}%;"></div><div class="control-knob" style="left: {{ control.percent }}%;"></div></div></div>
-                            <div v-if="control.kind == 'choice'" class="btn-row"><span v-for="option in control.options" class="btn" v-bind:class="option.on and 'primary' or ''" @click="chooseControl(option.id)">{{ option.label }}</span></div>
-                            <div v-if="control.kind == 'text'" class="inspector-input control-text" v-bind:class="data.focusedField == 'data.controls.text' and data.controls.editing == control.key and 'focused' or ''" @click="editControl(control.key)">{{ (data.focusedField == 'data.controls.text' and data.controls.editing == control.key and data.inspectorDisplay or control.value):gsub(',', ', ') }}</div>
-                            <div v-if="control.hint ~= ''" class="hint">{{ control.hint }}</div>
-                            <div v-if="data.focusedField == 'data.controls.text' and data.controls.editing == control.key" class="hint">Press Enter to use it.</div>
-                        </div>
-                    </div>
                     <div v-if="data.scene.assignmentMode == 'mesh'">
                         <div class="field-label">Shader file (inside shaders/)</div>
                         <div class="inspector-input" @click="focusInput('data.scene.shader')">
@@ -1034,7 +1083,26 @@
                     </div>
                 </div>
             </div>
-            <div v-if="data.selectedEntityId == nil" class="inspector-empty">
+            <!-- The same controls for an object's script and for an effect. -->
+            <div v-if="data.inspectorTab == 'effects' and data.effects.adding == '' or data.inspectorTab == 'object' and data.selectedEntityId ~= nil and data.scene.assignmentMode == 'settings'">
+                <div v-if="#data.controls.groups > 1" class="btn-row"><span v-for="group in data.controls.groups" class="btn" v-bind:class="group == data.controls.group and 'primary' or ''" @click="showControlGroup(group)">{{ group }}</span></div>
+                <div v-if="data.controls.error ~= ''" class="ui-editor-error">{{ data.controls.error }}</div>
+                <div v-if="data.controls.first > 0" class="hint control-more" @click="scrollControls(-1)">{{ data.controls.first }} more above</div>
+                <div v-for="control in data.controls.visible" class="control">
+                    <div class="control-head">
+                        <span v-if="control.kind == 'slider'" class="control-value" v-bind:class="data.focusedField == 'data.controls.text' and data.controls.editing == control.key and 'focused' or ''" @click="editControl(control.key)">{{ data.focusedField == 'data.controls.text' and data.controls.editing == control.key and data.inspectorDisplay or control.value }}</span>
+                        <span v-if="control.authored" class="control-reset" @click="resetControl(control.key)">Reset</span>
+                        <span v-if="control.color" class="control-swatch" style="background: {{ control.color }};"></span>
+                        <span class="control-label">{{ control.label }}</span>
+                    </div>
+                    <div v-if="control.kind == 'slider'" class="control-track" @mousedown="grabControl(control.key)" @mousemove="dragControl($event)" @mouseup="releaseControl"><div class="control-rail"><div class="control-fill" v-bind:class="control.channel" style="width: {{ control.percent }}%;"></div><div class="control-knob" style="left: {{ control.percent }}%;"></div></div></div>
+                    <div v-if="control.kind == 'choice'" class="btn-row"><span v-for="option in control.options" class="btn" v-bind:class="option.on and 'primary' or ''" @click="chooseControl(option.id)">{{ option.label }}</span></div>
+                    <div v-if="control.kind == 'text'" class="inspector-input control-text" v-bind:class="data.focusedField == 'data.controls.text' and data.controls.editing == control.key and 'focused' or ''" @click="editControl(control.key)">{{ (data.focusedField == 'data.controls.text' and data.controls.editing == control.key and data.inspectorDisplay or control.value):gsub(',', ', ') }}</div>
+                    <div v-if="control.hint ~= ''" class="hint">{{ control.hint }}</div>
+                    <div v-if="data.focusedField == 'data.controls.text' and data.controls.editing == control.key" class="hint">Press Enter to use it.</div>
+                </div>
+            </div>
+            <div v-if="data.inspectorTab == 'object' and data.selectedEntityId == nil" class="inspector-empty">
                 Select an entity to inspect
             </div>
         </div>

@@ -29,14 +29,14 @@ namespace
     }
 
     /// Converts a {str: str|int|float|bool|None} dict to a YAML map; None becomes null (field removal).
-    YAML::Node ToComponentFields(const py::dict &fields)
+    YAML::Node ToFields(const py::dict &fields)
     {
         YAML::Node node(YAML::NodeType::Map);
         for (const auto &item : fields)
         {
             if (!py::isinstance<py::str>(item.first))
             {
-                throw std::invalid_argument("component field names must be strings");
+                throw std::invalid_argument("field names must be strings");
             }
             const auto key = item.first.cast<std::string>();
             const py::handle value = item.second;
@@ -62,7 +62,7 @@ namespace
             }
             else
             {
-                throw std::invalid_argument("component field '" + key + "' must be a string, number, boolean or null");
+                throw std::invalid_argument("field '" + key + "' must be a string, number, boolean or null");
             }
         }
         return node;
@@ -105,7 +105,7 @@ PYBIND11_MODULE(imhotep_scene_session, module)
         .def("set_component", [](SceneSession &session, const AuthoredObjectHandle &handle, uint64_t revision,
                                  const std::string &resourceRoot, const std::string &type, const py::dict &fields)
         {
-            const auto componentFields = ToComponentFields(fields);
+            const auto componentFields = ToFields(fields);
             Require(session, session.SetComponent(RequireName(session, handle, revision), resourceRoot, type,
                                                   componentFields));
         }, py::arg("handle"), py::arg("expected_revision"), py::arg("resource_root"), py::arg("component_type"),
@@ -117,6 +117,43 @@ PYBIND11_MODULE(imhotep_scene_session, module)
             Require(session, session.RemoveComponent(RequireName(session, handle, revision), type));
         }, py::arg("handle"), py::arg("expected_revision"), py::arg("component_type"),
            "Remove the object's component of this type; raises RuntimeError when absent or ambiguous.")
+        .def_property_readonly("effects", [](const SceneSession &session)
+        {
+            py::list effects;
+            for (const SceneEffect &effect : session.GetEffects())
+            {
+                effects.append(py::make_tuple(effect.name, effect.enabled));
+            }
+            return effects;
+        }, "Screen effects in drawing order, as (name, enabled) pairs.")
+        .def("add_effect", [](SceneSession &session, uint64_t revision, const std::string &resourceRoot,
+                              const std::string &name)
+        {
+            Require(session, session.CheckRevision(revision) && session.AddEffect(resourceRoot, name));
+        }, py::arg("expected_revision"), py::arg("resource_root"), py::arg("name"),
+           "Add a screen effect to the end of the list; raises RuntimeError when it has no usable shader.")
+        .def("use_effect_preset", [](SceneSession &session, uint64_t revision, const std::string &resourceRoot,
+                                     const std::string &preset, bool replace)
+        {
+            Require(session, session.CheckRevision(revision) && session.UseEffectPreset(resourceRoot, preset, replace));
+        }, py::arg("expected_revision"), py::arg("resource_root"), py::arg("preset"), py::arg("replace"),
+           "Copy a preset's effects to the end of the list, or in place of what is there.")
+        .def("remove_effect", [](SceneSession &session, uint64_t revision, size_t index)
+        {
+            Require(session, session.CheckRevision(revision) && session.RemoveEffect(index));
+        }, py::arg("expected_revision"), py::arg("index"), "Remove the screen effect at this place.")
+        .def("move_effect", [](SceneSession &session, uint64_t revision, size_t index, size_t to)
+        {
+            Require(session, session.CheckRevision(revision) && session.MoveEffect(index, to));
+        }, py::arg("expected_revision"), py::arg("index"), py::arg("to"),
+           "Move a screen effect so that it ends up at place `to`.")
+        .def("set_effect", [](SceneSession &session, uint64_t revision, const std::string &resourceRoot, size_t index,
+                              const py::dict &fields)
+        {
+            const auto effectFields = ToFields(fields);
+            Require(session, session.CheckRevision(revision) && session.SetEffect(resourceRoot, index, effectFields));
+        }, py::arg("expected_revision"), py::arg("resource_root"), py::arg("index"), py::arg("fields"),
+           "Change `enabled` or settings of a screen effect (None goes back to the shader's own value).")
         .def("save", [](SceneSession &session, uint64_t revision, const std::string &path)
         {
             Require(session, session.CheckRevision(revision) && session.Save(path));

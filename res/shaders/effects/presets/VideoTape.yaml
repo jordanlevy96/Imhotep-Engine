@@ -1,0 +1,19 @@
+name: Video tape
+hint: Jumping rows, streaks and washed-out color
+effects:
+  - effect: Wave
+    strength: 0.001
+    count: 2
+    jitter: 0.25
+  - effect: Color
+    contrast: 0.85
+    saturation: 1.3
+    dark.b: 0.08
+  - effect: Noise
+    strength: 0.12
+    rows: 240
+    stretch: 30
+  - effect: Lens
+    curve: 0
+    corners: 0.2
+    fringe: 0.9

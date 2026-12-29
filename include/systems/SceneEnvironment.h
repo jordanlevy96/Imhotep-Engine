@@ -1,13 +1,15 @@
 /**
  * @file SceneEnvironment.h
- * @brief Scene-wide light: a sun, light from the surroundings, exposure and glow
+ * @brief Scene-wide light: a sun, light from the surroundings, exposure and screen effects
  */
 
 #pragma once
 
-#include "systems/GlowSettings.h"
+#include "systems/SceneEffect.h"
 
 #include <glm/glm.hpp>
+
+#include <vector>
 
 namespace YAML
 {
@@ -29,10 +31,7 @@ namespace YAML
  *     sky: { r: 0.5, g: 0.5, b: 0.55 }        # on surfaces facing up
  *     ground: { r: 0.35, g: 0.35, b: 0.35 }   # on surfaces facing down
  *   exposure: 1.0                             # brightness of all lit objects
- *   glow:                                     # bright parts of the picture bleed light
- *     strength: 1.0                           # 0, the default without this block, is no glow
- *     threshold: 0.9                          # brightness on screen where glowing starts, 0 to 1
- *     size: 0.1                               # how far it reaches, as a share of the picture's height
+ *   glow: { strength: 1.0, threshold: 0.9, size: 0.1 }  # the older way to put a Bloom first in `effects`
  * @endcode
  *
  * @note Colors are display values, like Transform.Color. Shaders convert them (res/shaders/include/Lighting.glsl).
@@ -47,11 +46,11 @@ struct SceneEnvironment
     glm::vec3 ambientSky = glm::vec3(0.5f, 0.5f, 0.55f);
     glm::vec3 ambientGround = glm::vec3(0.35f);
     float exposure = 1.0f;
-    GlowSettings glow;
+    std::vector<SceneEffect> effects; ///< What happens to the finished picture, in this order
 
     /**
-     * @brief Read the `environment` block of a scene file
-     * @param scene Root node of the scene file; without the block, the result is the defaults
+     * @brief Read the `environment` block and the `effects` list of a scene file
+     * @param scene Root node of the scene file; without them, the result is the defaults
      * @throws YAML::Exception, with the line, for an unknown field or a value the engine can't use
      */
     static SceneEnvironment FromScene(const YAML::Node &scene);

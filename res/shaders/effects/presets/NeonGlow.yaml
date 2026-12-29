@@ -1,0 +1,6 @@
+name: Neon glow
+hint: Bright parts shine
+effects:
+  - effect: Bloom
+    strength: 1.6
+    size: 0.15

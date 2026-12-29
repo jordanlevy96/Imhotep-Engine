@@ -605,6 +605,54 @@ bool SceneSession::SetScriptField(const std::string &name, const std::string &re
     }, {}, name + "/script/" + key);
 }
 
+bool SceneSession::AddEffect(const std::string &resourceRoot, const std::string &name)
+{
+    return Edit([&](SceneDocument &document) { return document.AddEffect(resourceRoot, name); }, {});
+}
+
+bool SceneSession::UseEffectPreset(const std::string &resourceRoot, const std::string &id, bool replace)
+{
+    return Edit([&](SceneDocument &document) { return document.UseEffectPreset(resourceRoot, id, replace); }, {});
+}
+
+bool SceneSession::RemoveEffect(size_t index)
+{
+    return Edit([&](SceneDocument &document) { return document.RemoveEffect(index); }, {});
+}
+
+bool SceneSession::MoveEffect(size_t index, size_t to)
+{
+    return Edit([&](SceneDocument &document) { return document.MoveEffect(index, to); }, {});
+}
+
+bool SceneSession::SetEffect(const std::string &resourceRoot, size_t index, const YAML::Node &fields)
+{
+    auto probe = m_document.Clone();
+    if (probe.SetEffect(resourceRoot, index, fields) && YAML::Dump(probe.Snapshot()) == YAML::Dump(m_document.Snapshot()))
+    {
+        m_error.clear();
+        return true;
+    }
+    std::string mergeKey;
+    if (fields.IsMap() && fields.size() == 1)
+    {
+        mergeKey = "effects/" + std::to_string(index) + "/" + fields.begin()->first.as<std::string>();
+    }
+    return Edit([&](SceneDocument &document) { return document.SetEffect(resourceRoot, index, fields); }, {}, mergeKey);
+}
+
+std::vector<SceneEffect> SceneSession::GetEffects() const
+{
+    try
+    {
+        return SceneEffect::ListFromScene(m_document.Snapshot());
+    }
+    catch (const YAML::Exception &)
+    {
+        return {};
+    }
+}
+
 bool SceneSession::CheckRevision(uint64_t expectedRevision)
 {
     if (expectedRevision != m_revision)

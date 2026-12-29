@@ -5,7 +5,8 @@
 
 #include <algorithm>
 
-SceneTarget::Rect SceneTarget::Begin(const Rect &destination, int samples, const GlowSettings &glow)
+SceneTarget::Rect SceneTarget::Begin(const Rect &destination, int samples, const std::vector<SceneEffect> &effects,
+                                     float seconds)
 {
     m_active = false;
     GLint maxSamples = 0;
@@ -13,7 +14,7 @@ SceneTarget::Rect SceneTarget::Begin(const Rect &destination, int samples, const
     samples = std::min(samples, static_cast<int>(maxSamples));
     samples = samples < 2 ? 0 : samples;
 
-    if ((samples == 0 && !glow.IsOn()) || destination.width <= 0 || destination.height <= 0)
+    if ((samples == 0 && !ScreenEffects::AnyOn(effects)) || destination.width <= 0 || destination.height <= 0)
     {
         return destination;
     }
@@ -26,7 +27,8 @@ SceneTarget::Rect SceneTarget::Begin(const Rect &destination, int samples, const
 
     glBindFramebuffer(GL_FRAMEBUFFER, m_sampledFramebuffer);
     m_destination = destination;
-    m_glowSettings = glow;
+    m_wanted = effects;
+    m_seconds = seconds;
     m_active = true;
     return {0, 0, destination.width, destination.height};
 }
@@ -49,7 +51,7 @@ void SceneTarget::End()
 
     const Rect &to = m_destination;
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_previousFramebuffer));
-    if (!m_glowSettings.IsOn() || !m_glow.Draw(m_color, to.x, to.y, to.width, to.height, m_glowSettings))
+    if (!m_effects.Draw(m_color, to.x, to.y, to.width, to.height, m_wanted, m_seconds))
     {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, m_framebuffer);
         glBlitFramebuffer(0, 0, m_width, m_height, to.x, to.y, to.x + to.width, to.y + to.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -64,7 +66,7 @@ void SceneTarget::End()
 void SceneTarget::Shutdown()
 {
     Release();
-    m_glow.Shutdown();
+    m_effects.Shutdown();
     m_width = m_height = m_samples = 0;
     m_unavailable = false;
 }
@@ -109,7 +111,7 @@ bool SceneTarget::Resize(int width, int height, int samples)
     m_unavailable = !ready;
     if (!ready)
     {
-        LOG_WARNING("[SceneTarget] No offscreen picture with {} samples at {}x{}; drawing without smooth edges and glow", samples, width, height);
+        LOG_WARNING("[SceneTarget] No offscreen picture with {} samples at {}x{}; drawing without smooth edges and effects", samples, width, height);
         Release();
     }
     return ready;

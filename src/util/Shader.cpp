@@ -50,8 +50,10 @@ static ShaderProgramSource parseShader(const std::string &filepath)
     std::string line;
     std::stringstream ss[2];
     ShaderType type = ShaderType::NONE;
+    int number = 0;
     while (getline(stream, line))
     {
+        ++number;
         if (line.find("#shader vertex") != std::string::npos)
         {
             type = ShaderType::VERTEX;
@@ -62,11 +64,16 @@ static ShaderProgramSource parseShader(const std::string &filepath)
         }
         else if (type != ShaderType::NONE && line.rfind("#include", 0) == 0)
         {
-            ss[(int)type] << readInclude(line, filepath);
+            ss[(int)type] << readInclude(line, filepath) << "#line " << number + 1 << '\n';
         }
         else if (type != ShaderType::NONE)
         {
             ss[(int)type] << line << '\n';
+            if (line.rfind("#version", 0) == 0)
+            {
+                // The driver's messages then name the line in the file, not in the section.
+                ss[(int)type] << "#line " << number + 1 << '\n';
+            }
         }
         else if (line.find_first_not_of(" \t\r") != std::string::npos && line.find("//") != 0)
         {

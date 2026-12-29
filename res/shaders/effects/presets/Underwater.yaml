@@ -1,0 +1,16 @@
+name: Underwater
+hint: Slow ripples in blue light
+effects:
+  - effect: Wave
+    strength: 0.006
+    count: 3
+    speed: 0.3
+  - effect: Color
+    contrast: 0.9
+    bright.r: 0.55
+    bright.g: 0.95
+    dark.g: 0.08
+    dark.b: 0.16
+  - effect: Lens
+    curve: 0
+    corners: 0.6

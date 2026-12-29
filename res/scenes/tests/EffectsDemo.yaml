@@ -1,0 +1,130 @@
+# Shapes with the screen effect presets Neon glow and Old TV. Used by res/conf/effects_demo.yaml and the effects render tests.
+name: "EffectsDemo"
+
+capabilities:
+  input: true
+
+scripts:
+  - "scripts/tests/GraphicsDemoInput.lua"
+
+editorCamera: { x: 0, y: 3, z: 17 }
+
+effects:
+  - effect: Bloom
+    strength: 1.6
+    size: 0.15
+  - effect: Lines
+  - effect: Lines
+    strength: 0.06
+    count: 1
+    speed: 0.12
+    lineColor.r: 1
+    lineColor.g: 1
+    lineColor.b: 1
+  - effect: Noise
+    strength: 0.08
+  - effect: Lens
+    fringe: 0.3
+
+environment:
+  sun:
+    direction: { x: -0.6, y: -0.7, z: -0.4 }
+    color: { r: 1.0, g: 0.9, b: 0.8 }
+    intensity: 0.4
+  ambient:
+    sky: { r: 0.25, g: 0.28, b: 0.38 }
+    ground: { r: 0.12, g: 0.12, b: 0.16 }
+
+scene:
+  objects:
+    - name: "Lamp"
+      transform:
+        pos: { x: 0, y: 4.2, z: -1 }
+        scale: { x: 4.5, y: 0.12, z: 0.12 }
+        color: { r: 1.0, g: 0.75, b: 0.35 }
+      components:
+        - type: "RenderComponent"
+          shader: "Basic.shader"
+          model: "cube.obj"
+
+    - name: "Floor"
+      transform:
+        pos: { x: 0, y: -1.6, z: 0 }
+        scale: { x: 8, y: 0.2, z: 5 }
+        color: { r: 0.45, g: 0.45, b: 0.52 }
+      components:
+        - type: "Lighting"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+          light: "Lamp"
+
+    - name: "RedCube"
+      transform:
+        pos: { x: -4.4, y: 0, z: 0 }
+        scale: { x: 1.3, y: 1.3, z: 1.3 }
+        color: { r: 0.85, g: 0.25, b: 0.20 }
+      components:
+        - type: "Lighting"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+          light: "Lamp"
+
+    - name: "Octahedron"
+      transform:
+        pos: { x: 0, y: 0.4, z: 0 }
+        scale: { x: 1.7, y: 1.7, z: 1.7 }
+        color: { r: 0.25, g: 0.70, b: 0.40 }
+      components:
+        - type: "Lighting"
+          shader: "Lighting.shader"
+          model: "octahedron.obj"
+          light: "Lamp"
+
+    - name: "Pyramid"
+      transform:
+        pos: { x: 4.4, y: 0, z: 0 }
+        scale: { x: 1.5, y: 1.5, z: 1.5 }
+        color: { r: 0.30, g: 0.45, b: 0.90 }
+      components:
+        - type: "Lighting"
+          shader: "Lighting.shader"
+          model: "pyramid.obj"
+          light: "Lamp"
+
+    - name: "CyanTube"
+      transform:
+        pos: { x: -7, y: 1.6, z: -2 }
+        scale: { x: 0.12, y: 2.8, z: 0.12 }
+        color: { r: 0.15, g: 0.95, b: 1.0 }
+      components:
+        - type: "RenderComponent"
+          shader: "Basic.shader"
+          model: "cube.obj"
+
+    - name: "PinkTube"
+      transform:
+        pos: { x: 7, y: 1.6, z: -2 }
+        scale: { x: 0.12, y: 2.8, z: 0.12 }
+        color: { r: 1.0, g: 0.25, b: 0.70 }
+      components:
+        - type: "RenderComponent"
+          shader: "Basic.shader"
+          model: "cube.obj"
+
+    - name: "SkyBackground"
+      components:
+        - type: "LuaScript"
+          script: "scripts/backgrounds/SkyBackground.lua"
+          topColor.r: 0.03
+          topColor.g: 0.04
+          topColor.b: 0.08
+          bottomColor.r: 0.10
+          bottomColor.g: 0.10
+          bottomColor.b: 0.18
+          sunRadius: 0
+          sunGlow: 0
+
+    - name: "EffectsDemo"
+      components:
+        - type: "LuaScript"
+          script: "scripts/tests/EffectsDemo.lua"
