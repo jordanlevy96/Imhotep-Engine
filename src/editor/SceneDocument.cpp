@@ -1,9 +1,11 @@
 /** @file SceneDocument.cpp Authored YAML scene validation and persistence. */
 #include "editor/SceneDocument.h"
 #include "systems/SceneEnvironment.h"
+#include "util/YamlText.h"
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <cstdlib>
 #include <cctype>
@@ -22,7 +24,13 @@ bool SceneDocument::Load(const std::string &path)
 {
     try
     {
-        YAML::Node scene = YAML::LoadFile(path);
+        std::ifstream file(path, std::ios::binary);
+        if (!file)
+        {
+            throw YAML::BadFile(path);
+        }
+        const auto source = std::make_shared<const std::string>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        YAML::Node scene = YAML::Load(*source);
         const YAML::Node objects = scene["scene"]["objects"];
         if (!scene.IsMap() || !objects.IsSequence())
         {
@@ -118,6 +126,7 @@ bool SceneDocument::Load(const std::string &path)
             }
         }
         m_scene = scene;
+        m_source = source;
         m_loaded = true;
         m_dirty = false;
         m_error.clear();
@@ -163,10 +172,15 @@ bool SceneDocument::SetTransformVector(const std::string &objectName, const std:
                 m_error.clear();
                 return true;
             }
-            // Replace only this transform vector; retain components and unrecognized authored fields.
-            object["transform"][group]["x"] = x;
-            object["transform"][group]["y"] = y;
-            object["transform"][group]["z"] = z;
+            // Replace only the numbers that differ, so that a 1.0 next to an edited value isn't saved as 1.
+            const std::pair<const char *, double> values[] = {{"x", x}, {"y", y}, {"z", z}};
+            for (const auto &[axis, value] : values)
+            {
+                if (!position || !position[axis] || position[axis].as<double>() != value)
+                {
+                    object["transform"][group][axis] = value;
+                }
+            }
             m_dirty = true;
             m_error.clear();
             return true;
@@ -196,8 +210,15 @@ bool SceneDocument::Save(const std::string &path)
     bool saved = false;
     try
     {
+        // Change only what was edited in the text of the file that was opened. A new scene has none, and some
+        // edits can't be made that way; then the whole file is written, without comments.
+        auto text = m_source ? YamlText::Update(*m_source, m_scene) : std::nullopt;
         YAML::Emitter output;
-        output << m_scene;
+        if (!text)
+        {
+            output << m_scene;
+            text = std::string(output.c_str()) + '\n';
+        }
         if (!output.good())
         {
             m_error = output.GetLastError();
@@ -205,7 +226,7 @@ bool SceneDocument::Save(const std::string &path)
         else
         {
             std::ofstream file(temporaryFile, std::ios::binary);
-            file << output.c_str() << '\n';
+            file << *text;
             file.close();
             if (!file)
             {
@@ -279,7 +300,7 @@ bool SceneDocument::IsResourceFile(const std::string &root, const std::string &r
 }
 
 SceneDocument::SceneDocument(SceneDocument &&other) noexcept
-    : m_scene(other.m_scene), m_loaded(other.m_loaded), m_dirty(other.m_dirty), m_error(std::move(other.m_error))
+    : m_scene(other.m_scene), m_source(std::move(other.m_source)), m_loaded(other.m_loaded), m_dirty(other.m_dirty), m_error(std::move(other.m_error))
 {
     other.m_scene.reset();
     other.m_loaded = false;
@@ -291,6 +312,7 @@ SceneDocument &SceneDocument::operator=(SceneDocument &&other) noexcept
     if (this != &other)
     {
         m_scene.reset(other.m_scene);
+        m_source = std::move(other.m_source);
         m_loaded = other.m_loaded;
         m_dirty = other.m_dirty;
         m_error = std::move(other.m_error);
@@ -305,6 +327,7 @@ SceneDocument SceneDocument::Clone() const
 {
     SceneDocument copy;
     copy.m_scene = YAML::Clone(m_scene);
+    copy.m_source = m_source;
     copy.m_loaded = m_loaded;
     copy.m_dirty = m_dirty;
     copy.m_error = m_error;
@@ -322,6 +345,7 @@ bool SceneDocument::Create(const std::string &name)
     scene["name"] = name;
     scene["scene"]["objects"] = YAML::Node(YAML::NodeType::Sequence);
     m_scene = scene;
+    m_source.reset();
     m_loaded = true;
     m_dirty = true;
     m_error.clear();
