@@ -950,7 +950,9 @@
 
         <div class="inspector" style="width: {{ data.layout.inspectorWidth < data.layout.maxPanelWidth and data.layout.inspectorWidth or data.layout.maxPanelWidth }}px;">
             <div class="tabs"><span class="tab" v-bind:class="data.inspectorTab == 'object' and 'active' or ''" @click="showInspectorTab('object')">Object</span>
+                <span class="tab" v-bind:class="data.inspectorTab == 'light' and 'active' or ''" @click="showInspectorTab('light')">Light</span>
                 <span class="tab" v-bind:class="data.inspectorTab == 'effects' and 'active' or ''" @click="showInspectorTab('effects')">Effects</span></div>
+            <div v-if="data.inspectorTab == 'light'" class="hint">Lights every object with a lit shader.</div>
             <div v-if="data.inspectorTab == 'effects'">
                 <div class="hint">Effects change the finished 3D picture, one after the other from the top. The UI has none.</div>
                 <div v-for="effect in data.effects.list" class="effect">
@@ -1083,8 +1085,8 @@
                     </div>
                 </div>
             </div>
-            <!-- The same controls for an object's script and for an effect. -->
-            <div v-if="data.inspectorTab == 'effects' and data.effects.adding == '' or data.inspectorTab == 'object' and data.selectedEntityId ~= nil and data.scene.assignmentMode == 'settings'">
+            <!-- The same controls for an object's script, the light and an effect. -->
+            <div v-if="data.inspectorTab == 'light' or data.inspectorTab == 'effects' and data.effects.adding == '' or data.inspectorTab == 'object' and data.selectedEntityId ~= nil and data.scene.assignmentMode == 'settings'">
                 <div v-if="#data.controls.groups > 1" class="btn-row"><span v-for="group in data.controls.groups" class="btn" v-bind:class="group == data.controls.group and 'primary' or ''" @click="showControlGroup(group)">{{ group }}</span></div>
                 <div v-if="data.controls.error ~= ''" class="ui-editor-error">{{ data.controls.error }}</div>
                 <div v-if="data.controls.first > 0" class="hint control-more" @click="scrollControls(-1)">{{ data.controls.first }} more above</div>

@@ -37,19 +37,35 @@ An optional `environment` block sets the light every lit object gets (`Lighting.
 ```yaml
 environment:
   sun:
-    direction: { x: 0.75, y: -0.35, z: -0.55 }  # the way the light travels
+    direction: { x: 0, y: -0.35, z: 0.94 }      # the way the light travels
     color: { r: 1.0, g: 0.62, b: 0.45 }
-    intensity: 0.35
+    intensity: 1.5
     shadows: 1.0                                # how much of the sun a shadow takes away, 0 (none) to 1
+    followSky: true                             # shine from the sun the sky shows, instead of along direction
+    raise: 15.7                                 # degrees to lift the light above that sun
   ambient:                                      # light on the sides no lamp reaches
-    sky: { r: 0.35, g: 0.50, b: 0.70 }          # on surfaces facing up
-    ground: { r: 0.60, g: 0.25, b: 0.55 }       # on surfaces facing down
+    sky: { r: 0.85, g: 0.76, b: 0.92 }          # on surfaces facing up
+    ground: { r: 0.88, g: 0.62, b: 0.86 }       # on surfaces facing down
   exposure: 0.65                                # brightness of all lit objects
 ```
 
 - Without a `sun` there is none, and ambient light is a soft gray. An unknown field or a wrong value fails the load and is reported by the [scene check](TESTING.md#scene-checks-and-play-runs) with its line.
 - The light a `Lighting` component names adds to the sun. An object with a lit shader in a `RenderComponent` gets only the sun and ambient light.
 - Colors are written as they should look on screen. The shaders add light in linear values and compress highlights so bright colors keep their hue. The sky, the ground grid, `Basic.shader` objects and the UI are not changed by light or exposure.
+
+**Following the sky.** With `followSky: true` the light comes from the sun that the scene's sky script draws, so moving that sun moves light and shadows.
+
+- `SkyBackground.lua` says where its sun is. Any other script that draws one does it with the Lua table `SkySun`, once or every tick:
+
+| | |
+|---|---|
+| `SkySun.SetOnScreen(x, y)` | For a sky that stays put on the screen: 0, 0 is bottom left, 1, 1 top right |
+| `SkySun.SetDirection(x, y, z)` | For a sky that turns with the world: from the scene to the sun |
+| `SkySun.Clear()` | The sky shows no sun |
+
+- `raise` is for skies whose sun is low because it looks good there. Such a light would reach little but edges, as in VaporQube, whose sun is 5 degrees up.
+- Without a sun in the sky, `direction` counts.
+- Only the direction follows. Color and intensity stay the scene's, and so do lamps.
 
 **Shadows** come with the sun. Solid objects with a lit shader cast and receive them. See-through objects (alpha below 1) only receive them, and `Basic.shader` objects, such as light markers, do neither. The light a `Lighting` component names casts none.
 

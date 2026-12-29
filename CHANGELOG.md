@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Sun, ambient light and exposure**: a scene's optional `environment` block lights every lit object, in the game and the editor ([fields](docs/architecture/API_CONTRACTS.md#light-and-color)). VaporQube and the editor test scene use it
+- **Light sliders**: the editor's new Light tab sets the sun, the surrounding light and the brightness of any scene, with undo
+- **Light that follows the sky**: with `sun.followSky`, a scene's light and shadows come from the sun its sky shows ([how](docs/architecture/API_CONTRACTS.md#light-and-color)). Any script that draws a sun can say where it is (`SkySun`). VaporQube uses it and looks the same
 - **Sun shadows**: solid lit objects cast shadows from the scene's sun, in the game and the editor ([settings](docs/architecture/API_CONTRACTS.md#light-and-color)). VaporQube's ground catches them, as dark as its **Ground shadows** slider in the editor says. `imhotep-stress-bench --render --shadows` times them
 - **Faster drawing**: objects with the same mesh and shader are drawn in one call, whatever their color or light, in the picture and in the shadow map. See-through objects are drawn after the solid ones, so they no longer hide solid objects that were made after them. Shaders for scene objects now take `include/Object.glsl` ([contract](docs/architecture/API_CONTRACTS.md#shaders-for-scene-objects)); `RenderSystem::RenderEntity` is gone
 - **Smooth edges**: the 3D scene is drawn with 4 samples per pixel; `window.antiAliasing` in the game config changes or turns it off

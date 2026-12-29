@@ -9,6 +9,7 @@
 #include "components/RenderComponent.h"
 #include "components/Tween.h"
 #include "systems/SceneEnvironment.h"
+#include "systems/SkySun.h"
 
 #include <optional>
 #include <string>
@@ -83,6 +84,19 @@ public:
      * @note Scene loading calls this with the scene file's `environment` block
      */
     static void SetEnvironment(const SceneEnvironment &environment);
+
+    /**
+     * @brief Say where the sky's sun is, or that it has none
+     *
+     * Scripts call this through the Lua table SkySun. The light uses it if the environment's sunFollowsSky is on.
+     */
+    static void SetSkySun(const std::optional<SkySun> &sun);
+
+    /// What the last SetSkySun() set
+    static const std::optional<SkySun> &GetSkySun();
+
+    /// The way the sun's light travels in a picture taken with this camera
+    static glm::vec3 GetSunDirection(const Camera &cam);
 
 private:
     /**

@@ -33,6 +33,7 @@
 #include "systems/HTMLRendererMT.h"
 #include "systems/TiledBackgroundRenderer.h"
 #include "systems/SkyBackgroundRenderer.h"
+#include "systems/RenderSystem.h"
 
 #include "controllers/WindowManager.h"
 #include "util/PathResolver.h"
@@ -898,6 +899,36 @@ namespace LuaBindings
         };
 
         lua["BackgroundSky"] = backgroundSky;
+    }
+
+    // Where the sun in the sky is, for a scene whose light follows it (environment.sun.followSky).
+    {
+        sol::table sky = lua.create_table();
+
+        // (0, 0) is the screen's bottom left, (1, 1) its top right.
+        sky["SetOnScreen"] = [](float x, float y)
+        {
+            SkySun sun;
+            sun.screen = glm::vec2(x, y);
+            RenderSystem::SetSkySun(sun);
+        };
+
+        // From the scene to the sun, any length: 0, 1, 0 is straight up.
+        sky["SetDirection"] = [](float x, float y, float z)
+        {
+            const glm::vec3 direction(x, y, z);
+            if (!(glm::length(direction) > 1e-6f))
+            {
+                throw std::invalid_argument("SkySun.SetDirection needs a direction that isn't zero");
+            }
+            SkySun sun;
+            sun.direction = direction;
+            RenderSystem::SetSkySun(sun);
+        };
+
+        sky["Clear"] = []() { RenderSystem::SetSkySun(std::nullopt); };
+
+        lua["SkySun"] = sky;
     }
     }
 }

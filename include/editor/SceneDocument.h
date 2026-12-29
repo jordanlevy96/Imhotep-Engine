@@ -3,6 +3,7 @@
 
 #include <yaml-cpp/yaml.h>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -68,6 +69,10 @@ public:
     bool MoveEffect(size_t index, size_t to);
     /// Changes `enabled` or settings of an effect. A null value removes the field, so the shader's own counts again.
     bool SetEffect(const std::string &resourceRoot, size_t index, const YAML::Node &fields);
+
+    /// Sets fields of the scene's `environment` by path, such as "sun.color.r". No value takes a field out, and a map
+    /// that is left empty with it. Keeps the scene as it was if the light could then not be read.
+    bool SetEnvironment(const std::map<std::string, std::optional<std::string>> &fields);
 
     SceneDocument Clone() const;
     bool IsLoaded() const { return m_loaded; }

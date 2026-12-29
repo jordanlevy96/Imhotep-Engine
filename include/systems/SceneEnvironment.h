@@ -27,6 +27,8 @@ namespace YAML
  *     color: { r: 1.0, g: 0.95, b: 0.85 }
  *     intensity: 1.0                          # 0, the default, is no sun
  *     shadows: 1.0                            # how much of the sun its shadows take away, 0 to 1
+ *     followSky: true                         # shine from the sun the sky shows (SkySun); direction counts if it has none
+ *     raise: 15                               # degrees to lift the light above that sun
  *   ambient:                                  # light on the sides no lamp reaches
  *     sky: { r: 0.5, g: 0.5, b: 0.55 }        # on surfaces facing up
  *     ground: { r: 0.35, g: 0.35, b: 0.35 }   # on surfaces facing down
@@ -43,6 +45,8 @@ struct SceneEnvironment
     glm::vec3 sunColor = glm::vec3(1.0f);
     float sunIntensity = 0.0f;
     float sunShadows = 1.0f; ///< 0: the sun shines through everything, 1: no sun in the shadows
+    bool sunFollowsSky = false; ///< Shine from the sky's sun instead of along sunDirection, if a script says where it is
+    float sunRaise = 0.0f;      ///< Degrees to lift the light above the sky's sun
     glm::vec3 ambientSky = glm::vec3(0.5f, 0.5f, 0.55f);
     glm::vec3 ambientGround = glm::vec3(0.35f);
     float exposure = 1.0f;

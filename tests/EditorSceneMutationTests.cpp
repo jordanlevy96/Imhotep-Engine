@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <limits>
+#include <optional>
 #include <string>
 
 namespace fs = std::filesystem;
@@ -527,4 +528,56 @@ TEST_CASE_FIXTURE(AuthoringFixture, "The first change to a scene with environmen
     CHECK(scene["effects"][0]["size"].as<float>() == 0.2f);
     REQUIRE(authoring.Undo());
     CHECK(authoring.Snapshot()["environment"]["glow"]["strength"].as<float>() == 2.0f);
+}
+
+TEST_CASE_FIXTURE(AuthoringFixture, "The scene's light can be set and reset, each drag in one undo step")
+{
+    const auto set = [&](const std::string &path, const std::optional<std::string> &value)
+    {
+        return authoring.SetEnvironment(path, {{path, value}});
+    };
+    const auto light = [&]() { return authoring.Snapshot()["environment"]; };
+    REQUIRE_FALSE(light());
+    const std::string before = YAML::Dump(authoring.Snapshot());
+    const size_t depth = authoring.GetUndoDepth();
+
+    for (const char *exposure : {"0.8", "0.7", "0.6", "0.6"})
+    {
+        REQUIRE(set("exposure", exposure));
+    }
+    CHECK(authoring.GetUndoDepth() == depth + 1);
+    REQUIRE(authoring.SetEnvironment("sun.height", {{"sun.direction.x", "0"}, {"sun.direction.y", "-1"}, {"sun.direction.z", "1"}}));
+    REQUIRE(authoring.SetEnvironment("sun.height", {{"sun.direction.x", "0"}, {"sun.direction.y", "-2"}, {"sun.direction.z", "1"}}));
+    REQUIRE(set("sun.color.g", "0.5"));
+    CHECK(authoring.GetUndoDepth() == depth + 3);
+    CHECK(light()["sun"]["direction"]["y"].as<double>() == -2.0);
+    CHECK(light()["sun"]["color"]["g"].as<double>() == 0.5);
+
+    // Taking out the last field of a map takes the map, so a scene that had no sun has none again.
+    REQUIRE(set("sun.color.g", std::nullopt));
+    CHECK_FALSE(light()["sun"]["color"]);
+    REQUIRE(set("sun.direction", std::nullopt));
+    CHECK_FALSE(light()["sun"]);
+    REQUIRE(set("sun.shadows", std::nullopt));
+    REQUIRE(set("exposure", std::nullopt));
+    CHECK(YAML::Dump(authoring.Snapshot()) == before);
+
+    while (authoring.GetUndoDepth() > depth)
+    {
+        REQUIRE(authoring.Undo());
+    }
+    CHECK(YAML::Dump(authoring.Snapshot()) == before);
+}
+
+TEST_CASE_FIXTURE(AuthoringFixture, "Wrong changes to the light are refused with a reason and leave the scene alone")
+{
+    REQUIRE(authoring.SetEnvironment("exposure", {{"exposure", "0.5"}}));
+    const std::string before = YAML::Dump(authoring.Snapshot());
+    CHECK_FALSE(authoring.SetEnvironment("exposure", {{"exposure", "-1"}}));
+    CHECK(authoring.GetError() == "'exposure' must be a number, 0 or more.");
+    CHECK_FALSE(authoring.SetEnvironment("moon", {{"moon.color.r", "1"}}));
+    CHECK(authoring.GetError() == doctest::Contains("'environment' has no field 'moon'"));
+    CHECK_FALSE(authoring.SetEnvironment("sun.direction", {{"sun.direction.x", "0"}}));
+    CHECK(authoring.GetError() == "'sun.direction' must not be zero.");
+    CHECK(YAML::Dump(authoring.Snapshot()) == before);
 }

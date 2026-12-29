@@ -48,10 +48,10 @@ public:
     void Shutdown();
 
     /**
-     * Render-test mode: optionally select the authored object named @p selectName or show the scene's
-     * effects, run @p frames fixed-step frames, wait for the UI to catch up, and save the final frame as a PPM at @p outputPath.
+     * Render-test mode: optionally select the authored object named @p selectName or open the inspector's tab
+     * @p inspectorTab, run @p frames fixed-step frames, wait for the UI to catch up, and save the final frame as a PPM at @p outputPath.
      */
-    bool RunRenderCapture(const std::string &outputPath, const std::string &selectName, bool showEffects, int frames);
+    bool RunRenderCapture(const std::string &outputPath, const std::string &selectName, const std::string &inspectorTab, int frames);
 
     /// Owner-thread only; false if no scene is open or called from another thread.
     bool TryGetAuthoredSceneSnapshot(SceneSession::AuthoredSnapshot &snapshot, std::string &error) const;
@@ -68,6 +68,9 @@ public:
 
     /// Owner-thread only. Draws a frame and encodes the whole window, or only the scene viewport, as PNG.
     bool CaptureFramePNG(bool viewportOnly, std::string &png, std::string &error);
+
+    /// The camera of the scene view.
+    const Camera *GetCamera() const { return m_camera; }
 
     /// Recent per-system frame timings (rolling window of FrameTimingWindow frames) as JSON.
     std::string FrameTimingsJson() const;
@@ -113,11 +116,14 @@ private:
     void CreateSceneDocument(bool discardEdits = false);
     void AddSceneObject();
     void AssignSceneComponent(bool luaScript);
-    /// Lists the settings the inspector shows: those of the selected effect, or of the selected object's script.
+    /// Lists the settings the inspector shows: those of the light, of the selected effect, or of the selected object's script.
     void UpdateControls();
     std::vector<EditorSetting> GetShownSettings();
     /// The inspector shows the scene's effects, not an object.
-    bool IsEffectsTabOpen() const;
+    bool IsEffectsTabOpen() const { return GetInspectorTab() == "effects"; }
+    /// The inspector shows the scene's light, not an object.
+    bool IsLightTabOpen() const { return GetInspectorTab() == "light"; }
+    std::string GetInspectorTab() const;
     /// Place of the selected effect in the scene's list, or none.
     std::optional<size_t> GetSelectedEffect() const;
     /// Fills the list on the effects tab.

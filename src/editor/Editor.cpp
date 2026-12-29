@@ -1,6 +1,7 @@
 /** @file Editor.cpp Editor window, authored-scene, and UI-template workflows. */
 
 #include "editor/Editor.h"
+#include "editor/LightSettings.h"
 #include "util/Logger.h"
 #include "util/ConfigLoader.h"
 #include "systems/LuaUIState.h"
@@ -935,8 +936,8 @@ bool Editor::IsOverlayOpen() const
     return IsQuitDialogOpen() || (menu.is<std::string>() && !menu.as<std::string>().empty());
 }
 
-bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &selectName, bool showEffects,
-                              int frames)
+bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &selectName,
+                              const std::string &inspectorTab, int frames)
 {
     if (!m_initialized || !m_windowManager || !m_windowManager->HasWindow() || frames < 1)
     {
@@ -962,9 +963,9 @@ bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &
         }
         SelectEntity(match);
     }
-    if (showEffects)
+    if (!inspectorTab.empty())
     {
-        CallUIMethod("showInspectorTab", "effects");
+        CallUIMethod("showInspectorTab", inspectorTab);
     }
 
     // Fixed steps and no vsync, so every run draws the same frames.
@@ -1295,7 +1296,8 @@ bool Editor::HandleScroll(const InputEvent &event)
     const float inspector = std::min(state->GetValue("data.layout.inspectorWidth").as<float>(),
                                      state->GetValue("data.layout.maxPanelWidth").as<float>());
     if (state->GetValue("data.activeView").as<std::string>() == "scene" &&
-        (IsEffectsTabOpen() || state->GetValue("data.scene.assignmentMode").as<std::string>() == "settings") &&
+        (IsEffectsTabOpen() || IsLightTabOpen() ||
+         state->GetValue("data.scene.assignmentMode").as<std::string>() == "settings") &&
         m_cursorX >= m_windowManager->GetSize().x - inspector)
     {
         return scroll("scrollControls");
@@ -2745,10 +2747,10 @@ void Editor::UpdatePlayStatus()
     }
 }
 
-bool Editor::IsEffectsTabOpen() const
+std::string Editor::GetInspectorTab() const
 {
     const auto tab = m_reactiveUI->GetLuaState()->GetValue("data.inspectorTab");
-    return tab.is<std::string>() && tab.as<std::string>() == "effects";
+    return tab.is<std::string>() ? tab.as<std::string>() : "";
 }
 
 std::optional<size_t> Editor::GetSelectedEffect() const
@@ -2831,6 +2833,10 @@ std::vector<EditorSetting> Editor::GetShownSettings()
         return selected ? m_effectSettings.Get(m_sceneSession.GetEffects()[*selected], conf.ResourcePath)
                         : std::vector<EditorSetting>();
     }
+    if (IsLightTabOpen())
+    {
+        return LightSettings::Get(m_sceneSession.Snapshot(), RenderSystem::GetSkySun().has_value());
+    }
     const auto object = m_authoredEntities.find(m_selectedEntityId);
     return m_scriptPreview.GetSettings(object != m_authoredEntities.end() ? object->second : std::string());
 }
@@ -2846,6 +2852,10 @@ void Editor::UpdateControls()
         const auto effects = m_sceneSession.GetEffects();
         owner = selected ? "effect " + std::to_string(*selected) + " " + effects[*selected].name : "effects";
         problem = selected ? GetEffectError(effects[*selected]) : "";
+    }
+    else if (IsLightTabOpen())
+    {
+        owner = "light";
     }
     else if (const auto object = m_authoredEntities.find(m_selectedEntityId); object != m_authoredEntities.end())
     {
@@ -2935,6 +2945,17 @@ bool Editor::SetControl(const std::string &key, const std::optional<std::string>
         fields[key] = value ? YAML::Node(*value) : YAML::Node(YAML::NodeType::Null);
         const bool set = effect && m_sceneSession.SetEffect(conf.ResourcePath, *effect, fields);
         EditEffects(set, effect.value_or(0));
+        return set;
+    }
+    if (IsLightTabOpen())
+    {
+        const bool set = m_sceneSession.SetEnvironment(key, LightSettings::Change(m_sceneSession.Snapshot(), key, value));
+        if (set)
+        {
+            RenderSystem::SetEnvironment(SceneEnvironment::FromScene(m_sceneSession.Snapshot()));
+        }
+        UpdateSceneStatus();
+        UpdateControls();
         return set;
     }
     const auto selected = m_authoredEntities.find(m_selectedEntityId);

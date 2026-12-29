@@ -17,6 +17,8 @@
 
 static Registry *registry = &Registry::GetInstance();
 static SceneEnvironment environment;
+static std::optional<SkySun> skySun;
+static glm::vec3 sunDirection(0.0f, -1.0f, 0.0f); // Of the picture being drawn
 static ShadowMap shadowMap;
 static std::optional<ShadowView> shadowView; // What shadowMap holds for the next Update(), if anything
 
@@ -56,6 +58,23 @@ void RenderSystem::SetEnvironment(const SceneEnvironment &newEnvironment)
     environment = newEnvironment;
 }
 
+void RenderSystem::SetSkySun(const std::optional<SkySun> &sun)
+{
+    skySun = sun;
+}
+
+const std::optional<SkySun> &RenderSystem::GetSkySun()
+{
+    return skySun;
+}
+
+glm::vec3 RenderSystem::GetSunDirection(const Camera &cam)
+{
+    return environment.sunFollowsSky && skySun
+               ? skySun->LightDirection(cam.Projection * ViewMatrix(cam), environment.sunRaise)
+               : environment.sunDirection;
+}
+
 void RenderSystem::InitializeShadows(const std::string &resourcePath, int mapSize)
 {
     shadowView.reset();
@@ -72,6 +91,7 @@ void RenderSystem::Shutdown()
 void RenderSystem::DrawShadows(const Camera &cam, std::optional<float> groundHeight)
 {
     shadowView.reset();
+    sunDirection = GetSunDirection(cam);
     if (shadowMap.GetSize() == 0 || environment.sunIntensity <= 0.0f || environment.sunShadows <= 0.0f)
     {
         return;
@@ -104,8 +124,7 @@ void RenderSystem::DrawShadows(const Camera &cam, std::optional<float> groundHei
         drawables.push_back({rc.mesh.get(), &world});
     });
 
-    const auto view = ShadowView::Fit(objects, cam.Projection * ViewMatrix(cam), environment.sunDirection, shadowMap.GetSize(),
-                                      groundHeight);
+    const auto view = ShadowView::Fit(objects, cam.Projection * ViewMatrix(cam), sunDirection, shadowMap.GetSize(), groundHeight);
     if (!view || view->casters.empty() || !shadowMap.Begin(*view))
     {
         return;
@@ -122,7 +141,7 @@ void RenderSystem::DrawShadows(const Camera &cam, std::optional<float> groundHei
 void RenderSystem::SetShadowUniforms(const Shader &shader)
 {
     shadowMap.Bind(SHADOW_UNIT);
-    shader.SetVec3("sunDirection", environment.sunDirection);
+    shader.SetVec3("sunDirection", sunDirection);
     shader.SetInt("sunShadowMap", SHADOW_UNIT);
     shader.SetFloat("sunShadows", shadowView ? environment.sunShadows : 0.0f);
     if (shadowView)
@@ -227,6 +246,7 @@ void RenderSystem::Update(Camera *cam, float delta)
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
+    sunDirection = GetSunDirection(*cam);
     DrawObjects(*cam);
 
     // Disable blending after rendering

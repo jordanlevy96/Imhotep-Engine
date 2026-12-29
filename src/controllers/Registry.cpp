@@ -267,6 +267,7 @@ bool Registry::LoadScene(const std::string &src)
         const YAML::Node &yaml = sceneLoader.GetSceneYAML();
 
         RenderSystem::SetEnvironment(SceneEnvironment::FromScene(yaml));
+        RenderSystem::SetSkySun(std::nullopt); // The scene's own sky says it again.
 
         LOG_DEBUG("[Registry] Checking for scene objects...");
 
