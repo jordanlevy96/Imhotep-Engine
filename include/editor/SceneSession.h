@@ -113,8 +113,8 @@ public:
     /// Revision-checked forms for external clients.
     bool Undo(uint64_t expectedRevision);
     bool Redo(uint64_t expectedRevision);
-    /// Ends the current run of same-field text edits, so the next keystroke starts a new undo step.
-    /// Call when focus or selection changes.
+    /// Ends the current run of same-field edits (typing, or a slider's drag), so the next one starts a new undo step.
+    /// Call when focus or selection changes, and when a slider is let go.
     void EndEditGroup() { m_mergeKey.clear(); }
     bool CanUndo() const { return !m_undo.empty(); }
     bool CanRedo() const { return !m_redo.empty(); }
@@ -124,8 +124,10 @@ public:
     /// Invalid field text remains a dirty draft and blocks saving until corrected or discarded.
     bool SetScaleText(const std::string &name, size_t axis, const std::string &text);
     bool SetPositionText(const std::string &name, size_t axis, const std::string &text);
-    bool SetFlyingPropsProperty(const std::string &name, const std::string &root,
-                                const std::string &property, const std::string &value);
+    /// Sets a field the scene gives an object's Lua script; no value removes it, so the script's own counts again.
+    /// Edits to the same field are one undo step until EndEditGroup(). Setting what is there changes nothing.
+    bool SetScriptField(const std::string &name, const std::string &resourceRoot, const std::string &key,
+                        const std::optional<std::string> &value);
     void DiscardInvalidTransformDrafts(const std::string &name);
 
     /** Returns a detached copy of the current authored YAML. */
@@ -155,7 +157,8 @@ private:
     void SyncObjectHandles();
     std::optional<std::string> ResolveObjectHandle(const AuthoredObjectHandle &handle) const;
     bool SetTransformText(const std::string &name, const std::string &group, size_t axis, const std::string &text);
-    bool Edit(const std::function<bool(SceneDocument &)> &operation, const PreparePreview &prepare);
+    bool Edit(const std::function<bool(SceneDocument &)> &operation, const PreparePreview &prepare,
+              const std::string &mergeKey = {});
     std::set<std::pair<std::string, size_t>> m_invalidTransforms;
     SceneDocument m_document;
     uint64_t m_sessionId = 0;

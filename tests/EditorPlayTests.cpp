@@ -75,7 +75,9 @@ namespace
             }
             WriteFile(configPath, Config("Test"));
             REQUIRE_MESSAGE(authoredSession.Open(referenceScene.string()), "reference scene open failed");
-            REQUIRE_MESSAGE(authoredSession.SetPosition("light", 1.25, 38.0, 20.0), "authored position edit failed");
+            const auto light = YAML::Load(referenceBytes)["scene"]["objects"][0]["transform"]["pos"];
+            REQUIRE_MESSAGE(authoredSession.SetPosition("light", 1.25, light["y"].as<double>(), light["z"].as<double>()),
+                            "authored position edit failed");
             REQUIRE_MESSAGE(authoredSession.Save(scene), "authored Save As failed");
             authored = ReadFile(scene);
         }

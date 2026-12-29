@@ -5,14 +5,15 @@
 
 #include <algorithm>
 
-SceneTarget::Rect SceneTarget::Begin(const Rect &destination, int samples)
+SceneTarget::Rect SceneTarget::Begin(const Rect &destination, int samples, const GlowSettings &glow)
 {
     m_active = false;
     GLint maxSamples = 0;
     glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
     samples = std::min(samples, static_cast<int>(maxSamples));
+    samples = samples < 2 ? 0 : samples;
 
-    if (samples < 2 || destination.width <= 0 || destination.height <= 0)
+    if ((samples == 0 && !glow.IsOn()) || destination.width <= 0 || destination.height <= 0)
     {
         return destination;
     }
@@ -25,6 +26,7 @@ SceneTarget::Rect SceneTarget::Begin(const Rect &destination, int samples)
 
     glBindFramebuffer(GL_FRAMEBUFFER, m_sampledFramebuffer);
     m_destination = destination;
+    m_glowSettings = glow;
     m_active = true;
     return {0, 0, destination.width, destination.height};
 }
@@ -46,11 +48,13 @@ void SceneTarget::End()
     glBlitFramebuffer(0, 0, m_width, m_height, 0, 0, m_width, m_height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
     const Rect &to = m_destination;
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, m_framebuffer);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(m_previousFramebuffer));
-    glBlitFramebuffer(0, 0, m_width, m_height, to.x, to.y, to.x + to.width, to.y + to.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_previousFramebuffer));
+    if (!m_glowSettings.IsOn() || !m_glow.Draw(m_color, to.x, to.y, to.width, to.height, m_glowSettings))
+    {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, m_framebuffer);
+        glBlitFramebuffer(0, 0, m_width, m_height, to.x, to.y, to.x + to.width, to.y + to.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(m_previousFramebuffer));
+    }
     if (scissor)
     {
         glEnable(GL_SCISSOR_TEST);
@@ -60,6 +64,7 @@ void SceneTarget::End()
 void SceneTarget::Shutdown()
 {
     Release();
+    m_glow.Shutdown();
     m_width = m_height = m_samples = 0;
     m_unavailable = false;
 }
@@ -104,7 +109,7 @@ bool SceneTarget::Resize(int width, int height, int samples)
     m_unavailable = !ready;
     if (!ready)
     {
-        LOG_WARNING("[SceneTarget] No {}x anti-aliasing at {}x{}; drawing without it", samples, width, height);
+        LOG_WARNING("[SceneTarget] No offscreen picture with {} samples at {}x{}; drawing without smooth edges and glow", samples, width, height);
         Release();
     }
     return ready;

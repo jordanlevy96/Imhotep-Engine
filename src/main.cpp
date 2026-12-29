@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <cstring>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -77,6 +79,7 @@ int main(int argc, char* argv[])
     bool play = false;
     bool playOptionGiven = false;
     bool logLevelGiven = false;
+    float glowStrength = -1.0f; // Below 0: the scene decides
     for (int i = 1; i < argc; i++)
     {
         if (std::strcmp(argv[i], "--smoke-test") == 0)
@@ -176,6 +179,17 @@ int main(int argc, char* argv[])
         {
             scenePath = argv[++i];
         }
+        else if (std::strcmp(argv[i], "--glow") == 0)
+        {
+            // strtof, because Apple's standard library has no from_chars for floats on older macOS.
+            char *end = nullptr;
+            glowStrength = i + 1 < argc ? std::strtof(argv[++i], &end) : -1.0f;
+            if (end == nullptr || end == argv[i] || *end != '\0' || !std::isfinite(glowStrength) || glowStrength < 0.0f)
+            {
+                std::cerr << "Usage: imhotep --glow <strength, 0 or more>\n";
+                return 2;
+            }
+        }
         else if (std::strcmp(argv[i], "--capture-frame") == 0 && i + 1 < argc)
         {
             captureFramePath = argv[++i];
@@ -272,6 +286,10 @@ int main(int argc, char* argv[])
     if (!scenePath.empty())
     {
         game.SetSceneOverride(scenePath);
+    }
+    if (glowStrength >= 0.0f)
+    {
+        game.SetGlowStrength(glowStrength);
     }
     if (scenarioTest)
     {

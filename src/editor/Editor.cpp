@@ -3,7 +3,6 @@
 #include "editor/Editor.h"
 #include "util/Logger.h"
 #include "util/ConfigLoader.h"
-#include "util/FrameTiming.h"
 #include "systems/LuaUIState.h"
 #include "systems/ScriptSystem.h"
 #include "systems/TweenSystem.h"
@@ -98,7 +97,7 @@ namespace
     }
 }
 
-bool Editor::Initialize(const std::string &snapshotIpcEndpoint)
+bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::string &scenePath)
 {
     LOG_INFO("[Editor] Starting initialization...");
 
@@ -126,6 +125,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint)
     m_htmlRenderer = m_core.GetHTMLRenderer();
     m_registry = m_core.GetRegistry();
     m_reactiveUI = m_core.GetReactiveUI();
+    m_htmlRenderer->SetPixelRatio(m_windowManager->GetPixelRatio());
 
     // Initialize scene viewport (800x600 for now) with camera from EngineCore
     m_viewport = new SceneViewport();
@@ -137,9 +137,13 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint)
         return false;
     }
 
-    // Create the shell first, then project authored objects without executing their scripts.
+    // Create the shell first, then project authored objects. Only scripts that ask for it run (ScriptPreview).
     LoadEditorUI();
-    OpenSceneDocument();
+    if (!scenePath.empty())
+    {
+        m_reactiveUI->GetLuaState()->SetValue("data.scene.path", scenePath);
+    }
+    OpenSceneDocument(true); // A starting editor has no edits to protect.
     if (m_sceneSession.GetPath().empty())
     {
         return false;
@@ -203,6 +207,11 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint)
         }
     });
 
+    m_scrollHandlerId = m_windowManager->RegisterInputHandler([this](const InputEvent &event)
+    {
+        return HandleScroll(event);
+    });
+
     // Register selectEntity function for Lua event binding in ReactiveUI's state
     std::shared_ptr<LuaUIState> luaUIState = m_reactiveUI->GetLuaState();
 
@@ -242,14 +251,59 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint)
     methods["addSceneObject"] = [this](sol::table) { AddSceneObject(); };
     methods["assignSceneMesh"] = [this](sol::table) { AssignSceneComponent(false); };
     methods["assignSceneScript"] = [this](sol::table) { AssignSceneComponent(true); };
-    methods["previousFlyingProperty"] = [this](sol::table) { LoadFlyingPropsProperty(-1); };
-    methods["nextFlyingProperty"] = [this](sol::table) { LoadFlyingPropsProperty(1); };
-    methods["applyFlyingProperty"] = [this](sol::table) { ApplyFlyingPropsProperty(); };
+    methods["grabControl"] = [this](sol::table, const std::string &key, sol::table event)
+    {
+        m_reactiveUI->DispatchEvent("click", "focusInput('')", {}); // Also starts a new undo step.
+        m_heldControl = key;
+        m_heldAcross = event.get_or("across", 0.0);
+    };
+    methods["dragControl"] = [this](sol::table, sol::table event)
+    {
+        if (!m_heldControl.empty())
+        {
+            m_heldAcross = event.get_or("across", 0.0);
+        }
+    };
+    methods["releaseControl"] = [this](sol::table) { EndControlDrag(); };
+    methods["chooseControl"] = [this](sol::table, const std::string &choice)
+    {
+        const size_t split = choice.find('=');
+        m_sceneSession.EndEditGroup();
+        SetControl(choice.substr(0, split), choice.substr(split + 1));
+    };
+    methods["resetControl"] = [this](sol::table, const std::string &key)
+    {
+        m_sceneSession.EndEditGroup();
+        SetControl(key, std::nullopt);
+    };
+    methods["editControl"] = [this](sol::table, const std::string &key)
+    {
+        auto state = m_reactiveUI->GetLuaState();
+        for (const auto &setting : m_scriptPreview.GetSettings(m_controlsObject))
+        {
+            if (setting.control.key == key)
+            {
+                state->SetValue("data.controls.editing", key);
+                state->SetValue("data.controls.text", setting.value);
+                m_reactiveUI->DispatchEvent("click", "focusInput('data.controls.text')", {});
+            }
+        }
+    };
     methods["addSceneModule"] = [this](sol::table) { EditSceneModules(-1, 0); };
     methods["removeSceneModule"] = [this](sol::table, int index) { EditSceneModules(index, 0); };
     methods["moveSceneModuleUp"] = [this](sol::table, int index) { EditSceneModules(index, -1); };
     methods["moveSceneModuleDown"] = [this](sol::table, int index) { EditSceneModules(index, 1); };
     methods["toggleSceneCapability"] = [this](sol::table, const std::string &name) { ToggleSceneCapability(name); };
+    methods["requestQuit"] = [this](sol::table) { RequestQuit(); };
+    methods["cancelQuit"] = [this](sol::table) { SetQuitDialogOpen(false); };
+    methods["quitWithoutSaving"] = [this](sol::table) { m_shouldClose = true; };
+    methods["saveAndQuit"] = [this](sol::table)
+    {
+        // A new scene has no file yet, so it goes to the path the dialog shows.
+        SaveSceneDocument(m_sceneSession.GetPath().empty());
+        // If the save failed, the dialog stays open and shows why.
+        m_shouldClose = !m_sceneSession.IsDirty();
+    };
     methods["selectGameConfig"] = [this](sol::table)
     {
         const auto path = m_reactiveUI->GetLuaState()->GetValue("data.play.configPath");
@@ -308,6 +362,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint)
     methods["previewTemplate"] = [this](sol::table self)
     {
         UpdatePreview();
+        m_reactiveUI->GetLuaState()->SetValue("data.uiEditor.activeTab", "preview");
     };
 
     methods["createTemplate"] = [this](sol::table self)
@@ -386,6 +441,10 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint)
         }
 
         std::string elemId = elemIdObj.as<std::string>();
+
+        // Events are in CSS pixels, element bounds in framebuffer pixels.
+        clickX *= m_htmlRenderer->GetPixelRatio();
+        clickY *= m_htmlRenderer->GetPixelRatio();
 
         int ex = 0, ey = 0, ew = 0, eh = 0;
         if (!m_htmlRenderer->TryGetInteractiveElementBounds(elemId, ex, ey, ew, eh))
@@ -474,6 +533,8 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint)
     luaUIState->SetValue("methods", methods);
 
     m_initialized = true;
+    m_shouldClose = false;
+    m_timing.emplace(FrameTimingMode::SIMPLE, 60.0); // Delta only, no fixed timestep
     if (!snapshotIpcEndpoint.empty())
     {
         std::string error;
@@ -702,61 +763,107 @@ void Editor::Run()
 
     LOG_INFO("Starting editor main loop...");
 
-    // Initialize frame timing (SIMPLE mode: delta-only, no fixed timestep)
-    FrameTiming timing(FrameTimingMode::SIMPLE, 60.0);
+    m_timing->Reset();
     m_frameTimings.SetSampleLimit(FrameTimingWindow);
-
-    while (!m_shouldClose)
+    while (RunFrame())
     {
-        // CRITICAL: Poll input events first so window is responsive
-        const auto frameStart = std::chrono::steady_clock::now();
-        m_windowManager->PollEvents();
-        m_snapshotIpc.ProcessPendingReplies([this](const EditorSnapshotIpc::Request &request,
-                                                   EditorSnapshotIpc::Reply &reply)
-        {
-            return HandleLiveEditorReply(request, reply);
-        });
-        m_playSession.Poll();
-        UpdatePlayStatus();
-        if (m_windowManager->ShouldClose())
-        {
-            if (!m_sceneSession.IsDirty())
-            {
-                break;
-            }
-            m_windowManager->CancelClose();
-            auto state = m_reactiveUI->GetLuaState();
-            state->SetValue("data.scene.error", "Save the scene before closing, or discard changes by reopening it.");
-            state->MarkDirty();
-        }
-
-        // Update frame timing (calculates delta)
-        timing.Update();
-        m_delta = timing.GetDelta();
-
-        // Update game systems (tweens, tweens + hierarchy)
-        // Note: ScriptSystem is deliberately skipped in editor mode
-        UpdateSystems(m_delta);
-
-        // Update UI Editor (handles debounced preview updates)
-        {
-            imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "UIEditorPreview");
-            UpdateUIEditor(m_delta);
-        }
-
-        // Render editor frame (viewport + UI)
-        Render();
-
-        // Swap buffers
-        {
-            imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "SwapBuffers");
-            m_windowManager->SwapBuffers();
-        }
-        m_frameTimings.Record("frame", std::chrono::duration<double, std::milli>(
-                                           std::chrono::steady_clock::now() - frameStart).count());
     }
 
     LOG_INFO("Editor main loop ended");
+}
+
+bool Editor::RunFrame()
+{
+    if (m_shouldClose)
+    {
+        return false;
+    }
+
+    // CRITICAL: Poll input events first so window is responsive
+    const auto frameStart = std::chrono::steady_clock::now();
+    m_windowManager->PollEvents();
+    m_snapshotIpc.ProcessPendingReplies([this](const EditorSnapshotIpc::Request &request,
+                                               EditorSnapshotIpc::Reply &reply)
+    {
+        return HandleLiveEditorReply(request, reply);
+    });
+    ApplyControlDrag();
+    m_playSession.Poll();
+    UpdatePlayStatus();
+    if (m_windowManager->ShouldClose())
+    {
+        m_windowManager->CancelClose();
+        RequestQuit();
+    }
+    if (m_shouldClose)
+    {
+        return false;
+    }
+
+    // Update frame timing (calculates delta)
+    m_timing->Update();
+    m_delta = m_timing->GetDelta();
+
+    // Update game systems (tweens, tweens + hierarchy)
+    // Note: ScriptSystem is deliberately skipped in editor mode
+    UpdateSystems(m_delta);
+
+    // Update UI Editor (handles debounced preview updates)
+    {
+        imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "UIEditorPreview");
+        UpdateUIEditor(m_delta);
+    }
+
+    // Render editor frame (viewport + UI)
+    Render();
+
+    // Swap buffers
+    {
+        imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "SwapBuffers");
+        m_windowManager->SwapBuffers();
+    }
+    m_frameTimings.Record("frame", std::chrono::duration<double, std::milli>(
+                                       std::chrono::steady_clock::now() - frameStart).count());
+    return true;
+}
+
+void Editor::RequestQuit()
+{
+    if (!m_sceneSession.IsDirty())
+    {
+        LOG_INFO("[Editor] Closing");
+        m_shouldClose = true;
+        return;
+    }
+    SetQuitDialogOpen(true);
+}
+
+void Editor::SetQuitDialogOpen(bool open)
+{
+    auto state = m_reactiveUI->GetLuaState();
+    if (open)
+    {
+        // Typing goes nowhere while the dialog is up.
+        m_sceneSession.EndEditGroup();
+        m_focusedInputField.clear();
+        state->SetValue("data.focusedField", "");
+        state->SetValue("data.openMenu", "");
+        state->SetValue("data.scene.error", "");
+    }
+    state->SetValue("data.quitDialog", open);
+    state->MarkDirty();
+}
+
+bool Editor::IsQuitDialogOpen() const
+{
+    const auto open = m_reactiveUI->GetLuaState()->GetValue("data.quitDialog");
+    return open.is<bool>() && open.as<bool>();
+}
+
+bool Editor::IsOverlayOpen() const
+{
+    const auto menu = m_reactiveUI->GetLuaState()->GetValue("data.openMenu");
+    return IsQuitDialogOpen() || (menu.is<std::string>() && !menu.as<std::string>().empty());
 }
 
 bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &selectName, int frames)
@@ -846,6 +953,11 @@ void Editor::Shutdown()
         m_windowManager->UnregisterInputHandler(m_clickHandlerId);
         m_clickHandlerId = invalidId;
     }
+    if (m_scrollHandlerId != invalidId)
+    {
+        m_windowManager->UnregisterInputHandler(m_scrollHandlerId);
+        m_scrollHandlerId = invalidId;
+    }
 
     // Shutdown systems (in reverse order of initialization)
     if (m_viewport)
@@ -854,6 +966,7 @@ void Editor::Shutdown()
         delete m_viewport;
         m_viewport = nullptr;
     }
+    m_scriptPreview.Clear(); // Its scripts must go before their Lua state.
     m_core.Shutdown();
 
     m_initialized = false;
@@ -872,6 +985,11 @@ void Editor::Render()
     const int fbWidth = framebuffer.x;
     const int fbHeight = framebuffer.y;
     glViewport(0, 0, fbWidth, fbHeight);
+
+    // Follow the window when it moves between displays.
+    const float pixelRatio = m_windowManager->GetPixelRatio();
+    m_htmlRenderer->SetPixelRatio(pixelRatio);
+    UpdatePanelLimit();
 
     // Clear screen (base background behind transparent UI)
     glClearColor(0.15f, 0.15f, 0.15f, 1.0f);
@@ -932,11 +1050,7 @@ void Editor::Render()
         // Convert from UI coords (top-left origin) to OpenGL framebuffer coords (bottom-left origin).
         int fbX = ix;
         int fbY = fbHeight - (iy + ih);
-        const int windowWidth = static_cast<int>(m_windowManager->GetSize().x);
-        if (windowWidth > 0)
-        {
-            m_viewport->SetPixelScale(static_cast<float>(fbWidth) / static_cast<float>(windowWidth));
-        }
+        m_viewport->SetPixelScale(pixelRatio);
         {
             imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "SceneViewport");
             m_viewport->RenderToScreen(fbX, fbY, iw, ih);
@@ -974,6 +1088,9 @@ void Editor::LoadEditorUI()
         return;
     }
 
+#ifdef __APPLE__
+    luaState->SetValue("data.commandKey", "Cmd");
+#endif
     m_reactiveUI->BindLuaState(luaState);
 
     // Load editor HTML template from file
@@ -1045,7 +1162,74 @@ void Editor::UpdateSceneTree()
 
     // Set entities table in state
     luaState->SetValue("data.entities", entitiesTable);
-    luaState->MarkDirty();
+    CallUIMethod("refreshEntityList");
+}
+
+template <typename... Args> void Editor::CallUIMethod(const char *name, Args &&...args)
+{
+    auto state = m_reactiveUI->GetLuaState();
+    sol::protected_function method = state->GetStateTable()["methods"][name];
+    const auto result = method(state->GetStateTable(), std::forward<Args>(args)...);
+    if (!result.valid())
+    {
+        const sol::error error = result;
+        LOG_ERROR("[Editor] {} failed: {}", name, error.what());
+    }
+    state->MarkDirty();
+}
+
+void Editor::UpdatePanelLimit()
+{
+    constexpr float panelShare = 0.38f;
+    const int limit = static_cast<int>(m_windowManager->GetSize().x * panelShare);
+    auto state = m_reactiveUI->GetLuaState();
+    if (limit > 0 && state && state->GetValue("data.layout.maxPanelWidth").as<int>() != limit)
+    {
+        state->SetValue("data.layout.maxPanelWidth", limit);
+        state->MarkDirty();
+    }
+}
+
+bool Editor::HandleScroll(const InputEvent &event)
+{
+    if (event.type == InputTypes::Cursor)
+    {
+        m_cursorX = std::get<glm::vec2>(event.input).x;
+        return false; // The UI's hover handler needs it too.
+    }
+    if (event.type != InputTypes::Scroll || IsOverlayOpen())
+    {
+        return false;
+    }
+    auto state = m_reactiveUI->GetLuaState();
+    const auto scroll = [&](const char *method)
+    {
+        // Trackpads send many small steps; whole rows come out of their sum.
+        m_scrollRows -= std::get<glm::vec2>(event.input).y;
+        const int rows = static_cast<int>(m_scrollRows);
+        m_scrollRows -= static_cast<float>(rows);
+        if (rows != 0)
+        {
+            CallUIMethod(method, rows);
+        }
+        return true;
+    };
+    const float inspector = std::min(state->GetValue("data.layout.inspectorWidth").as<float>(),
+                                     state->GetValue("data.layout.maxPanelWidth").as<float>());
+    if (state->GetValue("data.activeView").as<std::string>() == "scene" &&
+        state->GetValue("data.scene.assignmentMode").as<std::string>() == "settings" &&
+        m_cursorX >= m_windowManager->GetSize().x - inspector)
+    {
+        return scroll("scrollControls");
+    }
+    const float panel = std::min(state->GetValue("data.layout.leftWidth").as<float>(),
+                                 state->GetValue("data.layout.maxPanelWidth").as<float>());
+    if (m_cursorX >= panel || state->GetValue("data.activeView").as<std::string>() != "scene" ||
+        state->GetValue("data.scene.sidebarTab").as<std::string>() != "scene")
+    {
+        return false;
+    }
+    return scroll("scrollEntities");
 }
 
 void Editor::UpdateSystems(double deltaTime)
@@ -1179,19 +1363,35 @@ bool Editor::HandleEditorInput(const InputEvent &event)
     // Get key name from variant
     std::string key = std::get<std::string>(event.input);
 
-    // ESC - Quit editor
+    // While the quit dialog is up, it is the only thing keys reach. ESC cancels it.
+    if (IsQuitDialogOpen())
+    {
+        if (key == "ESCAPE")
+        {
+            SetQuitDialogOpen(false);
+        }
+        return true;
+    }
+
+    // ESC - Close the open menu, or quit the editor
     if (key == "ESCAPE" && event.mods == 0)
     {
-        if (m_sceneSession.IsDirty())
+        if (IsOverlayOpen())
         {
             auto state = m_reactiveUI->GetLuaState();
-            state->SetValue("data.scene.error", "Save the scene before closing, or discard changes by reopening it.");
+            state->SetValue("data.openMenu", "");
             state->MarkDirty();
             return true;
         }
-        LOG_INFO("[Editor] ESC pressed - closing editor");
-        m_shouldClose = true;
+        RequestQuit();
         return true; // Consume event
+    }
+
+    // Quit: Ctrl/Cmd+Q. On macOS the system's own Quit gets here through ShouldClose().
+    if (key == "Q" && (event.mods & (InputMods::Control | InputMods::Super)))
+    {
+        RequestQuit();
+        return true;
     }
 
     // Scene shortcuts use the same commands as the visible Open/Save controls.
@@ -1221,6 +1421,10 @@ bool Editor::HandleEditorInput(const InputEvent &event)
 
     if (key == "ENTER" && !m_focusedInputField.empty())
     {
+        if (m_focusedInputField == "data.controls.text" && !ApplyControlText())
+        {
+            return true;
+        }
         m_sceneSession.EndEditGroup();
         m_focusedInputField.clear();
         m_cursorPos = m_selectionStart = m_selectionEnd = 0;
@@ -1549,6 +1753,7 @@ void Editor::UpdateInspector()
         luaState->SetValue("data.inspector.scaleX", "1");
         luaState->SetValue("data.inspector.scaleY", "1");
         luaState->SetValue("data.inspector.scaleZ", "1");
+        UpdateControls();
         return;
     }
 
@@ -1642,7 +1847,7 @@ void Editor::UpdateInspector()
         luaState->SetValue("data.inspector.scaleY", "1");
         luaState->SetValue("data.inspector.scaleZ", "1");
     }
-    LoadFlyingPropsProperty();
+    UpdateControls();
 }
 
 void Editor::ApplyInspectorEdits()
@@ -1703,7 +1908,7 @@ bool Editor::HandleUIClick(float x, float y, int button)
     // Prefer direct viewport picking so selection doesn't depend on async UI hit-testing.
     if (button == 0 && m_viewport && m_windowManager && m_windowManager->HasWindow())
     {
-        bool shouldHandleViewport = true;
+        bool shouldHandleViewport = !IsOverlayOpen();
 
         if (m_reactiveUI && m_reactiveUI->GetLuaState())
         {
@@ -1712,7 +1917,7 @@ bool Editor::HandleUIClick(float x, float y, int button)
             sol::object viewObj = luaState->GetValue("data.activeView");
             if (viewObj.valid() && viewObj.get_type() == sol::type::string)
             {
-                shouldHandleViewport = (viewObj.as<std::string>() == "scene");
+                shouldHandleViewport = shouldHandleViewport && viewObj.as<std::string>() == "scene";
             }
 
             sol::object resizingObj = luaState->GetValue("data.resizing.active");
@@ -2090,6 +2295,14 @@ void Editor::UpdatePreview()
             }
         }
 
+        // The preview numbers its event ids from zero like this page does. Rename them, or clicks on
+        // the preview would run the editor's own handlers.
+        const std::string eventId = "data-event-id=";
+        for (size_t at = 0; (at = processedHTML.find(eventId, at)) != std::string::npos;)
+        {
+            processedHTML.replace(at, eventId.size(), "data-preview-id=");
+        }
+
         // Update preview HTML
         luaState->SetValue("data.uiEditor.previewHTML", processedHTML);
         luaState->SetValue("data.uiEditor.errorMessage", "");
@@ -2128,13 +2341,7 @@ void Editor::UpdateSceneStatus()
             }
         }
         state->SetValue("data.scene.modules", modules);
-        sol::protected_function refreshPage = state->GetStateTable()["methods"]["refreshModulePage"];
-        const auto refreshed = refreshPage(state->GetStateTable());
-        if (!refreshed.valid())
-        {
-            sol::error error = refreshed;
-            LOG_ERROR("[Editor] Module page refresh failed: {}", error.what());
-        }
+        CallUIMethod("refreshModulePage");
         const auto capabilities = scene["capabilities"];
         state->SetValue("data.scene.uiCapability", capabilities && capabilities["ui"] ? capabilities["ui"].as<bool>() : false);
         state->SetValue("data.scene.inputCapability", capabilities && capabilities["input"] ? capabilities["input"].as<bool>() : false);
@@ -2242,6 +2449,7 @@ bool Editor::ApplySceneOperation(const std::function<bool(const SceneSession::Pr
     if (opened)
     {
         RenderSystem::SetEnvironment(environment);
+        m_scriptPreview.Show(m_sceneSession.Snapshot(), conf.ResourcePath);
         for (const auto &[id, name] : m_authoredEntities)
         {
             m_registry->DestroyEntity(id);
@@ -2299,7 +2507,13 @@ void Editor::OpenSceneDocument(bool discardEdits)
     {
         ApplySceneOperation([&](const SceneSession::PreparePreview &prepare)
         {
-            return m_sceneSession.Open(requested.as<std::string>(), discardEdits, prepare);
+            if (!m_sceneSession.Open(requested.as<std::string>(), discardEdits, prepare))
+            {
+                return false;
+            }
+            m_scriptPreview.Clear(); // Opening reads the scripts' files again too.
+            PlaceCamera();
+            return true;
         });
     }
 }
@@ -2313,6 +2527,7 @@ void Editor::CreateSceneDocument(bool discardEdits)
             return m_sceneSession.Create(name.as<std::string>(), discardEdits, prepare);
         }))
     {
+        PlaceCamera();
         state->SetValue("data.scene.path", "../res/scenes/" + name.as<std::string>() + ".yaml");
         state->MarkDirty();
     }
@@ -2359,6 +2574,14 @@ void Editor::AssignSceneComponent(bool luaScript)
 void Editor::SaveSceneDocument(bool saveAs)
 {
     auto state = m_reactiveUI->GetLuaState();
+    if (m_focusedInputField == "data.controls.text")
+    {
+        if (!ApplyControlText())
+        {
+            return; // The setting being typed isn't valid; its error shows.
+        }
+        m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
+    }
     if (saveAs)
     {
         const auto requested = m_reactiveUI->GetLuaState()->GetValue("data.scene.path");
@@ -2433,49 +2656,152 @@ void Editor::UpdatePlayStatus()
     }
 }
 
-void Editor::LoadFlyingPropsProperty(int direction)
+void Editor::UpdateControls()
 {
     auto state = m_reactiveUI->GetLuaState();
-    state->SetValue("data.scene.hasFlyingProps", false);
-    const auto authored = m_authoredEntities.find(m_selectedEntityId);
-    if (authored == m_authoredEntities.end()) return;
-    if (direction != 0) m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
-    const auto &properties = SceneDocument::FlyingPropsProperties();
-    const auto previous = state->GetValue("data.scene.propertyIndex");
-    const int index = std::clamp((previous.is<int>() ? previous.as<int>() : 0) + direction,
-                                 0, static_cast<int>(properties.size()) - 1);
-    state->SetValue("data.scene.propertyIndex", index);
-    state->SetValue("data.scene.propertyName", properties[index]);
-    state->SetValue("data.scene.propertyValue", "");
-    const auto snapshot = m_sceneSession.Snapshot();
-    for (const auto &object : snapshot["scene"]["objects"])
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    const std::string object = selected != m_authoredEntities.end() ? selected->second : std::string();
+
+    sol::state &lua = ScriptManager::GetInstance().GetLuaState();
+    sol::table list = lua.create_table();
+    std::map<std::string, std::string> channels;
+    const auto settings = m_scriptPreview.GetSettings(object);
+    for (const auto &setting : settings)
     {
-        if (object["name"].as<std::string>() != authored->second || !object["components"].IsSequence()) continue;
-        for (const auto &component : object["components"])
-        {
-            if (component["type"].as<std::string>("") != "LuaScript" ||
-                component["script"].as<std::string>("") != "scripts/backgrounds/FlyingProps.lua") continue;
-            state->SetValue("data.scene.hasFlyingProps", true);
-            const auto value = component[properties[index]];
-            state->SetValue("data.scene.propertyValue", value && value.IsScalar() ? value.as<std::string>() : "");
-        }
+        channels[setting.control.key] = std::to_string(static_cast<int>(std::lround(setting.across * 255.0)));
     }
-    state->MarkDirty();
+    for (const auto &[control, value, across, authored] : settings)
+    {
+        sol::table row = lua.create_table();
+        row["key"] = control.key;
+        row["group"] = control.group;
+        row["value"] = value;
+        row["authored"] = authored;
+        row["channel"] = control.channel;
+        // A color is three rows. The first has the name and shows the color.
+        const bool continued = control.channel == "g" || control.channel == "b";
+        row["label"] = continued ? "" : control.label;
+        row["hint"] = continued ? "" : control.hint;
+        if (control.channel == "r")
+        {
+            const std::string color = control.key.substr(0, control.key.size() - 1);
+            row["color"] = "rgb(" + channels[color + "r"] + ", " + channels[color + "g"] + ", " + channels[color + "b"] + ")";
+        }
+        switch (control.kind)
+        {
+        case ScriptControl::Kind::Slider:
+        {
+            char percent[16];
+            std::snprintf(percent, sizeof(percent), "%.1f", across * 100.0);
+            row["kind"] = "slider";
+            row["percent"] = percent;
+            break;
+        }
+        case ScriptControl::Kind::Choice:
+        {
+            row["kind"] = "choice";
+            sol::table options = lua.create_table();
+            for (const auto &[option, label] : control.options)
+            {
+                options.add(lua.create_table_with("id", control.key + "=" + option, "label", label, "on", option == value));
+            }
+            row["options"] = options;
+            break;
+        }
+        case ScriptControl::Kind::Text:
+            row["kind"] = "text";
+            break;
+        }
+        list.add(row);
+    }
+    state->SetValue("data.controls.all", list);
+    state->SetValue("data.controls.error", m_scriptPreview.GetError(object));
+    if (object != m_controlsObject)
+    {
+        m_controlsObject = object;
+        CallUIMethod("startControls");
+    }
+    CallUIMethod("refreshControls");
 }
 
-void Editor::ApplyFlyingPropsProperty()
+std::optional<ScriptControl> Editor::FindControl(const std::string &key) const
 {
-    const auto authored = m_authoredEntities.find(m_selectedEntityId);
-    if (authored == m_authoredEntities.end()) return;
-    const auto state = m_reactiveUI->GetLuaState();
-    const auto property = state->GetValue("data.scene.propertyName");
-    const auto value = state->GetValue("data.scene.propertyValue");
-    if (property.is<std::string>() && value.is<std::string>() &&
-        m_sceneSession.SetFlyingPropsProperty(authored->second, conf.ResourcePath,
-                                             property.as<std::string>(), value.as<std::string>()))
+    for (const auto &setting : m_scriptPreview.GetSettings(m_controlsObject))
     {
-        m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
-        LoadFlyingPropsProperty();
+        if (setting.control.key == key)
+        {
+            return setting.control;
+        }
+    }
+    return std::nullopt;
+}
+
+bool Editor::SetControl(const std::string &key, const std::optional<std::string> &value)
+{
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    if (selected == m_authoredEntities.end())
+    {
+        return false;
+    }
+    const bool set = m_sceneSession.SetScriptField(selected->second, conf.ResourcePath, key, value);
+    if (set)
+    {
+        m_scriptPreview.Show(m_sceneSession.Snapshot(), conf.ResourcePath);
     }
     UpdateSceneStatus();
+    UpdateControls();
+    return set;
+}
+
+void Editor::ApplyControlDrag()
+{
+    if (!m_heldAcross)
+    {
+        return;
+    }
+    const double across = *m_heldAcross;
+    m_heldAcross.reset();
+    if (const auto control = FindControl(m_heldControl))
+    {
+        SetControl(m_heldControl, control->At(across));
+    }
+}
+
+void Editor::EndControlDrag()
+{
+    ApplyControlDrag();
+    m_heldControl.clear();
+    m_sceneSession.EndEditGroup();
+}
+
+bool Editor::ApplyControlText()
+{
+    auto state = m_reactiveUI->GetLuaState();
+    const auto control = FindControl(state->GetValue("data.controls.editing").as<std::string>());
+    if (!control)
+    {
+        return true;
+    }
+    std::string error;
+    const auto value = control->FromTyping(state->GetValue("data.controls.text").as<std::string>(), conf.ResourcePath, error);
+    if (!value)
+    {
+        state->SetValue("data.controls.error", error);
+        state->MarkDirty();
+        return false;
+    }
+    m_sceneSession.EndEditGroup();
+    return SetControl(control->key, *value);
+}
+
+void Editor::PlaceCamera()
+{
+    glm::vec3 position = SceneViewport::DefaultCameraPosition;
+    const auto wanted = m_sceneSession.Snapshot()["editorCamera"];
+    const char *axes[] = {"x", "y", "z"};
+    for (int i = 0; wanted && wanted.IsMap() && i < 3; ++i)
+    {
+        position[i] = wanted[axes[i]].as<float>(position[i]);
+    }
+    m_viewport->GetCamera().transform.Pos = position;
 }

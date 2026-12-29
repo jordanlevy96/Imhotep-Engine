@@ -101,19 +101,44 @@ TEST_CASE_FIXTURE(EditorPageFixture, "The game tab replaces the modules tab")
     CHECK_MESSAGE(rendered != doctest::Contains("Shared Lua modules"), "game tab failed");
 }
 
-TEST_CASE_FIXTURE(EditorPageFixture, "FlyingProps properties and scale inputs are wired up")
+TEST_CASE_FIXTURE(EditorPageFixture, "Script settings show one group at a time, in place of the transform")
 {
-    state->SetValue("data.selectedEntityId", 1);
-    state->SetValue("data.scene.hasFlyingProps", true);
-    ui.DispatchEvent("click", "setAssignmentMode('properties')", {});
-    const auto rendered = ui.GetRenderedHTML();
-    CHECK_MESSAGE(rendered == doctest::Contains("Apply Value to Scene"), "bounded FlyingProps controls missing");
-    CHECK_MESSAGE(rendered == doctest::Contains("17</span>"), "bounded FlyingProps controls missing");
-    bool scaleHandler = false;
-    for (const auto &[id, handlers] : ui.GetEventHandlers())
+    const auto handlerExists = [&](const std::string &event, const std::string &handler)
     {
-        const auto click = handlers.find("click");
-        if (click != handlers.end() && click->second == "focusInput('data.inspector.scaleX')") scaleHandler = true;
-    }
-    CHECK_MESSAGE(scaleHandler, "scale input has no click handler");
+        ui.GetRenderedHTML();
+        for (const auto &[id, handlers] : ui.GetEventHandlers())
+        {
+            const auto found = handlers.find(event);
+            if (found != handlers.end() && found->second == handler) return true;
+        }
+        return false;
+    };
+    auto &lua = ScriptManager::GetInstance().GetLuaState();
+    state->SetValue("data.selectedEntityId", 1);
+    CHECK(handlerExists("click", "focusInput('data.inspector.scaleX')"));
+    CHECK_FALSE(handlerExists("click", "setAssignmentMode('settings')"));
+
+    state->SetValue("data.controls.all", lua.script(R"(return {
+        { kind = "slider", key = "height", group = "Shape", label = "Height", hint = "", channel = "", value = "3", percent = "30.0" },
+        { kind = "slider", key = "width", group = "Shape", label = "Width", hint = "", channel = "", value = "4", percent = "40.0", authored = true },
+        { kind = "choice", key = "look", group = "Look", label = "Look", hint = "", channel = "", value = "a",
+          options = { { id = "look=a", label = "A", on = true }, { id = "look=b", label = "B" } } },
+    })").get<sol::table>());
+    ui.DispatchEvent("click", "startControls", {});
+    ui.DispatchEvent("click", "refreshControls", {});
+    CHECK(handlerExists("mousedown", "grabControl(\"height\")"));
+    CHECK(handlerExists("click", "resetControl(\"width\")"));
+    CHECK_FALSE(handlerExists("click", "resetControl(\"height\")"));
+    CHECK_FALSE(handlerExists("click", "chooseControl(\"look=b\")"));
+    CHECK_FALSE(handlerExists("click", "focusInput('data.inspector.scaleX')"));
+
+    ui.DispatchEvent("click", "scrollControls(1)", {});
+    CHECK_FALSE(handlerExists("mousedown", "grabControl(\"height\")"));
+    CHECK(handlerExists("click", "scrollControls(-1)"));
+    ui.DispatchEvent("click", "showControlGroup('Look')", {});
+    CHECK(handlerExists("click", "chooseControl(\"look=b\")"));
+    CHECK_FALSE(handlerExists("mousedown", "grabControl(\"width\")"));
+
+    ui.DispatchEvent("click", "setAssignmentMode('mesh')", {});
+    CHECK(handlerExists("click", "focusInput('data.inspector.scaleX')"));
 }

@@ -13,23 +13,28 @@ scripts:
   - "games/vaporqube/scripts/GameLogic.lua"
   - "games/vaporqube/scripts/GameInput.lua"
 
-# Light on the blocks: "light" from the front, a low warm sun, cool sky above and pink glow from the ground.
+# Light on the blocks. It comes from the sun in the sky, behind the playing field: "sun" lights their tops and throws
+# their shadows toward the player, "light" (below) warms the edges around the sun, and "ambient" is all their fronts get.
 environment:
   sun:
-    direction: { x: 0.75, y: -0.35, z: -0.55 }
+    direction: { x: 0, y: -0.35, z: 0.94 }
     color: { r: 1.0, g: 0.62, b: 0.45 }
-    intensity: 0.35
+    intensity: 1.5
   ambient:
-    sky: { r: 0.35, g: 0.50, b: 0.70 }
-    ground: { r: 0.60, g: 0.25, b: 0.55 }
+    sky: { r: 0.85, g: 0.76, b: 0.92 }
+    ground: { r: 0.88, g: 0.62, b: 0.86 }
   exposure: 0.65
+
+# Where the editor looks from: the game's own camera (GameGrid:setCamera). The game doesn't read this.
+editorCamera: { x: 9, y: 19, z: 54.1 }
 
 scene:
   objects:
     - name: "light"
       transform:
-        pos: { x: 0, y: 38, z: 20 }
-        scale: { x: 0.5, y: 0.5, z: 0.5 }
+        pos: { x: 9, y: 24, z: -14 }
+        scale: { x: 0.01, y: 0.01, z: 0.01 }   # Too small to see
+        color: { r: 1.0, g: 0.75, b: 0.6, a: 1.0 }
       components:
         - type: "RenderComponent"
           shader: "Basic.shader"

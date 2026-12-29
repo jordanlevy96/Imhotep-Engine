@@ -11,11 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Sun, ambient light and exposure**: a scene's optional `environment` block lights every lit object, in the game and the editor ([fields](docs/architecture/API_CONTRACTS.md#light-and-color)). VaporQube and the editor test scene use it
-- **Sun shadows**: solid lit objects cast shadows from the scene's sun, in the game and the editor ([settings](docs/architecture/API_CONTRACTS.md#light-and-color)). VaporQube's ground catches them. `imhotep-stress-bench --render --shadows` times them
+- **Sun shadows**: solid lit objects cast shadows from the scene's sun, in the game and the editor ([settings](docs/architecture/API_CONTRACTS.md#light-and-color)). VaporQube's ground catches them, as dark as its **Ground shadows** slider in the editor says. `imhotep-stress-bench --render --shadows` times them
 - **Faster drawing**: objects with the same mesh and shader are drawn in one call, whatever their color or light, in the picture and in the shadow map. See-through objects are drawn after the solid ones, so they no longer hide solid objects that were made after them. Shaders for scene objects now take `include/Object.glsl` ([contract](docs/architecture/API_CONTRACTS.md#shaders-for-scene-objects)); `RenderSystem::RenderEntity` is gone
 - **Smooth edges**: the 3D scene is drawn with 4 samples per pixel; `window.antiAliasing` in the game config changes or turns it off
 - Shaders can share code with `#include "include/Lighting.glsl"`
+- **A second terrain**: `terrain: "peaks"` gives the tiled background separate peaks in place of long folds, and near mountains hide the ones behind them ([settings](docs/architecture/API_CONTRACTS.md#terrain)). The first terrain stays the default and looks the same
+- **Terrain sliders**: drag mountain height, ruggedness and six more settings and see the land change, switch between looks, and save one as `mine`. Run `imhotep --config ../res/conf/terrain_demo.yaml`
+- **Script settings in the editor**: a Lua script lists its settings in a `controls` table, one line each, and the editor shows them as sliders, colors, buttons or text, with undo, saved in the scene file ([format](docs/architecture/API_CONTRACTS.md#script-settings)). The sky, the tiled ground and the flying props have them. This replaces the FlyingProps-only property list
+- The editor's scene view shows a scene's sky and ground, from the place `editorCamera` names, and `imhotep-editor --scene <file>` opens a scene at the start
+- UI handlers with an argument also get the event, events say where on the element the cursor is (`across`), and a pressed element keeps getting `mousemove` outside its bounds
 - **Pause and game speed**: Lua can pause, resume and set the speed of any game (`GameManager:TogglePause()`, `GameManager:SetSimulationSpeed(SimulationSpeed.FAST)`). Scripts, tweens and the sky follow game time; input, UI and camera keep running. Demo: `imhotep --config ../res/conf/clock_demo.yaml`
+- **Neon glow**: a scene's `environment.glow` makes its bright parts bleed light, in the game and the editor ([fields](docs/architecture/API_CONTRACTS.md#light-and-color)). Off unless a scene asks for it; no scene does yet. Try it with `imhotep --glow 2`
 - **Scene checks and play runs**: `imhotep-scene-inspect --check` (MCP `check_scene`) lists every mistake in a scene with its file and line. `imhotep --play <ticks>` (MCP `play_scene`) plays a scene with no visible window and prints script logs, warnings and errors by tick; the same seed gives the same report
 - **MCP feedback tools**: `capture_editor_view` (PNG of the live editor's viewport or window), `read_editor_timing` (FPS and per-system ms per frame over the last 600 frames) and `capture_game_frame` (runs the game, optionally on a chosen scene, and returns a frame). The game gains `--scene` and `--capture-frame`
 - **Render tests** (#38): golden-image checks of a VaporQube frame and the editor with a selection; `scripts/render-tests.sh` runs them (`--update` refreshes references), writing a reference | actual | diff image on failure. CI runs them with software OpenGL under Xvfb. Seeded scenario runs now seed Lua before the scene loads, so their frames repeat exactly
@@ -41,12 +47,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Runtime log level** (#25): `--log-level` (game and editor) and the `IMHOTEP_LOG_LEVEL` environment variable override the CMake default
 - **UI templates** (#26): `v-for` accepts any expression and exposes loop variables to nested `v-for`, `v-if`, and `:class`; `:attr` / `v-bind:attr` bindings
 - `Game` frame API (`StepFrame`, `Render`, `EndFrame`, `ShouldClose`, `IsTestMode`) and `Registry::AttachLighting` (#23)
+- **Editor menus**: File, Edit, View and Tools open lists of commands with their shortcuts. A menu item is one line in `res/ui/state/editor.lua`
+- **Quit dialog**: closing the editor with unsaved changes offers Save and quit, Quit without saving, or Cancel
+- The mouse wheel scrolls the editor's object list
+- **Editor window tests** (`render.editor-window`): the real editor driven with test mouse and keyboard input, at 1 and 2 pixels per window unit (`--simulate-pixel-ratio`)
 
 ### Changed
 - Lit objects are brighter and show their color on shaded sides: light adds up in linear color, highlights are compressed instead of clipped, and ambient light went from 10% to a soft sky and ground color
 - `OutlinedCube.shader` no longer paints faces black when they are seen at a flat angle, so VaporQube's blocks show their sides
 - `WindowManager` is the only code that calls GLFW. It gains `HasWindow`, `PollEvents`, `SwapBuffers`, `SetVSync`, `ShouldClose`, `CancelClose`, `GetFramebufferSize` and clipboard access, and other targets can no longer include GLFW. Input events use Imhotep's own `InputMods`, `InputActions` and `MouseButtons`, with the same numbers as before
 - C++ tests use doctest 2.5.3 in place of a hand-written check helper per file. A failure shows the file, line and values, and no longer hides later checks. CTest names are unchanged
+- Scene fields of a Lua script keep the type of the script's own value (number or boolean) instead of always being text, and `sunPos.y` sets a field inside a table
+- Terrain settings a scene gives win over the look it names with `terrain`
+- A drag in the UI goes on when the page changes under it
 - `SparseSet` moved from `Registry.h` to `util/SparseSet.h`, with its own tests (`engine.sparse-set`)
 - VaporQube click and scenario tests moved from `Game` to `src/games/vaporqube/`, linked only into the game executable; `Game::Initialize` has no VaporQube default config (#23)
 - `CreateCube` takes the light entity name; a missing light logs a warning instead of attaching `ENTITY_NULL` (#23)
@@ -60,6 +73,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lighting ignored rotation: a turned object kept the shading it had before, and `OutlinedCube.shader` hid faces of turned cubes. Shading now follows rotation and uneven scale. See it with `imhotep --config ../res/conf/graphics_demo.yaml`
 - Games ran slower than real time because each frame dropped its fraction of a millisecond: 4% at 60 and 120 Hz, 13% at 144 Hz. VaporQube now runs that much faster at normal speed
 - After a stall, a game no longer runs every missed tick at once; one frame adds at most 250 ms of game time
+- Editor text and controls were half their size on Retina displays. They now keep their size and are drawn at full resolution (`HTMLRendererMT::SetPixelRatio`). Games are unchanged
+- Long folder names in a scene's path ran out of the editor's side panel, over the scene. The UI renderer now supports `overflow: hidden`
+- `WaitForHTMLRevision` could return before a page had its new size or pixel ratio
+- The editor could not be closed without saving once a scene had changes
+- The editor's File, Edit and Tools menus did nothing, and its UI templates view had no way to pick or create a template
 - Pressing numpad Enter or Insert crashed the engine. They now arrive as `KP_ENTER` and `INSERT`, and a key without a name arrives as `UNKNOWN`
 - A Lua script that raised an error every tick made healthy scripts skip ticks with "C stack overflow" after about 200 errors
 - Lua's `pairs()` visited string keys in a different order on every run, so seeded runs could differ

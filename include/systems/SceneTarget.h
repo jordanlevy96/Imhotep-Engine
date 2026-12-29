@@ -5,16 +5,18 @@
 
 #pragma once
 
+#include "systems/Glow.h"
+
 #include <glad/glad.h>
 
 /**
  * @brief Draws a scene with smooth edges (multisample anti-aliasing) into a rectangle of the current framebuffer
  *
  * Only the scene pays for the extra samples; UI drawn after End() does not. The finished scene also exists as one
- * plain picture before it is copied, which is where effects on the whole picture belong.
+ * plain picture before it is copied, which is where effects on the whole picture belong. Glow is one.
  *
  * @code
- * const SceneTarget::Rect area = target.Begin({0, 0, width, height}, samples);
+ * const SceneTarget::Rect area = target.Begin({0, 0, width, height}, samples, environment.glow);
  * glViewport(area.x, area.y, area.width, area.height); // then clear and draw the scene
  * target.End();
  * @endcode
@@ -35,11 +37,12 @@ public:
     /**
      * @brief Send drawing to the offscreen picture
      * @param destination Where End() puts the scene, in pixels of the framebuffer bound now
-     * @param samples Samples per pixel, up to what the driver offers. Below 2 the scene is drawn straight to the
-     *                destination, as it is when the driver can't make the offscreen picture.
+     * @param samples Samples per pixel, up to what the driver offers. Below 2 and without glow, the scene is drawn
+     *                straight to the destination, as it is when the driver can't make the offscreen picture.
+     * @param glow Light that bright parts bleed, added in End()
      * @return The rectangle to draw in until End()
      */
-    Rect Begin(const Rect &destination, int samples);
+    Rect Begin(const Rect &destination, int samples, const GlowSettings &glow = {});
 
     /**
      * @brief Copy the finished scene to its destination and go back to the framebuffer bound at Begin()
@@ -54,6 +57,8 @@ private:
     void Release();
 
     Rect m_destination;
+    GlowSettings m_glowSettings;
+    Glow m_glow;
     GLint m_previousFramebuffer = 0;
     bool m_active = false;
 

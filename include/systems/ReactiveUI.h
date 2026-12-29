@@ -141,6 +141,7 @@ public:
     {
         float x, y;            ///< Mouse coordinates (window space)
         int button;            ///< Mouse button (0=left, 1=right, 2=middle)
+        float across;          ///< Where the cursor is on the element: 0 at its left edge, 1 at its right
         std::string elemId;    ///< Element ID that triggered event
         std::string eventType; ///< Event type (click, mouseover, mouseout, etc.)
     };
@@ -150,7 +151,8 @@ public:
      * @param eventType Type of event (click, mouseover, mouseout, mousedown, mouseup)
      * @param handlerExpr Handler expression from @event directive
      * @param eventData Event data (coordinates, button, element ID)
-     * @note Parses handler syntax: "method", "method(arg)", "method($event)"
+     * @note Parses handler syntax: "method", "method(arg)", "method($event)". A handler with an argument gets the
+     *       event after it.
      * @note Calls methods table in Lua state: methods.handlerName(self, ...)
      */
     void DispatchEvent(const std::string &eventType,

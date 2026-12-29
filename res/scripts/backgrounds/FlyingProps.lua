@@ -66,6 +66,32 @@ local function RandRange(minVal, maxVal)
 end
 
 FlyingProps = {
+    -- The settings the editor offers, one line each (docs/architecture/API_CONTRACTS.md, Script settings).
+    -- The shapes themselves only fly in the game, because ready() adds objects to the scene.
+    controls = {
+        { group = "Shapes", key = "models", label = "Shapes", files = "models/*.obj",
+          hint = "Files in res/models, with commas between them." },
+        { group = "Shapes", key = "maxProps", label = "Most at once", min = 0, max = 100, digits = 0 },
+        { group = "Shapes", key = "spawnRate", label = "New per second", min = 0, max = 5 },
+        { group = "Shapes", key = "scaleMin", label = "Smallest size", min = 0.1, max = 10, digits = 1 },
+        { group = "Shapes", key = "scaleMax", label = "Largest size", min = 0.1, max = 10, digits = 1 },
+        { group = "Flight", key = "speed", label = "Speed", min = 0, max = 60, digits = 1 },
+        { group = "Flight", key = "travelSign", label = "Direction",
+          options = { { value = 1, label = "Away" }, { value = -1, label = "Toward you" } } },
+        { group = "Flight", key = "bobAmplitudeMin", label = "Least bobbing", min = 0, max = 20, digits = 1 },
+        { group = "Flight", key = "bobAmplitudeMax", label = "Most bobbing", min = 0, max = 20, digits = 1 },
+        { group = "Flight", key = "bobSpeedMin", label = "Slowest bobbing", min = 0, max = 10, digits = 1 },
+        { group = "Flight", key = "bobSpeedMax", label = "Fastest bobbing", min = 0, max = 10, digits = 1 },
+        { group = "Where", key = "spawnDistanceMin", label = "Nearest start", min = 0, max = 500, digits = 0 },
+        { group = "Where", key = "spawnDistanceMax", label = "Farthest start", min = 0, max = 500, digits = 0 },
+        { group = "Where", key = "despawnDistance", label = "Gone after", min = 50, max = 1500, digits = 0,
+          hint = "How far away a shape disappears." },
+        { group = "Where", key = "lateralRange", label = "Spread sideways", min = 0, max = 300, digits = 0 },
+        { group = "Where", key = "verticalRange", label = "Spread up and down", min = 0, max = 200, digits = 0 },
+        { group = "Where", key = "baseYOffset", label = "Height", min = -100, max = 100, digits = 0,
+          hint = "Moves the whole swarm up or down." }
+    },
+
     enabled = true,
 
     shader = "Basic.shader",

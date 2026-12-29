@@ -84,7 +84,7 @@ public:
      */
     void LoadHTML(const std::string& html);
 
-    /// Returns a revision that completes when this HTML reaches the front buffer.
+    /// Returns a revision that completes when this HTML, at the current size and pixel ratio, reaches the front buffer.
     std::uint64_t LoadHTMLAndGetRevision(const std::string& html);
 
     /// Waits at most timeout for this exact revision to reach the front buffer.
@@ -108,6 +108,16 @@ public:
      * @param height New viewport height
      */
     void Resize(int width, int height);
+
+    /**
+     * @brief Set how many framebuffer pixels one CSS pixel covers (default 1)
+     *
+     * At WindowManager::GetPixelRatio(), text and controls keep their size on Retina/HiDPI displays and
+     * are drawn at full resolution. At 1, a CSS pixel is a framebuffer pixel, so they come out half as
+     * big on a Retina display. Event handlers get their x and y in CSS pixels.
+     */
+    void SetPixelRatio(float ratio);
+    float GetPixelRatio() const { return m_pixelRatio; }
 
     /**
      * @brief Handle mouse click event with hit-testing
@@ -148,7 +158,7 @@ public:
      * @param width Out: width
      * @param height Out: height
      * @return true if element was found in the current interactive element set
-     * @note Coordinates are in framebuffer/litehtml space (top-left origin)
+     * @note Coordinates are in framebuffer space (top-left origin)
      */
     bool TryGetInteractiveElementBounds(const std::string &elemId, int &x, int &y, int &width, int &height) const;
 
@@ -161,7 +171,7 @@ public:
      * @param width Out: width
      * @param height Out: height
      * @return true if a matching element was found in the current interactive element set
-     * @note Coordinates are in framebuffer/litehtml space (top-left origin)
+     * @note Coordinates are in framebuffer space (top-left origin)
      */
     bool TryFindInteractiveElementBoundsByHandler(const std::string &eventType,
                                                  const std::string &handlerExpr,
@@ -238,6 +248,7 @@ private:
     struct FrameBuffer {
         uint32_t width = 0;             ///< Buffer width in pixels
         uint32_t height = 0;            ///< Buffer height in pixels
+        float pixelRatio = 1.0f;        ///< Buffer pixels per CSS pixel
         uint64_t frameNumber = 0;       ///< Incremented on each render
         std::vector<uint8_t> pixels;    ///< RGBA pixel data
     };
@@ -262,7 +273,13 @@ private:
     /// Current hit-test elements (cheap shared snapshot, safe to use without locks).
     InteractiveSnapshot GetInteractiveSnapshot() const;
 
-    /// Dispatch one event to an element's handler, if it has one for eventType.
+    /// The element that got the last mousedown, in the current page, or null.
+    const InteractiveElement *FindCaptured(const InteractiveSnapshot &elements) const;
+
+    /// Hand the current size and pixel ratio to the render thread.
+    void RequestLayout();
+
+    /// Dispatch one event to an element's handler, if it has one for eventType. x and y: framebuffer pixels.
     bool DispatchToElement(const InteractiveElement& elem, const char* eventType,
                            float x, float y, int button) const;
 
@@ -280,6 +297,7 @@ private:
 
     int m_width = 800;                  ///< Current viewport width
     int m_height = 600;                 ///< Current viewport height
+    float m_pixelRatio = 1.0f;          ///< Framebuffer pixels per CSS pixel
 
     /// Thread synchronization
     std::unique_ptr<std::thread> m_renderThread;    ///< Background render thread
@@ -296,6 +314,7 @@ private:
     bool m_needsResize = false;         ///< Resize pending flag
     int m_newWidth = 0;                 ///< New width for resize
     int m_newHeight = 0;                ///< New height for resize
+    float m_newPixelRatio = 1.0f;       ///< New pixel ratio, applied with the size
 
     /// Frame buffers (double buffered)
     FrameBuffer m_frontBuffer;          ///< Read by main thread (protected by m_bufferMutex)
@@ -304,9 +323,9 @@ private:
     mutable std::condition_variable m_frameCv; ///< Signals published HTML frame revisions
     uint64_t m_nextFrameNumber = 0;     ///< Monotonic counter for frame versioning (render thread only)
     uint64_t m_lastFrameNumber = 0;     ///< Last uploaded frame number (main thread only)
-    uint64_t m_frontHTMLRevision = 0;   ///< HTML revision in front buffer; protected by m_bufferMutex
-    uint64_t m_nextHTMLRevision = 0;    ///< Revision for new HTML submissions; protected by m_mutex
-    uint64_t m_pendingHTMLRevision = 0; ///< Revision of pending HTML; protected by m_mutex
+    uint64_t m_frontHTMLRevision = 0;   ///< Revision of the page in front buffer; protected by m_bufferMutex
+    uint64_t m_nextHTMLRevision = 0;    ///< Latest revision: new HTML, or a new size for it; protected by m_mutex
+    uint64_t m_pendingHTMLRevision = 0; ///< Revision the render thread picks up next; protected by m_mutex
 
     /// Interactive elements, published by the render thread as immutable snapshots
     InteractiveSnapshot m_frontInteractiveElements;              ///< Protected by m_interactiveElementsMutex
@@ -315,6 +334,7 @@ private:
     std::shared_ptr<const EventHandlerMap> m_eventHandlers;      ///< From TemplateParser
     std::string m_lastHoveredElement;                            ///< Track hover state for mouseout events
     std::string m_mouseCaptureElement;                           ///< Element that received last mousedown (for mouseup capture)
+    std::string m_mouseCaptureHandler;                           ///< Its mousedown handler: a page that changed during a drag may number its elements anew
     int m_mouseCaptureButton = -1;                               ///< Mouse button captured for mouseup
 
     /// OpenGL resources (main thread only)

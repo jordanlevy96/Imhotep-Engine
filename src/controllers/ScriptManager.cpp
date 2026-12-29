@@ -654,6 +654,18 @@ namespace LuaBindings
             setNumber("horizonLinePixels", [&](float v) { c.horizonLinePixels = v; });
 
             // Mountains (distant elevation beyond horizon).
+            if (const sol::optional<std::string> source = cfg["mountainSource"])
+            {
+                if (const auto parsed = TerrainSourceFromName(*source))
+                {
+                    c.mountainSource = *parsed;
+                }
+                else
+                {
+                    LOG_WARNING("BackgroundTiles: unknown mountainSource '{}'; using 'folds'", *source);
+                }
+            }
+            setBool("mountainOcclusion", [&](bool v) { c.mountainOcclusion = v; });
             setNumber("mountainExtraDistance", [&](float v) { c.mountainExtraDistance = v; });
             setNumber("mountainHeight", [&](float v) { c.mountainHeight = v; });
             setNumber("mountainNoiseScale", [&](float v) { c.mountainNoiseScale = v; });
@@ -969,7 +981,7 @@ void ScriptManager::Initialize()
     LuaBindings::RegisterEnums(lua);
     LuaBindings::RegisterTypes(lua);
     LuaBindings::RegisterFunctions(lua);
-    lua.open_libraries(sol::lib::base, sol::lib::table, sol::lib::os, sol::lib::math, sol::lib::string, sol::lib::debug);
+    lua.open_libraries(sol::lib::base, sol::lib::table, sol::lib::os, sol::lib::math, sol::lib::string, sol::lib::debug, sol::lib::io);
 
     // Override Lua's print and provide level-aware logging helpers
     lua.set_function("print", [](sol::variadic_args args, sol::this_state s)

@@ -7,6 +7,7 @@
 #include "systems/HTMLRendererMT.h"
 #include "systems/ReactiveUI.h"
 #include "editor/SceneViewport.h"
+#include "editor/ScriptPreview.h"
 #include "editor/UITemplateManager.h"
 #include "editor/SceneSession.h"
 #include "editor/PlaySession.h"
@@ -14,9 +15,11 @@
 #include "perf/SystemTimings.h"
 #include <unordered_map>
 #include "util/Config.h"
+#include "util/FrameTiming.h"
 #include <chrono>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 /** Editor window and authoring controller. */
@@ -33,9 +36,13 @@ public:
     void operator=(Editor const &) = delete;
 
     /// Empty endpoint disables IPC; otherwise a Unix socket under an owner-only directory (macOS/Linux only).
-    bool Initialize(const std::string &snapshotIpcEndpoint = "");
+    /// Opens scenePath, or the scene editor.lua names when it is empty.
+    bool Initialize(const std::string &snapshotIpcEndpoint = "", const std::string &scenePath = "");
 
     void Run();
+
+    /// One pass of Run()'s loop: input, updates, drawing. False once the editor should close.
+    bool RunFrame();
 
     void Shutdown();
 
@@ -74,10 +81,22 @@ private:
     void Render();
     void LoadEditorUI();
     void UpdateSceneTree();
+    /// Keeps the side panels to a share of the window, which may have changed size.
+    void UpdatePanelLimit();
+    /// The mouse wheel over the left panel scrolls the object list, and over the inspector the script settings.
+    bool HandleScroll(const InputEvent &event);
+    /// Calls one of the page's own Lua methods (res/ui/state/editor.lua) and redraws the page.
+    template <typename... Args> void CallUIMethod(const char *name, Args &&...args);
     void UpdateSystems(double deltaTime);
     bool HandleEditorInput(const InputEvent &event);
     bool HandleTextInput(const InputEvent &event);
     bool HandleUIClick(float x, float y, int button);
+    /// Closes the editor, or asks what to do first when the scene has unsaved changes.
+    void RequestQuit();
+    void SetQuitDialogOpen(bool open);
+    bool IsQuitDialogOpen() const;
+    /// A menu or dialog is drawn over the scene viewport, so clicks there belong to it.
+    bool IsOverlayOpen() const;
     void SelectEntity(EntityID entityId);
     void UpdateInspector();
     void ApplyInspectorEdits();
@@ -91,8 +110,18 @@ private:
     void CreateSceneDocument(bool discardEdits = false);
     void AddSceneObject();
     void AssignSceneComponent(bool luaScript);
-    void LoadFlyingPropsProperty(int direction = 0);
-    void ApplyFlyingPropsProperty();
+    /// Lists the selected object's script settings in the inspector.
+    void UpdateControls();
+    /// Gives a script setting a value in the scene, or with none goes back to the script's own, and shows the result.
+    bool SetControl(const std::string &key, const std::optional<std::string> &value);
+    std::optional<ScriptControl> FindControl(const std::string &key) const;
+    /// Moves the held slider to where the mouse last was. Runs once per frame, however often the mouse moved.
+    void ApplyControlDrag();
+    void EndControlDrag();
+    /// Takes over the text typed into a setting. False when it isn't valid, which leaves the field open.
+    bool ApplyControlText();
+    /// Puts the camera where the scene file wants the editor to look from.
+    void PlaceCamera();
     // Swap authored preview entities only after the session accepts the candidate.
     bool ApplySceneOperation(const std::function<bool(const SceneSession::PreparePreview &)> &operation,
                              const std::string &selectedName = "");
@@ -108,6 +137,10 @@ private:
     void UpdatePlayStatus();
     PlaySession m_playSession;
     SceneSession m_sceneSession;
+    ScriptPreview m_scriptPreview;
+    std::string m_controlsObject;        ///< Object whose settings the inspector last showed
+    std::string m_heldControl;           ///< Setting whose slider the mouse holds
+    std::optional<double> m_heldAcross;  ///< Where the mouse is on it, until ApplyControlDrag()
     EditorSnapshotIpc m_snapshotIpc;
     std::unordered_map<EntityID, std::string> m_authoredEntities;
 
@@ -136,11 +169,15 @@ private:
     EntityID m_selectedEntityId = ENTITY_NULL;
 
     // Timing for game loop (FrameTiming manages timing internally)
+    std::optional<FrameTiming> m_timing; ///< Set by Initialize(), because creating one needs the logger
     double m_delta = 0.0;
 
     // Input handler IDs
     size_t m_keyboardHandlerId = std::numeric_limits<size_t>::max();
     size_t m_clickHandlerId = std::numeric_limits<size_t>::max();
+    size_t m_scrollHandlerId = std::numeric_limits<size_t>::max();
+    float m_cursorX = 0.0f;    ///< Window units
+    float m_scrollRows = 0.0f; ///< Part of a row still to scroll
 
     // UI Editor state
     std::chrono::steady_clock::time_point m_lastCodeChange;

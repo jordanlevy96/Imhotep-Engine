@@ -52,18 +52,22 @@ Run from `build/` so resources resolve at `../res/`. Both executables need a dis
 cd build
 ./imhotep                # game
 ./imhotep-editor         # editor
+./imhotep-editor --scene ../res/games/vaporqube/scenes/Scene.yaml   # editor with VaporQube open
 ```
 
 | Option | Applies to | Effect |
 |---|---|---|
 | `--config <path>` | game | Use another game config |
 | `--scene <path>` | game | Load this scene (relative to `res/`) instead of the config's |
+| `--glow <strength>` | game | Use this neon glow strength instead of the scene's ([glow](docs/architecture/API_CONTRACTS.md#light-and-color)); 0 is none |
 | `--play <ticks>` [`--play-seed <n>`] [`--play-log <file>`] | game | Play with no window and print a [log by tick](docs/architecture/TESTING.md#play-runs) |
 | `--log-level <level>` | game, editor | Override log level (`trace_l3` … `critical`, `off`); also `IMHOTEP_LOG_LEVEL` env var. Flag beats env var beats CMake default |
 | `--smoke-test`, `--click-test` | game | Run the display-backed test modes used by CTest |
 | `--scenario-test [--scenario-seed <n>]` | game | Run the seeded VaporQube input scenario |
 | `--scenario-capture-dir <dir>` with `--scenario-capture-tick <1..5>` (up to 4) or `--scenario-capture-video-frames <1..300>` | game | Save scenario frames as JPEGs to an existing directory |
 | `--mcp-snapshot-socket <path>` | editor | Serve live scene snapshots to the [MCP server](docs/guides/MCP_SERVER.md) |
+| `--scene <path>` | editor | Open this scene file (a path from `build/`) at the start |
+| `--simulate-pixel-ratio <1..4>` | editor | Lay the UI out as on a Retina/HiDPI display with that many pixels per window unit (tests) |
 | `--render-capture <file.ppm>` [`--render-capture-select <name>`] [`--render-capture-frames <n>`] | editor | Draw fixed frames, save the last one and exit (render tests) |
 
 On a crash, both executables print a stack trace to stderr and the log; see [Logging](docs/guides/CODE_CONVENTIONS.md#logging).
