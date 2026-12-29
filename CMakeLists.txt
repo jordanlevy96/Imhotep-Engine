@@ -49,6 +49,8 @@ add_library(core SHARED
     "src/systems/SceneEnvironment.cpp"
     "src/systems/ScriptFields.cpp"
     "src/systems/SceneTarget.cpp"
+    "src/systems/ShadowMap.cpp"
+    "src/systems/ShadowView.cpp"
     "src/systems/ScriptSystem.cpp"
     "src/systems/TweenSystem.cpp"
     "src/systems/HTMLRendererMT.cpp"
@@ -569,6 +571,11 @@ if(IMHOTEP_BUILD_TESTS)
     target_include_directories(imhotep-scene-environment-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-scene-environment-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     add_test(NAME engine.scene-environment COMMAND imhotep-scene-environment-tests)
+
+    add_executable(imhotep-shadow-view-tests "tests/ShadowViewTests.cpp" "src/systems/ShadowView.cpp")
+    target_include_directories(imhotep-shadow-view-tests PRIVATE include ${core_INCLUDE_DIRS})
+    target_link_libraries(imhotep-shadow-view-tests PRIVATE imhotep_test_support)
+    add_test(NAME engine.shadow-view COMMAND imhotep-shadow-view-tests)
 
     add_executable(imhotep-editor-template-tests
         "tests/EditorTemplateTests.cpp"

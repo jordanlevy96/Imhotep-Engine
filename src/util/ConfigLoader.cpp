@@ -38,6 +38,8 @@ namespace ConfigLoader
                     config.WindowHeight = window["windowHeight"].as<float>();
                 if (window["antiAliasing"])
                     config.AntiAliasing = window["antiAliasing"].as<int>();
+                if (window["shadowMapSize"])
+                    config.ShadowMapSize = window["shadowMapSize"].as<int>();
                 if (window["targetFPS"])
                     config.targetFPS = window["targetFPS"].as<float>();
             }

@@ -66,6 +66,14 @@ public:
     }
 
     /**
+     * @brief Whether the shader has, and uses, a uniform of this name
+     */
+    bool HasUniform(const std::string &name) const
+    {
+        return glGetUniformLocation(ID, name.c_str()) != -1;
+    }
+
+    /**
      * @brief Set boolean uniform
      * @param name Uniform variable name
      * @param value Boolean value

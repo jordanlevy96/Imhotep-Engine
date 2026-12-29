@@ -5,6 +5,7 @@
 
 #include "perf/StressBenchmark.h"
 
+#include "util/Config.h"
 #include "util/FrameCapture.h"
 
 #include "components/RenderComponent.h"
@@ -25,7 +26,7 @@ namespace imhotep::perf
     {
         /// One game tick's CPU systems, in Game::StepFrame order, each under its own timer,
         /// then (with a camera) one frame drawn through RenderSystem.
-        void StepSystems(SystemTimings *timings, double tickSeconds, Camera *camera)
+        void StepSystems(SystemTimings *timings, double tickSeconds, Camera *camera, bool shadows)
         {
             {
                 ScopedSystemTimer timer(timings, "ScriptSystem");
@@ -42,6 +43,11 @@ namespace imhotep::perf
             if (camera == nullptr)
             {
                 return;
+            }
+            if (shadows)
+            {
+                ScopedSystemTimer timer(timings, "ShadowMap");
+                RenderSystem::DrawShadows(*camera);
             }
             {
                 // CPU side: clear plus one draw call per entity (uniform upload, bind, draw).
@@ -117,6 +123,14 @@ namespace imhotep::perf
             }
             camera = std::make_unique<Camera>(
                 MakeStressCamera(result.render.framebufferWidth, result.render.framebufferHeight));
+            if (config.render.shadows)
+            {
+                SceneEnvironment environment;
+                environment.sunDirection = glm::normalize(glm::vec3(0.5f, -0.6f, -0.8f));
+                environment.sunIntensity = 1.0f;
+                RenderSystem::SetEnvironment(environment);
+                RenderSystem::InitializeShadows(config.resourceRoot, Config().ShadowMapSize);
+            }
         }
 
         result.systemEntities = {
@@ -126,13 +140,14 @@ namespace imhotep::perf
         };
         if (camera)
         {
+            result.systemEntities.push_back({"ShadowMap", result.scene.entities});
             result.systemEntities.push_back({"RenderSystem", result.render.drawnEntities});
             result.systemEntities.push_back({"GpuFinish", result.render.drawnEntities});
         }
 
         for (size_t i = 0; i < config.warmupTicks; ++i)
         {
-            StepSystems(nullptr, config.tickSeconds, camera.get());
+            StepSystems(nullptr, config.tickSeconds, camera.get(), config.render.shadows);
             Present(camera.get());
         }
 
@@ -142,7 +157,7 @@ namespace imhotep::perf
         for (size_t i = 0; i < config.ticks; ++i)
         {
             const auto tickStart = std::chrono::steady_clock::now();
-            StepSystems(&timings, config.tickSeconds, camera.get());
+            StepSystems(&timings, config.tickSeconds, camera.get(), config.render.shadows);
             tickSamples.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tickStart).count());
             Present(camera.get());
         }
@@ -150,7 +165,7 @@ namespace imhotep::perf
         if (camera)
         {
             // One more untimed frame, read back to confirm the scene is on screen.
-            StepSystems(nullptr, config.tickSeconds, camera.get());
+            StepSystems(nullptr, config.tickSeconds, camera.get(), config.render.shadows);
             std::vector<std::uint8_t> rgb;
             std::string readError;
             if (FrameCapture::ReadBackBuffer(result.render.framebufferWidth, result.render.framebufferHeight, rgb, readError))
@@ -179,7 +194,8 @@ namespace imhotep::perf
             << ", \"ticks\": " << config.ticks
             << ", \"warmup_ticks\": " << config.warmupTicks
             << ", \"tick_seconds\": " << std::setprecision(6) << config.tickSeconds << std::setprecision(4)
-            << ", \"render\": " << (config.render.enabled ? "true" : "false") << "},\n";
+            << ", \"render\": " << (config.render.enabled ? "true" : "false")
+            << ", \"shadows\": " << (config.render.enabled && config.render.shadows ? "true" : "false") << "},\n";
         out << "  \"scene\": {\"entities\": " << result.scene.entities
             << ", \"roots\": " << result.scene.roots
             << ", \"children\": " << result.scene.children

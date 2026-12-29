@@ -1,4 +1,4 @@
-// Light and color shared by the lit shaders. Include it in the fragment section, after #version.
+// Light and color shared by the lit shaders. Include it in the fragment section, after #version and SunShadow.glsl.
 //
 // Colors arrive as display values (what you would pick in a paint program). Light only adds up correctly in
 // linear values, so LitColor converts them, sums the light, and converts the result back for the screen.
@@ -11,7 +11,6 @@ uniform vec3 lightColor;
 uniform vec3 lightPos;
 
 // The scene's environment (SceneEnvironment.h).
-uniform vec3 sunDirection; // the way the light travels, unit length
 uniform vec3 sunColor;
 uniform float sunIntensity;
 uniform vec3 ambientSky;
@@ -72,7 +71,8 @@ vec3 LitColor(vec3 displayColor, vec3 worldNormal, vec3 worldPos)
 
     vec3 ambient = mix(ToLinear(ambientGround), ToLinear(ambientSky), normal.y * 0.5 + 0.5);
     vec3 result = color * ambient;
-    result += DirectLight(color, normal, -sunDirection, toViewer, ToLinear(sunColor) * sunIntensity);
+    result += DirectLight(color, normal, -sunDirection, toViewer, ToLinear(sunColor) * sunIntensity) *
+              SunReaching(worldPos, normal);
     result += DirectLight(color, normal, normalize(lightPos - worldPos), toViewer, ToLinear(lightColor));
     return ToDisplay(result);
 }

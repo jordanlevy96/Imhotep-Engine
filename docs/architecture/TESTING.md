@@ -58,7 +58,7 @@ Golden-image tests (CTest label `render`) draw a fixed frame and compare it with
 |---|---|
 | `render.terrain-peaks` | VaporQube's sky and ground with the `peaks` terrain and the terrain sliders, frame 30 (`--config ../res/conf/terrain_demo.yaml`) |
 | `render.vaporqube-scenario` | VaporQube, seed 1, scenario tick 4 (`--scenario-test`) |
-| `render.graphics-demo` | Shapes turning under a lamp and a sun, tick 160 (`--config ../res/conf/graphics_demo.yaml`; run it without `--capture-frame` to watch) |
+| `render.graphics-demo` | Shapes turning over a floor under a lamp and a sun that casts shadows, tick 160 (`--config ../res/conf/graphics_demo.yaml`; run it without `--capture-frame` to watch) |
 | `render.editor-selection` | Editor with `EditorTest.yaml` open and Cube1 selected (`imhotep-editor --render-capture`) |
 | `render.editor-hidpi` | The same with 2 pixels per window unit, as on a Retina display (`--simulate-pixel-ratio 2`) |
 

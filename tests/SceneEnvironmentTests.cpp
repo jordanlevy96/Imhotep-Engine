@@ -47,6 +47,13 @@ TEST_CASE("Fields replace the defaults one by one")
     CHECK(environment.ambientGround == glm::vec3(0.1f, 0.2f, 0.3f));
     CHECK(environment.ambientSky == defaults.ambientSky);
     CHECK(environment.exposure == 0.75f);
+    CHECK_MESSAGE(environment.sunShadows == 1.0f, "a sun casts shadows unless the scene says otherwise");
+}
+
+TEST_CASE("Shadows can be lighter or off")
+{
+    CHECK(SceneEnvironment::FromScene(YAML::Load("environment: { sun: { shadows: 0.25 } }")).sunShadows == 0.25f);
+    CHECK(SceneEnvironment::FromScene(YAML::Load("environment: { sun: { shadows: 0 } }")).sunShadows == 0.0f);
 }
 
 TEST_CASE("Mistakes are reported with their line")
@@ -63,6 +70,7 @@ TEST_CASE("Mistakes are reported with their line")
              Mistake{"environment: bright\n", 1, "'environment' must be a map"},
              Mistake{"environment:\n  exposure: high\n", 2, "'exposure' must be a number"},
              Mistake{"environment:\n  sun: { intensity: -1 }\n", 2, "'sun.intensity' must be a number, 0 or more"},
+             Mistake{"environment:\n  sun:\n    shadows: 2\n", 3, "'sun.shadows' must be a number from 0 to 1"},
              Mistake{"environment:\n  sun:\n    direction: { x: 0, y: 0 }\n", 3, "'sun.direction' must not be zero"},
              Mistake{"environment:\n  glow:\n    radius: 3\n", 3, "'glow' has no field 'radius', only strength, threshold, size"},
              Mistake{"environment:\n  glow: { threshold: 90 }\n", 2, "'glow.threshold' must be a number from 0 to 1"},

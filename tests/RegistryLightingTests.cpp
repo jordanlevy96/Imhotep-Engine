@@ -83,3 +83,21 @@ TEST_CASE("Normals of an object scaled to nothing are finite")
     const glm::mat3 matrix = TransformUtils::calculateNormalMatrix(glm::mat4(0.0f));
     CHECK(matrix == glm::mat3(0.0f));
 }
+
+TEST_CASE("The largest stretch of a world matrix")
+{
+    Transform turned;
+    turned.Scale = glm::vec3(1.0f, 5.0f, 2.0f);
+    turned.Rotation = glm::angleAxis(0.7f, glm::normalize(glm::vec3(1.0f, 2.0f, 3.0f)));
+    CHECK(TransformUtils::calculateMaxStretch(TransformUtils::calculateMatrix(turned)) == doctest::Approx(5.0f));
+
+    // A child turned 45 degrees in a parent four times as wide as it is high: no axis of the result shows the full 4.
+    Transform parent;
+    parent.Scale = glm::vec3(4.0f, 1.0f, 1.0f);
+    Transform child;
+    child.Rotation = glm::angleAxis(glm::radians(45.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+    const glm::mat4 slanted = TransformUtils::calculateMatrix(parent) * TransformUtils::calculateMatrix(child);
+    CHECK(glm::length(glm::vec3(slanted[0])) < 3.0f);
+    CHECK(TransformUtils::calculateMaxStretch(slanted) >= 3.999f);
+    CHECK(TransformUtils::calculateMaxStretch(slanted) < 4.5f);
+}
