@@ -153,6 +153,7 @@ The format isn't tied to effects (`ShaderSettings.h` reads any shader file), but
 
 - A scene picks one with `terrain: "peaks"` under its `TiledBackground` script. Other settings the scene gives, such as `mountainHeight: 320`, win over the look. Lua picks one with `TiledBackground:setTerrain("peaks")`. To add a look, add its settings to `terrains`.
 - `mountainOcclusion` is what hides the far mountains. It is off for `folds`, because it changes their look a little.
+- `minorLineColor` and `majorLineColor` color the thin and the thick grid lines; the line at the horizon takes the thick ones' color. The editor has sliders for both under **Colors**.
 - `mountainSource` is the noise the heights are made of, `"folds"` or `"peaks"`.
 - A new source, such as a height map image, is a function from world X and Z to a height between 0 and 1 (`TerrainHeights` in `TerrainHeight.h`). The valley, height tiles and drawing work on any source.
 
