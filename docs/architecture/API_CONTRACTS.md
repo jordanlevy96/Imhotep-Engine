@@ -64,15 +64,22 @@ A scene can list effects that change its finished 3D picture, in the game and in
 effects:
   - effect: Bloom       # res/shaders/effects/Bloom.shader
     strength: 1.6       # settings the scene changes; the others keep the shader's own values
-  - effect: OldTV
+  - effect: Color
     enabled: false      # in the list, but not drawn
-    glass.r: 0.8        # one channel of a color
+    bright.r: 0.8       # one channel of a color
 ```
 
 | Effect | |
 |---|---|
 | `Bloom` | Bright parts bleed light, like neon. Brightness is the strongest of red, green and blue. It can't tell objects apart: a bright sky glows too, and a dark block never does |
-| `OldTV` | Curved glass, dark corners, lines, color fringes, static and a rolling band |
+| `Color` | Brightness, contrast, saturation, hue, and the colors that white and black become |
+| `Lens` | Curved glass, zoom, dark corners and color fringes |
+| `Lines` | Stripes of any number, angle and color, still or moving |
+| `Noise` | Film grain, static or streaks |
+| `Pixels` | Big pixels and few colors |
+| `Wave` | Ripples, or rows that jump like a worn tape |
+
+The same effect can be in the list more than once.
 
 - The UI is drawn later and has no effects.
 - A missing or broken shader is left out of the picture, and an unknown setting is ignored. The editor and the log say why, and the [scene check](TESTING.md#scene-checks-and-play-runs) finds everything but shader errors. A value that isn't a number fails the load.
@@ -80,9 +87,12 @@ effects:
 - `./imhotep --glow 2` tries a bloom of that strength on any scene.
 - Demo, from `build/`: `./imhotep --config ../res/conf/effects_demo.yaml`.
 
-**A new effect is one shader file** in `res/shaders/effects/`, with no C++. It then shows in the editor's list by its file name:
+**A preset** is a ready-made list, such as Old TV or Old film: a file in `res/shaders/effects/presets/` with a `name`, a `hint` and `effects` as above. Using one copies its effects into the scene, so changing the preset file later doesn't change scenes. A new preset is one more file.
+
+**A new effect is one shader file** in `res/shaders/effects/`, with no C++. It then shows in the editor's list by its file name, with the text of its first line (`// Name: what it does.`):
 
 ```glsl
+// Greenish: mixes in the green channel.
 #shader vertex
 #version 330 core
 #include "../include/FullScreen.glsl"

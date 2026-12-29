@@ -16,6 +16,9 @@ public:
     /// Names of the files in shaders/effects, sorted.
     static std::vector<std::string> ListEffects(const std::string &resourceRoot);
 
+    /// What its shader file says on the first line, after "// Name: ".
+    static std::string Describe(const std::string &resourceRoot, const std::string &name);
+
     /// An effect's settings with the values it has in the scene. Empty when its file has none or can't be read.
     std::vector<EditorSetting> Get(const SceneEffect &effect, const std::string &resourceRoot);
 

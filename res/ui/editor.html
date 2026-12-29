@@ -782,6 +782,28 @@
             text-align: center;
         }
 
+        .choice-hint {
+            font-size: 0.85em;
+            color: #868d99;
+            white-space: normal;
+        }
+
+        .preset {
+            min-height: 40px;
+            padding: 3px 0 3px 8px;
+            font-size: 0.88em;
+            color: #c9ccd3;
+        }
+
+        .preset-name {
+            margin-right: 116px;
+        }
+
+        .preset-button {
+            float: right;
+            margin: 2px 0 0 6px;
+        }
+
         .entity-item.wrong {
             color: #f28b82;
         }
@@ -938,9 +960,20 @@
                 <div v-if="#data.effects.list > 0" class="btn-row"><span v-if="data.effects.selected > 0" class="btn" @click="moveEffect(-1)">Move up</span>
                     <span v-if="data.effects.selected + 1 < #data.effects.list" class="btn" @click="moveEffect(1)">Move down</span>
                     <span class="btn danger" @click="removeEffect">Remove</span></div>
-                <h3>Add an effect</h3>
-                <div class="btn-row"><span v-for="name in data.effects.available" class="btn" @click="addEffect(name)">{{ name }}</span></div>
-                <h3 v-if="#data.effects.list > 0">Settings of {{ data.effects.list[data.effects.selected + 1].name }}</h3>
+                <div class="btn-row"><span class="btn" v-bind:class="data.effects.adding == 'effect' and 'primary' or ''" @click="showEffectChoices('effect')">Add effect</span>
+                    <span class="btn" v-bind:class="data.effects.adding == 'preset' and 'primary' or ''" @click="showEffectChoices('preset')">Presets</span></div>
+                <div v-if="data.effects.adding == 'preset'" class="hint">Use replaces the list, Add puts the preset after it. Then tune the effects as you like.</div>
+                <div v-if="data.effects.adding == 'effect'">
+                    <div v-for="choice in data.effects.choices" class="entity-item" @click="addEffect(choice.id)">{{ choice.label }}<div class="choice-hint">{{ choice.hint }}</div></div>
+                </div>
+                <div v-if="data.effects.adding == 'preset'">
+                    <div v-for="choice in data.effects.choices" class="preset">
+                        <span class="btn preset-button" @click="addPreset(choice.id)">Add</span>
+                        <span class="btn preset-button" @click="usePreset(choice.id)">Use</span>
+                        <div class="preset-name">{{ choice.label }}<div class="choice-hint">{{ choice.hint }}</div></div>
+                    </div>
+                </div>
+                <h3 v-if="#data.effects.list > 0 and data.effects.adding == ''">Settings of {{ data.effects.list[data.effects.selected + 1].name }}</h3>
             </div>
             <div v-if="data.inspectorTab == 'object' and data.selectedEntityId ~= nil">
                 <div class="inspector-header">
@@ -1051,7 +1084,7 @@
                 </div>
             </div>
             <!-- The same controls for an object's script and for an effect. -->
-            <div v-if="data.inspectorTab == 'effects' or data.selectedEntityId ~= nil and data.scene.assignmentMode == 'settings'">
+            <div v-if="data.inspectorTab == 'effects' and data.effects.adding == '' or data.inspectorTab == 'object' and data.selectedEntityId ~= nil and data.scene.assignmentMode == 'settings'">
                 <div v-if="#data.controls.groups > 1" class="btn-row"><span v-for="group in data.controls.groups" class="btn" v-bind:class="group == data.controls.group and 'primary' or ''" @click="showControlGroup(group)">{{ group }}</span></div>
                 <div v-if="data.controls.error ~= ''" class="ui-editor-error">{{ data.controls.error }}</div>
                 <div v-if="data.controls.first > 0" class="hint control-more" @click="scrollControls(-1)">{{ data.controls.first }} more above</div>

@@ -61,6 +61,8 @@ public:
     // the older way to write a Bloom, into an entry of the list.
     /// Puts an effect at the end of the list. It must be a file in resourceRoot/shaders/effects.
     bool AddEffect(const std::string &resourceRoot, const std::string &name);
+    /// Copies the effects of an EffectPreset to the end of the list, or in place of what is there.
+    bool UseEffectPreset(const std::string &resourceRoot, const std::string &id, bool replace);
     bool RemoveEffect(size_t index);
     /// Takes an effect out of the list and puts it back so that it ends up at place @p to.
     bool MoveEffect(size_t index, size_t to);

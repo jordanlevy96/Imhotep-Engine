@@ -25,10 +25,10 @@ TEST_CASE("A glow block, from before the effects list, is a bloom at the start o
     CHECK(named[0].settings.empty());
 
     const auto effects = SceneEnvironment::FromScene(
-        YAML::Load("environment: { glow: { strength: 2.5, size: 0.2 } }\neffects: [{ effect: OldTV }]")).effects;
+        YAML::Load("environment: { glow: { strength: 2.5, size: 0.2 } }\neffects: [{ effect: Lens }]")).effects;
     REQUIRE(effects.size() == 2);
     CHECK(effects[0].settings == std::map<std::string, float>{{"strength", 2.5f}, {"size", 0.2f}});
-    CHECK(effects[1].name == "OldTV");
+    CHECK(effects[1].name == "Lens");
 }
 
 TEST_CASE("Fields replace the defaults one by one")
@@ -67,8 +67,8 @@ TEST_CASE("Mistakes are reported with their line")
              Mistake{"environment:\n  glow: { threshold: 90 }\n", 2, "'glow.threshold' must be a number from 0 to 1"},
              Mistake{"effects: { effect: Bloom }\n", 1, "'effects' must be a list"},
              Mistake{"effects:\n  - Bloom\n", 2, "every entry of 'effects' needs an 'effect'"},
-             Mistake{"effects:\n  - effect: OldTV\n    enabled: maybe\n", 3, "'enabled' must be true or false"},
-             Mistake{"effects:\n  - effect: OldTV\n    noise: loud\n", 3, "'OldTV.noise' must be a number"},
+             Mistake{"effects:\n  - effect: Lens\n    enabled: maybe\n", 3, "'enabled' must be true or false"},
+             Mistake{"effects:\n  - effect: Noise\n    strength: loud\n", 3, "'Noise.strength' must be a number"},
          })
     {
         CAPTURE(mistake.yaml);

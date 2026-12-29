@@ -1,4 +1,4 @@
-# Shapes with two screen effects: bloom, then an old TV. Used by res/conf/effects_demo.yaml and the effects render tests.
+# Shapes with the screen effect presets Neon glow and Old TV. Used by res/conf/effects_demo.yaml and the effects render tests.
 name: "EffectsDemo"
 
 capabilities:
@@ -13,7 +13,18 @@ effects:
   - effect: Bloom
     strength: 1.6
     size: 0.15
-  - effect: OldTV
+  - effect: Lines
+  - effect: Lines
+    strength: 0.06
+    count: 1
+    speed: 0.12
+    lineColor.r: 1
+    lineColor.g: 1
+    lineColor.b: 1
+  - effect: Noise
+    strength: 0.08
+  - effect: Lens
+    fringe: 0.3
 
 environment:
   sun:

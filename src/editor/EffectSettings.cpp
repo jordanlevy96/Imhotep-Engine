@@ -4,9 +4,11 @@
 #include "controllers/ScriptManager.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 
 namespace
 {
@@ -62,6 +64,21 @@ std::vector<std::string> EffectSettings::ListEffects(const std::string &resource
     }
     std::sort(names.begin(), names.end());
     return names;
+}
+
+std::string EffectSettings::Describe(const std::string &resourceRoot, const std::string &name)
+{
+    std::ifstream file(SceneEffect::FileFor(resourceRoot, name));
+    std::string line;
+    std::getline(file, line);
+    const std::string start = "// " + name + ": ";
+    if (line.compare(0, start.size(), start) != 0 || line.size() == start.size())
+    {
+        return "";
+    }
+    line = line.substr(start.size(), line.find_last_not_of("\r. ") + 1 - start.size());
+    line[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(line[0])));
+    return line;
 }
 
 const EffectSettings::File &EffectSettings::Read(const std::string &name, const std::string &resourceRoot)

@@ -610,6 +610,11 @@ bool SceneSession::AddEffect(const std::string &resourceRoot, const std::string 
     return Edit([&](SceneDocument &document) { return document.AddEffect(resourceRoot, name); }, {});
 }
 
+bool SceneSession::UseEffectPreset(const std::string &resourceRoot, const std::string &id, bool replace)
+{
+    return Edit([&](SceneDocument &document) { return document.UseEffectPreset(resourceRoot, id, replace); }, {});
+}
+
 bool SceneSession::RemoveEffect(size_t index)
 {
     return Edit([&](SceneDocument &document) { return document.RemoveEffect(index); }, {});

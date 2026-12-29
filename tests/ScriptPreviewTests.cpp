@@ -261,6 +261,7 @@ TEST_CASE_FIXTURE(PreviewFixture, "Marked uniforms of an effect become the same 
               "uniform int look = 1; // { options = { { value = 1, label = \"One\" }, { value = 2, label = \"Two\" } } }\n");
     const std::string resources = folder.Path().generic_string();
     CHECK(EffectSettings::ListEffects(resources) == std::vector<std::string>{"Test"});
+    CHECK(EffectSettings::Describe(resources, "Test").empty());
 
     EffectSettings reader;
     const auto settings = reader.Get({"Test", true, {{"amount", 1.5f}, {"tint.g", 1.0f}}}, resources);
@@ -312,17 +313,21 @@ TEST_CASE_FIXTURE(PreviewFixture, "Every effect in the engine's resources has se
 {
     EffectSettings reader;
     const auto names = EffectSettings::ListEffects(Resources);
-    CHECK(names.size() >= 2);
+    CHECK(names.size() >= 7);
     for (const std::string &name : names)
     {
         CAPTURE(name);
         CHECK(reader.GetError({name, true, {}}, Resources) == "");
         const auto settings = reader.Get({name, true, {}}, Resources);
         CHECK_FALSE(settings.empty());
+        CHECK_MESSAGE(!EffectSettings::Describe(Resources, name).empty(), "the file must start with '// ", name, ": what it does'");
         for (const auto &setting : settings)
         {
             CAPTURE(setting.control.key);
-            CHECK(setting.control.kind == SettingControl::Kind::Slider);
+            if (setting.control.kind == SettingControl::Kind::Choice)
+            {
+                continue;
+            }
             const double number = std::stod(setting.value);
             CHECK(number >= setting.control.min);
             CHECK(number <= setting.control.max);

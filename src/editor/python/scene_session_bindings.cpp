@@ -132,6 +132,12 @@ PYBIND11_MODULE(imhotep_scene_session, module)
             Require(session, session.CheckRevision(revision) && session.AddEffect(resourceRoot, name));
         }, py::arg("expected_revision"), py::arg("resource_root"), py::arg("name"),
            "Add a screen effect to the end of the list; raises RuntimeError when it has no usable shader.")
+        .def("use_effect_preset", [](SceneSession &session, uint64_t revision, const std::string &resourceRoot,
+                                     const std::string &preset, bool replace)
+        {
+            Require(session, session.CheckRevision(revision) && session.UseEffectPreset(resourceRoot, preset, replace));
+        }, py::arg("expected_revision"), py::arg("resource_root"), py::arg("preset"), py::arg("replace"),
+           "Copy a preset's effects to the end of the list, or in place of what is there.")
         .def("remove_effect", [](SceneSession &session, uint64_t revision, size_t index)
         {
             Require(session, session.CheckRevision(revision) && session.RemoveEffect(index));

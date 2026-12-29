@@ -64,7 +64,7 @@ The reference is valid until the callback adds a component of the same type; re-
 
 ## Add a screen effect
 
-One shader file in `res/shaders/effects/`: see [Screen effects](../architecture/API_CONTRACTS.md#screen-effects). `OldTV.shader` is an example.
+One shader file in `res/shaders/effects/`: see [Screen effects](../architecture/API_CONTRACTS.md#screen-effects). `Lines.shader` is an example. A preset, a ready-made combination, is one YAML file in its `presets/` folder.
 
 ## Add game-specific C++
 

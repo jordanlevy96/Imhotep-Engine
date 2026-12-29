@@ -21,7 +21,7 @@ namespace YAML
  * effects:              # in this order; each one changes the picture that the one before it left
  *   - effect: Bloom     # res/shaders/effects/Bloom.shader
  *     strength: 1.5     # settings the scene changes; the others keep the shader's own values
- *   - effect: OldTV
+ *   - effect: Lens
  *     enabled: false    # in the list, but not drawn
  * @endcode
  *
@@ -55,4 +55,21 @@ struct SceneEffect
 
     /// What keeps this effect from looking as the scene asks: its file, or settings the file doesn't have
     std::vector<Problem> FindProblems(const std::string &resourceRoot) const;
+};
+
+/**
+ * @brief A ready-made list of effects: a file in shaders/effects/presets with a name, a hint and `effects` as in a scene
+ *
+ * Using one copies its effects into the scene. After that they are the scene's own.
+ */
+struct EffectPreset
+{
+    std::string id;    ///< The file, without ".yaml"
+    std::string label; ///< Its `name`
+    std::string hint;  ///< Or what is wrong with the file
+
+    static std::string FileFor(const std::string &resourceRoot, const std::string &id);
+
+    /// Every preset, sorted by id
+    static std::vector<EffectPreset> List(const std::string &resourceRoot);
 };

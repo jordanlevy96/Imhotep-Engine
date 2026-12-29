@@ -60,7 +60,7 @@ Golden-image tests (CTest label `render`) draw a fixed frame and compare it with
 | `render.vaporqube-scenario` | VaporQube, seed 1, scenario tick 4 (`--scenario-test`) |
 | `render.graphics-demo` | Shapes turning under a lamp and a sun, tick 160 (`--config ../res/conf/graphics_demo.yaml`; run it without `--capture-frame` to watch) |
 | `render.editor-selection` | Editor with `EditorTest.yaml` open and Cube1 selected (`imhotep-editor --render-capture`) |
-| `render.effects-demo` | Shapes with a bloom and an old TV, tick 60 (`--config ../res/conf/effects_demo.yaml`) |
+| `render.effects-demo` | Shapes with the presets Neon glow and Old TV, tick 60 (`--config ../res/conf/effects_demo.yaml`) |
 | `render.editor-effects` | The same scene in the editor, with the Effects tab open (`--render-capture-effects`) |
 | `render.editor-hidpi` | The same with 2 pixels per window unit, as on a Retina display (`--simulate-pixel-ratio 2`) |
 
@@ -72,7 +72,7 @@ scripts/render-tests.sh -R editor  # extra arguments go to ctest
 
 On Linux without a display the script uses `xvfb-run`. The virtual display needs `-noreset`: without it, it restarts whenever a test closes its window, and the next window sometimes finds no display. A failure leaves `actual.png`, `diff.png` (changed pixels in magenta) and `compare.png` (reference | actual | diff) in `build/render-tests/<test>/`.
 
-`render.vaporqube-glow` is the VaporQube frame again with `--glow 2`, and `render.screen-effects` checks effects by numbers on simple shapes. `./imhotep-screen-effects-tests -ns -tc="Cost*"` (from `build/`) prints what glow costs per frame on your machine.
+`render.vaporqube-glow` is the VaporQube frame again with `--glow 2`, and `render.screen-effects` checks effects by numbers on simple shapes. `./imhotep-screen-effects-tests -ns -tc="Cost*"` (from `build/`) prints what Bloom and the preset Old TV cost per frame on your machine.
 
 - **References per platform**: `tests/render/references/<linux|macos|windows>/<test>.png`. macOS draws with a different GPU, fonts and Retina scale, so its frames can't match Linux's. A platform with no reference yet reports the test as skipped; run `--update` there once and commit the images.
 - **Linux uses software OpenGL** (Mesa llvmpipe, forced through `LIBGL_ALWAYS_SOFTWARE`), the same renderer as CI, so results don't depend on the local GPU. Runs are pixel-exact; the default tolerance (channel change over 8 on more than 0.02% of pixels) only absorbs small driver updates.

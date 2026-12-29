@@ -748,7 +748,7 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --config ../res/conf/graphics_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 160
         CAPTURE_FILE demo.png)
 
-    # Bloom and then an old TV, on a scene that is only shapes. Game and editor.
+    # The presets Neon glow and Old TV, on a scene that is only shapes. Game and editor.
     imhotep_add_render_test(effects-demo
         TARGET imhotep
         ARGS --config ../res/conf/effects_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 60

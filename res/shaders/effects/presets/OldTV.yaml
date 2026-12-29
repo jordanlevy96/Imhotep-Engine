@@ -1,0 +1,15 @@
+name: Old TV
+hint: Curved glass, lines and static
+effects:
+  - effect: Lines
+  - effect: Lines # one wide bright band that rolls down
+    strength: 0.06
+    count: 1
+    speed: 0.12
+    lineColor.r: 1
+    lineColor.g: 1
+    lineColor.b: 1
+  - effect: Noise
+    strength: 0.08
+  - effect: Lens
+    fringe: 0.3

@@ -1,0 +1,16 @@
+name: Old film
+hint: Warm black and white with grain
+effects:
+  - effect: Color
+    contrast: 1.15
+    saturation: 0
+    bright.g: 0.94
+    bright.b: 0.8
+    dark.r: 0.06
+    dark.g: 0.04
+    dark.b: 0.02
+  - effect: Noise
+    strength: 0.14
+  - effect: Lens
+    curve: 0
+    corners: 0.8

@@ -319,9 +319,17 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
 
     @register_session_tool(annotations=in_memory)
     def add_scene_effect(session_id: str, expected_revision: int, effect: str) -> str:
-        """Add a screen effect to the end of the scene's list. effect is the name of a file in the resource root's shaders/effects, without .shader (list_resources shows them), such as Bloom or OldTV. Effects change the finished 3D picture in the order of the list. Undoable; no disk write occurs."""
+        """Add a screen effect to the end of the scene's list. effect is the name of a file in the resource root's shaders/effects, without .shader (list_resources shows them), such as Bloom, Color, Lens, Lines, Noise, Pixels or Wave. Effects change the finished 3D picture in the order of the list. Undoable; no disk write occurs."""
         return effect_edit(session_id, expected_revision,
                            lambda session: session.add_effect(expected_revision, str(resource_root), effect))
+
+    @register_session_tool(annotations=in_memory)
+    def use_scene_effect_preset(session_id: str, expected_revision: int, preset: str, replace: bool = False) -> str:
+        """Copy a ready-made list of screen effects into the scene, at the end of its list or, with replace=true, in place of it. preset is the name of a file in the resource root's shaders/effects/presets, without .yaml, such as OldTV. The effects are the scene's own afterwards, so tune them with set_scene_effect. Undoable as one step; no disk write occurs."""
+        if not isinstance(replace, bool):
+            raise ValueError("replace must be a boolean")
+        return effect_edit(session_id, expected_revision, lambda session: session.use_effect_preset(
+            expected_revision, str(resource_root), preset, replace))
 
     @register_session_tool(annotations=in_memory)
     def set_scene_effect(session_id: str, expected_revision: int, index: int,

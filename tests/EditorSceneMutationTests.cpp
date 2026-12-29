@@ -467,6 +467,47 @@ TEST_CASE_FIXTURE(AuthoringFixture, "Wrong changes to effects are refused with a
     CHECK(YAML::Dump(authoring.Snapshot()) == before);
 }
 
+TEST_CASE_FIXTURE(AuthoringFixture, "A preset's effects go after the scene's own or replace them, in one undo step")
+{
+    fs::create_directories(resources / "shaders/effects/presets");
+    WriteFile(resources / "shaders/effects/Dim.shader", "uniform float amount = 0.5; // { min = 0, max = 1 }\n");
+    const auto write = [&](const std::string &id, const std::string &text)
+    {
+        WriteFile(resources / "shaders/effects/presets" / (id + ".yaml"), text);
+    };
+    write("Dark", "name: Very dark\nhint: Dim, twice\neffects:\n  - effect: Dim\n    amount: 0.06\n  - effect: Dim\n");
+    write("Typo", "effects:\n  - effect: Dim\n    amuont: 1\n");
+    write("Zbroken", "effects: [\n");
+    const auto presets = EffectPreset::List(res);
+    REQUIRE(presets.size() == 3);
+    CHECK(presets[0].label == "Very dark");
+    CHECK(presets[0].hint == "Dim, twice");
+    CHECK(presets[1].label == "Typo");
+    CHECK_FALSE(presets[2].hint.empty());
+
+    REQUIRE(authoring.AddEffect(res, "Dim"));
+    const std::string before = YAML::Dump(authoring.Snapshot());
+    REQUIRE(authoring.UseEffectPreset(res, "Dark", false));
+    CHECK(authoring.GetEffects().size() == 3);
+    CHECK(YAML::Dump(authoring.Snapshot()) == doctest::Contains("amount: 0.06\n"));
+    REQUIRE(authoring.Undo());
+    CHECK(YAML::Dump(authoring.Snapshot()) == before);
+    REQUIRE(authoring.UseEffectPreset(res, "Dark", true));
+    CHECK(authoring.GetEffects().size() == 2);
+    REQUIRE(authoring.Undo());
+    CHECK(YAML::Dump(authoring.Snapshot()) == before);
+
+    for (const std::string wrong : {"Missing", "", "../Dim", "Zbroken"})
+    {
+        CAPTURE(wrong);
+        CHECK_FALSE(authoring.UseEffectPreset(res, wrong, true));
+        CHECK_FALSE(authoring.GetError().empty());
+    }
+    CHECK_FALSE(authoring.UseEffectPreset(res, "Typo", true));
+    CHECK(authoring.GetError() == "Preset Typo: 'Dim' has no setting 'amuont', only amount.");
+    CHECK(YAML::Dump(authoring.Snapshot()) == before);
+}
+
 TEST_CASE_FIXTURE(AuthoringFixture, "The first change to a scene with environment.glow turns it into a bloom in the list")
 {
     fs::create_directories(resources / "shaders/effects");

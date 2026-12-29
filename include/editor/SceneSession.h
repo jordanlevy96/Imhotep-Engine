@@ -132,6 +132,7 @@ public:
     /// Screen effects; see SceneDocument. Changes to one setting are one undo step until EndEditGroup(), and setting
     /// what is there changes nothing.
     bool AddEffect(const std::string &resourceRoot, const std::string &name);
+    bool UseEffectPreset(const std::string &resourceRoot, const std::string &id, bool replace);
     bool RemoveEffect(size_t index);
     bool MoveEffect(size_t index, size_t to);
     bool SetEffect(const std::string &resourceRoot, size_t index, const YAML::Node &fields);

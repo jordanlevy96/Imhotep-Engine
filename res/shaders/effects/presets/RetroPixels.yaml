@@ -1,0 +1,6 @@
+name: Retro pixels
+hint: Big pixels in few colors
+effects:
+  - effect: Pixels
+    shades: 6
+    dither: 0.3

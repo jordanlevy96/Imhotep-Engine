@@ -94,7 +94,8 @@ return {
         -- The scene's screen effects, filled by Editor::UpdateEffects. Places count from 0.
         effects = {
             list = {},         -- index, name, on, and wrong if it can't be drawn as asked
-            available = {},    -- names to add
+            adding = "",       -- which choices are open: "effect", "preset" or none
+            choices = {},      -- id, label, hint
             selected = 0
         },
         -- Settings of the selected object's script or the selected effect, filled by Editor::UpdateControls.

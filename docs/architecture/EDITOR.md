@@ -29,8 +29,10 @@ Saving rewrites the scene file, which loses its comments.
 
 The inspector's Effects tab (also Tools > Screen effects) lists what happens to the scene's finished picture, in order. The effects and how to write one are in [Screen effects](API_CONTRACTS.md#screen-effects).
 
-- Add an effect with its button. Click one in the list to see its settings, which work like [script settings](#script-settings).
-- On/Off keeps an effect in the list without drawing it. Move up and Move down change the order, which matters: a bloom after an old TV makes its lines glow.
+- **Add effect** lists general effects: Bloom, Color, Lens, Lines, Noise, Pixels and Wave. Combine them freely, also the same one twice.
+- **Presets** lists ready-made combinations. Use replaces the list, Add puts the preset after it. Its effects are then ordinary ones, to tune, reorder or remove.
+- Click an effect in the list to see its settings, which work like [script settings](#script-settings).
+- On/Off keeps an effect in the list without drawing it. Move up and Move down change the order, which matters: a Bloom after Lines makes the lines glow.
 - An effect that can't be drawn is marked, and its settings say why. After fixing a shader file, open the scene again.
 - The selection outline and clicks ignore effects, so with curved glass they are a little off near the edges.
 

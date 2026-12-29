@@ -122,6 +122,8 @@ private:
     std::optional<size_t> GetSelectedEffect() const;
     /// Fills the list on the effects tab.
     void UpdateEffects();
+    /// Lists what can be added: every effect ("effect"), every preset ("preset"), or nothing ("").
+    void ShowEffectChoices(const std::string &kind);
     /// Runs one change to the scene's effects, selects the effect at @p selected and shows the result.
     void EditEffects(bool changed, size_t selected);
     /// Why an effect can't be drawn as the scene asks, from its file or from the graphics driver.

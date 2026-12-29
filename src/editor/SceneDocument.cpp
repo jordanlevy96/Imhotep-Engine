@@ -999,6 +999,38 @@ bool SceneDocument::AddEffect(const std::string &resourceRoot, const std::string
     });
 }
 
+bool SceneDocument::UseEffectPreset(const std::string &resourceRoot, const std::string &id, bool replace)
+{
+    return EditEffects([&](std::vector<YAML::Node> &effects)
+    {
+        const std::string file = EffectPreset::FileFor(resourceRoot, id);
+        std::error_code error;
+        if (id.empty() || id.find_first_of("/\\") != std::string::npos || !std::filesystem::is_regular_file(file, error))
+        {
+            m_error = "There is no effect preset '" + id + "'.";
+            return false;
+        }
+        const YAML::Node preset = YAML::LoadFile(file);
+        for (const SceneEffect &effect : SceneEffect::ListFromScene(preset))
+        {
+            if (const auto problems = effect.FindProblems(resourceRoot); !problems.empty())
+            {
+                m_error = "Preset " + id + ": " + problems.front().message + ".";
+                return false;
+            }
+        }
+        if (replace)
+        {
+            effects.clear();
+        }
+        for (const auto &effect : preset["effects"])
+        {
+            effects.push_back(effect);
+        }
+        return true;
+    });
+}
+
 bool SceneDocument::RemoveEffect(size_t index)
 {
     return EditEffects([&](std::vector<YAML::Node> &effects)

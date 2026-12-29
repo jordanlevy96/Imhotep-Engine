@@ -249,13 +249,32 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     methods["selectEffect"] = [this, endTyping](sol::table, int index)
     {
         endTyping();
+        ShowEffectChoices(""); // Shows its settings instead.
         EditEffects(false, static_cast<size_t>(index));
     };
     methods["addEffect"] = [this, endTyping](sol::table, const std::string &name)
     {
         endTyping();
         const size_t place = m_sceneSession.GetEffects().size();
+        ShowEffectChoices(""); // Makes room for its settings.
         EditEffects(m_sceneSession.AddEffect(conf.ResourcePath, name), place);
+    };
+    // The presets stay open, so that they can be tried one after the other.
+    methods["usePreset"] = [this, endTyping](sol::table, const std::string &id)
+    {
+        endTyping();
+        EditEffects(m_sceneSession.UseEffectPreset(conf.ResourcePath, id, true), 0);
+    };
+    methods["addPreset"] = [this, endTyping](sol::table, const std::string &id)
+    {
+        endTyping();
+        const size_t place = m_sceneSession.GetEffects().size();
+        EditEffects(m_sceneSession.UseEffectPreset(conf.ResourcePath, id, false), place);
+    };
+    methods["showEffectChoices"] = [this](sol::table, const std::string &kind)
+    {
+        const auto open = m_reactiveUI->GetLuaState()->GetValue("data.effects.adding").as<std::string>();
+        ShowEffectChoices(open == kind ? "" : kind);
     };
     methods["removeEffect"] = [this, endTyping](sol::table)
     {
@@ -2755,16 +2774,34 @@ void Editor::UpdateEffects()
         list.add(lua.create_table_with("index", static_cast<int>(i), "name", effects[i].name, "on", effects[i].enabled,
                                        "wrong", !GetEffectError(effects[i]).empty()));
     }
-    sol::table available = lua.create_table();
-    for (const auto &name : EffectSettings::ListEffects(conf.ResourcePath))
-    {
-        available.add(name);
-    }
     // After an undo there can be fewer effects than before.
     const int selected = state->GetValue("data.effects.selected").as<int>();
     state->SetValue("data.effects.selected", std::clamp(selected, 0, std::max(static_cast<int>(effects.size()) - 1, 0)));
     state->SetValue("data.effects.list", list);
-    state->SetValue("data.effects.available", available);
+}
+
+void Editor::ShowEffectChoices(const std::string &kind)
+{
+    auto state = m_reactiveUI->GetLuaState();
+    sol::state &lua = ScriptManager::GetInstance().GetLuaState();
+    sol::table choices = lua.create_table();
+    if (kind == "effect")
+    {
+        for (const auto &name : EffectSettings::ListEffects(conf.ResourcePath))
+        {
+            choices.add(lua.create_table_with("id", name, "label", name, "hint", EffectSettings::Describe(conf.ResourcePath, name)));
+        }
+    }
+    else if (kind == "preset")
+    {
+        for (const auto &preset : EffectPreset::List(conf.ResourcePath))
+        {
+            choices.add(lua.create_table_with("id", preset.id, "label", preset.label, "hint", preset.hint));
+        }
+    }
+    state->SetValue("data.effects.adding", kind);
+    state->SetValue("data.effects.choices", choices);
+    state->MarkDirty();
 }
 
 std::string Editor::GetEffectError(const SceneEffect &effect)

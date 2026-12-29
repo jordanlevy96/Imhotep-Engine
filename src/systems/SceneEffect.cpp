@@ -1,10 +1,11 @@
-/** @file SceneEffect.cpp Reads the effects list of a scene file. No OpenGL, so tools can use it too. */
+/** @file SceneEffect.cpp Reads the effects list of a scene file, and the presets. No OpenGL, so tools can use it too. */
 
 #include "systems/SceneEffect.h"
 #include "util/ShaderSettings.h"
 
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <cmath>
 #include <exception>
 #include <filesystem>
@@ -124,4 +125,38 @@ std::vector<SceneEffect::Problem> SceneEffect::FindProblems(const std::string &r
         }
     }
     return problems;
+}
+
+std::string EffectPreset::FileFor(const std::string &resourceRoot, const std::string &id)
+{
+    return (std::filesystem::path(resourceRoot) / "shaders" / "effects" / "presets" / (id + ".yaml")).generic_string();
+}
+
+std::vector<EffectPreset> EffectPreset::List(const std::string &resourceRoot)
+{
+    std::vector<EffectPreset> presets;
+    std::error_code error;
+    const auto folder = std::filesystem::path(FileFor(resourceRoot, "")).parent_path();
+    for (const auto &file : std::filesystem::directory_iterator(folder, error))
+    {
+        if (file.path().extension() != ".yaml")
+        {
+            continue;
+        }
+        EffectPreset preset;
+        preset.id = preset.label = file.path().stem().string();
+        try
+        {
+            const YAML::Node content = YAML::LoadFile(file.path().string());
+            preset.label = content["name"].as<std::string>(preset.id);
+            preset.hint = content["hint"].as<std::string>("");
+        }
+        catch (const YAML::Exception &problem)
+        {
+            preset.hint = problem.what();
+        }
+        presets.push_back(std::move(preset));
+    }
+    std::sort(presets.begin(), presets.end(), [](const auto &a, const auto &b) { return a.id < b.id; });
+    return presets;
 }

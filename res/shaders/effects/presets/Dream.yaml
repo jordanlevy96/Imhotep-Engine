@@ -1,0 +1,12 @@
+name: Dream
+hint: Soft light and pale shadows
+effects:
+  - effect: Bloom
+    strength: 0.8
+    threshold: 0.3
+    size: 0.3
+  - effect: Color
+    contrast: 0.9
+    dark.r: 0.12
+    dark.g: 0.08
+    dark.b: 0.2

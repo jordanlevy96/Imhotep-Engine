@@ -4,6 +4,7 @@
 #include "systems/Glow.h"
 
 #include <doctest/doctest.h>
+#include <yaml-cpp/yaml.h>
 
 #include <algorithm>
 #include <chrono>
@@ -172,8 +173,8 @@ TEST_CASE("Glow leaves OpenGL state as it was")
     glDisable(GL_SCISSOR_TEST);
 }
 
-// Not a check: prints what glow costs on this machine. ./imhotep-screen-effects-tests -ns -tc="Cost*"
-TEST_CASE("Cost of glow per frame" * doctest::skip())
+// Not a check: prints what effects cost on this machine. ./imhotep-screen-effects-tests -ns -tc="Cost*"
+TEST_CASE("Cost of effects per frame" * doctest::skip())
 {
     std::cout << reinterpret_cast<const char *>(glGetString(GL_RENDERER)) << '\n';
     for (const glm::ivec2 size : {glm::ivec2(1400, 840), glm::ivec2(1920, 1080), glm::ivec2(3840, 2160)})
@@ -188,27 +189,28 @@ TEST_CASE("Cost of glow per frame" * doctest::skip())
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
 
-        double milliseconds[2];
-        for (int on = 0; on < 2; ++on)
+        const auto oldTV = SceneEffect::ListFromScene(YAML::LoadFile(EffectPreset::FileFor("../res", "OldTV")));
+        const std::vector<SceneEffect> lists[] = {{}, {{SceneEffect::Bloom, true, {}}}, oldTV};
+        double milliseconds[3];
+        for (int i = 0; i < 3; ++i)
         {
             SceneTarget target;
-            const std::vector<SceneEffect> glow(static_cast<size_t>(on), SceneEffect{SceneEffect::Bloom, true, {}});
             std::vector<double> frames;
             for (int frame = 0; frame < 60; ++frame)
             {
                 const auto start = std::chrono::steady_clock::now();
-                target.Begin({0, 0, size.x, size.y}, 4, glow);
+                target.Begin({0, 0, size.x, size.y}, 4, lists[i]);
                 FillRect(size.x / 4, size.y / 4, size.x / 2, size.y / 2, kMagenta);
                 target.End();
                 glFinish();
                 frames.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
             }
             std::nth_element(frames.begin(), frames.begin() + 30, frames.end());
-            milliseconds[on] = frames[30];
+            milliseconds[i] = frames[30];
             target.Shutdown();
         }
-        std::cout << size.x << "x" << size.y << ": glow adds " << milliseconds[1] - milliseconds[0]
-                  << " ms to a frame (median of 60)\n";
+        std::cout << size.x << "x" << size.y << ": Bloom adds " << milliseconds[1] - milliseconds[0]
+                  << " ms to a frame, the preset Old TV " << milliseconds[2] - milliseconds[0] << " ms (median of 60)\n";
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glDeleteFramebuffers(1, &framebuffer);
         glDeleteTextures(1, &texture);
