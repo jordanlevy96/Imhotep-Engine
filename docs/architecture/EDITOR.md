@@ -20,6 +20,20 @@ Select an object and use the buttons under its name, the Edit menu, or a key: F2
 - An object with a script can't be renamed, because the game finds the script's table by the object's name.
 - An object that others use as their light can't be deleted. The error names one that does.
 
+## Looking around
+
+The scene view opens where the scene's `editorCamera` says, or behind and above the origin. The mouse in the view moves it:
+
+| Do | To |
+|---|---|
+| Drag | Turn around the selected object, or else the middle of the scene |
+| Drag with the right or middle button, or with Shift | Slide sideways, up and down |
+| Scroll | Zoom |
+| F, or View > Look at selected | Bring the selected object into view |
+| Home, or **Reset view** in the menu bar | Go back to where the scene opened |
+
+This is the editor's own view. It is not saved, not part of undo, and the game doesn't see it. To change where a scene opens, edit its `editorCamera`. `EditorCamera` does the moving, `Editor::HandleViewDrag` reads the mouse.
+
 ## Script settings
 
 An object whose Lua script lists its settings gets a Settings tab in the inspector: sliders, buttons and text, in groups. The list is in the script ([format](API_CONTRACTS.md#script-settings)); `SkyBackground.lua`, `TiledBackground.lua` and `FlyingProps.lua` have one.
@@ -75,6 +89,7 @@ The viewport is hidden when the active view is not `scene`. Its size follows the
 
 - `src/editor/Editor.cpp` — startup, UI state, input, and frame rendering.
 - `src/editor/SceneViewport.cpp` and `include/editor/SceneViewport.h` — scene rendering, selection, and picking.
+- `src/editor/EditorCamera.cpp` — turns, slides and zooms the scene view.
 - `src/editor/ScriptPreview.cpp` — reads scripts' settings and runs the previews.
 - `src/editor/EffectSettings.cpp` — reads effect shaders' settings. `SettingControl.cpp` has what it shares with scripts.
 - `src/editor/SelectionOutline.cpp` and `res/shaders/SelectionMask.shader`, `SelectionOutline.shader` — selection outline.

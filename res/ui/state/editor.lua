@@ -24,6 +24,8 @@ local menus = {
     { id = "view", label = "View", items = {
         { id = "viewScene", label = "Scene", view = "scene" },
         { id = "viewUI", label = "UI templates", view = "ui" },
+        { id = "lookAt", label = "Look at selected", action = "lookAtSelected", plainKey = "F", view = "scene", needs = { "scene", "objectSelected" } },
+        { id = "resetView", label = "Reset view", action = "resetView", plainKey = "Home", view = "scene" },
         { id = "fontUp", label = "Larger text", action = "increaseFont" },
         { id = "fontDown", label = "Smaller text", action = "decreaseFont" },
     } },
@@ -41,6 +43,7 @@ return {
     data = {
         activeView = "scene",
         fontSize = 18,
+        viewMoved = false,     -- the scene view looks from another place than when the scene opened
         focusedField = "",
         cursorPos = 0,
 

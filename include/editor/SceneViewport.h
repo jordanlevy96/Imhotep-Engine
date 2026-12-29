@@ -111,6 +111,14 @@ public:
      */
     EntityID PickEntityAt(int x, int y);
 
+    /// A ball around an entity's mesh in the world, or a small one where an entity without a mesh is
+    struct Ball
+    {
+        glm::vec3 center{0.0f};
+        float radius = 1.0f;
+    };
+    Ball GetEntityBall(EntityID entity) const;
+
 private:
     /**
      * @brief Create picking framebuffer (ID render pass)

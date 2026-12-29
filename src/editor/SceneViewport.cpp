@@ -11,6 +11,7 @@
 #include "components/Lighting.h"
 #include "components/WorldTransform.h"
 #include "util/Shader.h"
+#include "util/TransformUtils.h"
 #include "util/Logger.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -217,6 +218,27 @@ SceneViewport::MeshBounds SceneViewport::ComputeMeshBounds(const Mesh &mesh)
         }
     }
     return bounds;
+}
+
+SceneViewport::Ball SceneViewport::GetEntityBall(EntityID entity) const
+{
+    Ball ball;
+    if (!m_registry->HasComponent<WorldTransform>(entity))
+    {
+        return ball;
+    }
+    const glm::mat4 &world = m_registry->GetComponent<WorldTransform>(entity).matrix;
+    ball.center = glm::vec3(world[3]);
+    if (m_registry->HasComponent<RenderComponent>(entity))
+    {
+        const auto &mesh = m_registry->GetComponent<RenderComponent>(entity).mesh;
+        if (const MeshBounds bounds = mesh ? ComputeMeshBounds(*mesh) : MeshBounds(); bounds.valid)
+        {
+            ball.center = glm::vec3(world * glm::vec4((bounds.min + bounds.max) / 2.0f, 1.0f));
+            ball.radius = glm::length(bounds.max - bounds.min) / 2.0f * TransformUtils::calculateMaxStretch(world);
+        }
+    }
+    return ball;
 }
 
 void SceneViewport::RenderSelectionOutline(int fbX, int fbY, int fbWidth, int fbHeight)

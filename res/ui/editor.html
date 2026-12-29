@@ -848,6 +848,7 @@
                 </div>
             </div>
             <div class="menu-right">
+                <span v-if="data.viewMoved and data.activeView == 'scene'" class="menu-item" v-bind:class="data.hovered.menuItem == 'resetView' and 'hovered' or ''" @click="resetView" @mouseenter="onMenuHover('resetView')" @mouseleave="onMenuLeave">Reset view</span>
                 <span class="menu-item" v-bind:class="data.hovered.menuItem == 'fontDown' and 'hovered' or ''" @click="decreaseFont" @mouseenter="onMenuHover('fontDown')" @mouseleave="onMenuLeave">A-</span>
                 <span class="menu-item" v-bind:class="data.hovered.menuItem == 'fontUp' and 'hovered' or ''" @click="increaseFont" @mouseenter="onMenuHover('fontUp')" @mouseleave="onMenuLeave">A+</span>
                 <span class="font-size">{{ data.fontSize }}px</span>
@@ -1112,6 +1113,7 @@
             <div v-if="data.inspectorTab == 'object' and data.selectedEntityId == nil" class="inspector-empty">
                 Select an entity to inspect
             </div>
+            <div v-if="data.inspectorTab == 'object' and data.selectedEntityId == nil" class="hint">Drag in the scene to turn the view. Drag with the right button, or with Shift, to slide it. Scroll to zoom.</div>
         </div>
             </div>
 

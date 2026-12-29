@@ -6,6 +6,7 @@
 #include "controllers/Registry.h"
 #include "systems/HTMLRendererMT.h"
 #include "systems/ReactiveUI.h"
+#include "editor/EditorCamera.h"
 #include "editor/SceneViewport.h"
 #include "editor/EffectSettings.h"
 #include "editor/ScriptPreview.h"
@@ -98,6 +99,18 @@ private:
     bool IsQuitDialogOpen() const;
     /// A menu or dialog is drawn over the scene viewport, so clicks there belong to it.
     bool IsOverlayOpen() const;
+    bool IsSceneViewOpen() const;
+    /// Pixel of the scene view under a place in the window, or none when something else is there.
+    std::optional<glm::ivec2> ToViewport(const glm::vec2 &at);
+    /// Dragging in the scene view turns it, or slides it with another button or Shift.
+    bool HandleViewDrag(const InputEvent &event);
+    /// What the view turns around and zooms to: the selected object, or else the middle of the scene.
+    glm::vec3 GetViewTarget() const;
+    void LookAtSelected();
+    /// Back to where the scene opened: its editorCamera, or the usual place.
+    void ResetView();
+    /// Tells the page whether there is a way back to offer.
+    void ShowViewMoved();
     /// An object is selected and the inspector shows it.
     bool IsObjectShown() const;
     void SelectEntity(EntityID entityId);
@@ -203,8 +216,23 @@ private:
     size_t m_keyboardHandlerId = std::numeric_limits<size_t>::max();
     size_t m_clickHandlerId = std::numeric_limits<size_t>::max();
     size_t m_scrollHandlerId = std::numeric_limits<size_t>::max();
-    float m_cursorX = 0.0f;    ///< Window units
+    size_t m_viewDragHandlerId = std::numeric_limits<size_t>::max();
+    glm::vec2 m_cursor{0.0f};  ///< Window units
     float m_scrollRows = 0.0f; ///< Part of a row still to scroll
+
+    /// A mouse button that went down in the scene view and is still held.
+    struct ViewDrag
+    {
+        int button = 0;
+        bool slides = false;
+        glm::vec2 start{0.0f}; ///< Window units
+        glm::vec2 last{0.0f};
+        glm::vec3 ahead{0.0f}; ///< Point the view turns around
+        bool moved = false;
+        bool onNothing = false; ///< There is no object where it went down
+    };
+    std::optional<EditorCamera> m_view;
+    std::optional<ViewDrag> m_viewDrag;
 
     // UI Editor state
     std::chrono::steady_clock::time_point m_lastCodeChange;

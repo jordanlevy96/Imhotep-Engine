@@ -162,6 +162,19 @@ namespace
             Settle();
         }
 
+        /// Holds a mouse button from one place in the window to another.
+        void DragMouse(const glm::vec2 &from, const glm::vec2 &to, int button)
+        {
+            window.SendTestCursor(from);
+            window.SendTestMouseButton(from, true, button);
+            for (int step = 1; step <= 4; ++step)
+            {
+                window.SendTestCursor(from + (to - from) * (step / 4.0f));
+            }
+            window.SendTestMouseButton(to, false, button);
+            Settle();
+        }
+
         /// What the inspector shows for a setting of the selected object.
         std::string Setting(const std::string &key) const
         {
@@ -654,6 +667,74 @@ TEST_CASE_FIXTURE(EditorWindow, "The selected object can be renamed, and stays s
     Click("editObjectName");
     rename("Board");
     CHECK(Get<std::string>("data.scene.error") == doctest::Contains("GameGrid.lua"));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The scene view turns, slides and zooms with the mouse, and goes back, at 1x and 2x")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    OpenCopy(path, "../res/scenes/EditorTest.yaml");
+    const std::string saved = ReadFile(path);
+    for (const float ratio : {1.0f, 2.0f})
+    {
+        CAPTURE(ratio);
+        window.SetSimulatedPixelRatio(ratio);
+        Settle();
+        const std::string home = Picture();
+        const Box view = Find("onViewportClick($event)");
+        const glm::vec2 empty = glm::vec2(view.x + view.width * 0.3f, view.y + view.height * 0.2f) / window.GetPixelRatio();
+        CHECK_FALSE(Has("resetView"));
+
+        DragMouse(empty, empty + glm::vec2(60.0f, 40.0f), MouseButtons::Left);
+        const std::string turned = Picture();
+        CHECK(turned != home);
+        DragMouse(empty, empty + glm::vec2(60.0f, 40.0f), MouseButtons::Right);
+        const std::string slid = Picture();
+        CHECK(slid != turned);
+        window.SendTestScroll({0.0f, 3.0f});
+        Settle();
+        CHECK(Picture() != slid);
+        CHECK_MESSAGE(Get<int>("data.firstEntity") == 0, "the wheel over the scene must leave the list alone");
+        CHECK_MESSAGE(!Get<bool>("data.scene.dirty"), "looking around must not change the scene");
+        CHECK_FALSE(Get<bool>("data.scene.canUndo"));
+
+        Click("resetView");
+        CHECK(Picture() == home);
+        CHECK_FALSE(Has("resetView"));
+
+        Select("Cube3");
+        const std::string selected = Picture();
+        Key("F");
+        CHECK(Picture() != selected);
+        Key("HOME");
+        CHECK(Picture() == selected);
+
+        // A drag keeps the selection. A click on nothing ends it.
+        DragMouse(empty, empty + glm::vec2(50.0f, 0.0f), MouseButtons::Left);
+        CHECK(Get<std::string>("data.selectedEntityName") == "Cube3");
+        Key("HOME");
+        DragMouse(empty, empty + glm::vec2(1.0f, 1.0f), MouseButtons::Left);
+        CHECK(Get<std::string>("data.selectedEntityName").empty());
+        CHECK(Picture() == home);
+    }
+    Click("setSceneSidebarTab('modules')");
+    Click("toggleSceneStrict");
+    Click("setSceneSidebarTab('scene')");
+    Click("saveScene");
+    REQUIRE(ReadFile(path) != saved);
+    CHECK_MESSAGE(ReadFile(path) != doctest::Contains("amera"), "the view must not go into the scene file");
+
+    // The keys belong to a text field while one is open. A scene opens with its own view.
+    Click("focusInput('data.scene.objectName')");
+    Type("F");
+    Key("F");
+    CHECK_FALSE(Get<bool>("data.viewMoved"));
+    Key("ENTER");
+    Select("Cube1");
+    Key("F");
+    REQUIRE(Get<bool>("data.viewMoved"));
+    Click("openScene");
+    CHECK_FALSE(Get<bool>("data.viewMoved"));
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "The sky and ground leave with their scene")

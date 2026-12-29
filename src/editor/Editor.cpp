@@ -137,6 +137,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         LOG_CRITICAL("Failed to initialize SceneViewport");
         return false;
     }
+    m_view.emplace(*camera);
 
     // Create the shell first, then project authored objects. Only scripts that ask for it run (ScriptPreview).
     LoadEditorUI();
@@ -211,6 +212,11 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     m_scrollHandlerId = m_windowManager->RegisterInputHandler([this](const InputEvent &event)
     {
         return HandleScroll(event);
+    });
+
+    m_viewDragHandlerId = m_windowManager->RegisterInputHandler([this](const InputEvent &event)
+    {
+        return HandleViewDrag(event);
     });
 
     // Register selectEntity function for Lua event binding in ReactiveUI's state
@@ -320,6 +326,8 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     methods["addSceneObject"] = [this](sol::table) { AddSceneObject(); };
     methods["deleteObject"] = [this](sol::table) { DeleteSelectedObject(); };
     methods["editObjectName"] = [this](sol::table) { EditObjectName(); };
+    methods["lookAtSelected"] = [this](sol::table) { LookAtSelected(); };
+    methods["resetView"] = [this](sol::table) { ResetView(); };
     methods["assignSceneMesh"] = [this](sol::table) { AssignSceneComponent(false); };
     methods["assignSceneScript"] = [this](sol::table) { AssignSceneComponent(true); };
     methods["grabControl"] = [this](sol::table, const std::string &key, sol::table event)
@@ -458,108 +466,8 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         }
     };
 
-    // Viewport click handler: map click inside viewport host to SceneViewport pixels, then pick entity.
-    methods["onViewportClick"] = [this](sol::table self, sol::table eventTable)
-    {
-        if (!m_viewport || !m_htmlRenderer)
-        {
-            return;
-        }
-
-        // Clicking the viewport should unfocus any text fields.
-        m_focusedInputField.clear();
-        if (m_reactiveUI && m_reactiveUI->GetLuaState())
-        {
-            m_reactiveUI->GetLuaState()->SetValue("data.focusedField", "");
-        }
-
-        sol::object xObj = eventTable["x"];
-        sol::object yObj = eventTable["y"];
-        sol::object elemIdObj = eventTable["elemId"];
-        sol::object buttonObj = eventTable["button"];
-
-        if (!xObj.valid() || !yObj.valid() || !elemIdObj.valid())
-        {
-            return;
-        }
-
-        float clickX = 0.0f;
-        float clickY = 0.0f;
-        if (xObj.is<double>())
-            clickX = static_cast<float>(xObj.as<double>());
-        else if (xObj.is<float>())
-            clickX = xObj.as<float>();
-        else if (xObj.is<int>())
-            clickX = static_cast<float>(xObj.as<int>());
-
-        if (yObj.is<double>())
-            clickY = static_cast<float>(yObj.as<double>());
-        else if (yObj.is<float>())
-            clickY = yObj.as<float>();
-        else if (yObj.is<int>())
-            clickY = static_cast<float>(yObj.as<int>());
-
-        int button = 0;
-        if (buttonObj.valid() && buttonObj.is<int>())
-            button = buttonObj.as<int>();
-        else if (buttonObj.valid() && buttonObj.is<double>())
-            button = static_cast<int>(buttonObj.as<double>());
-
-        // Only left click selects for now.
-        if (button != 0)
-        {
-            return;
-        }
-
-        std::string elemId = elemIdObj.as<std::string>();
-
-        // Events are in CSS pixels, element bounds in framebuffer pixels.
-        clickX *= m_htmlRenderer->GetPixelRatio();
-        clickY *= m_htmlRenderer->GetPixelRatio();
-
-        int ex = 0, ey = 0, ew = 0, eh = 0;
-        if (!m_htmlRenderer->TryGetInteractiveElementBounds(elemId, ex, ey, ew, eh))
-        {
-            if (m_viewportRectValid)
-            {
-                ex = m_viewportRectX;
-                ey = m_viewportRectY;
-                ew = m_viewportRectW;
-                eh = m_viewportRectH;
-            }
-            else
-            {
-                return;
-            }
-        }
-
-        if (ew <= 0 || eh <= 0)
-        {
-            return;
-        }
-
-        // Ensure picking buffer matches the UI viewport size (avoids a 1-frame mismatch during resize).
-        if (std::abs(ew - m_viewport->GetWidth()) > 1 || std::abs(eh - m_viewport->GetHeight()) > 1)
-        {
-            m_viewport->Resize(ew, eh);
-        }
-
-        if (clickX < static_cast<float>(ex) || clickX >= static_cast<float>(ex + ew) ||
-            clickY < static_cast<float>(ey) || clickY >= static_cast<float>(ey + eh))
-        {
-            return;
-        }
-
-        int vx = static_cast<int>(std::floor(clickX - static_cast<float>(ex)));
-        int vy = static_cast<int>(std::floor(clickY - static_cast<float>(ey)));
-
-        // Clamp to valid pixel range.
-        vx = std::max(0, std::min(vx, m_viewport->GetWidth() - 1));
-        vy = std::max(0, std::min(vy, m_viewport->GetHeight() - 1));
-
-        EntityID picked = m_viewport->PickEntityAt(vx, vy);
-        PickEntity(picked);
-    };
+    // Marks the element that shows the scene. HandleUIClick() and HandleViewDrag() get the mouse there first.
+    methods["onViewportClick"] = [](sol::table, sol::table) {};
 
     methods["focusInput"] = [this](sol::table self, const std::string &fieldPath)
     {
@@ -1035,6 +943,13 @@ void Editor::Shutdown()
         m_windowManager->UnregisterInputHandler(m_scrollHandlerId);
         m_scrollHandlerId = invalidId;
     }
+    if (m_viewDragHandlerId != invalidId)
+    {
+        m_windowManager->UnregisterInputHandler(m_viewDragHandlerId);
+        m_viewDragHandlerId = invalidId;
+    }
+    m_viewDrag.reset();
+    m_view.reset(); // Its camera goes with the core.
 
     // Shutdown systems (in reverse order of initialization)
     if (m_viewport)
@@ -1275,12 +1190,18 @@ bool Editor::HandleScroll(const InputEvent &event)
 {
     if (event.type == InputTypes::Cursor)
     {
-        m_cursorX = std::get<glm::vec2>(event.input).x;
+        m_cursor = std::get<glm::vec2>(event.input);
         return false; // The UI's hover handler needs it too.
     }
     if (event.type != InputTypes::Scroll || IsOverlayOpen())
     {
         return false;
+    }
+    if (ToViewport(m_cursor))
+    {
+        m_view->Zoom(std::get<glm::vec2>(event.input).y, GetViewTarget());
+        ShowViewMoved();
+        return true;
     }
     auto state = m_reactiveUI->GetLuaState();
     const auto scroll = [&](const char *method)
@@ -1299,13 +1220,13 @@ bool Editor::HandleScroll(const InputEvent &event)
                                      state->GetValue("data.layout.maxPanelWidth").as<float>());
     if (state->GetValue("data.activeView").as<std::string>() == "scene" &&
         (IsEffectsTabOpen() || state->GetValue("data.scene.assignmentMode").as<std::string>() == "settings") &&
-        m_cursorX >= m_windowManager->GetSize().x - inspector)
+        m_cursor.x >= m_windowManager->GetSize().x - inspector)
     {
         return scroll("scrollControls");
     }
     const float panel = std::min(state->GetValue("data.layout.leftWidth").as<float>(),
                                  state->GetValue("data.layout.maxPanelWidth").as<float>());
-    if (m_cursorX >= panel || state->GetValue("data.activeView").as<std::string>() != "scene" ||
+    if (m_cursor.x >= panel || state->GetValue("data.activeView").as<std::string>() != "scene" ||
         state->GetValue("data.scene.sidebarTab").as<std::string>() != "scene")
     {
         return false;
@@ -1787,6 +1708,21 @@ bool Editor::HandleEditorInput(const InputEvent &event)
         }
     }
 
+    // Keys for the scene view.
+    if (m_focusedInputField.empty() && event.mods == 0 && !IsOverlayOpen() && IsSceneViewOpen())
+    {
+        if (key == "F")
+        {
+            LookAtSelected();
+            return true;
+        }
+        if (key == "HOME")
+        {
+            ResetView();
+            return true;
+        }
+    }
+
     // Event not handled by editor, pass to Lua
     return false;
 }
@@ -2018,89 +1954,21 @@ bool Editor::HandleUIClick(float x, float y, int button)
     }
 
     // Prefer direct viewport picking so selection doesn't depend on async UI hit-testing.
-    if (button == 0 && m_viewport && m_windowManager && m_windowManager->HasWindow())
+    if (button == MouseButtons::Left)
     {
-        bool shouldHandleViewport = !IsOverlayOpen();
-
-        if (m_reactiveUI && m_reactiveUI->GetLuaState())
+        if (const auto at = ToViewport({x, y}))
         {
-            auto luaState = m_reactiveUI->GetLuaState();
-
-            sol::object viewObj = luaState->GetValue("data.activeView");
-            if (viewObj.valid() && viewObj.get_type() == sol::type::string)
+            const EntityID picked = m_viewport->PickEntityAt(at->x, at->y);
+            LOG_INFO("[Editor] Viewport click at ({}, {}) picked entity {}", at->x, at->y, static_cast<uint32_t>(picked));
+            if (picked == ENTITY_NULL && m_viewDrag)
             {
-                shouldHandleViewport = shouldHandleViewport && viewObj.as<std::string>() == "scene";
+                m_viewDrag->onNothing = true; // The start of a drag, or else a click that selects nothing.
             }
-
-            sol::object resizingObj = luaState->GetValue("data.resizing.active");
-            if (resizingObj.valid() && resizingObj.get_type() == sol::type::boolean)
+            else
             {
-                if (resizingObj.as<bool>())
-                {
-                    shouldHandleViewport = false;
-                }
+                PickEntity(picked);
             }
-        }
-
-        if (shouldHandleViewport)
-        {
-            // Always fetch fresh viewport bounds for click handling to avoid stale cached values
-            int rx = 0, ry = 0, rw = 0, rh = 0;
-            bool foundViewport = m_htmlRenderer->TryFindInteractiveElementBoundsByHandler("click", "onViewportClick($event)", rx, ry, rw, rh);
-            if (foundViewport)
-            {
-                m_viewportRectValid = true;
-                m_viewportRectX = rx;
-                m_viewportRectY = ry;
-                m_viewportRectW = rw;
-                m_viewportRectH = rh;
-            }
-
-            if (foundViewport && rw > 0 && rh > 0)
-            {
-                const glm::ivec2 windowSize(m_windowManager->GetSize());
-                const glm::ivec2 framebuffer = m_windowManager->GetFramebufferSize();
-                const int windowWidth = windowSize.x, windowHeight = windowSize.y;
-                const int fbWidth = framebuffer.x, fbHeight = framebuffer.y;
-
-                float scaleX = (windowWidth > 0) ? (static_cast<float>(fbWidth) / static_cast<float>(windowWidth)) : 1.0f;
-                float scaleY = (windowHeight > 0) ? (static_cast<float>(fbHeight) / static_cast<float>(windowHeight)) : 1.0f;
-
-                float fbClickX = x * scaleX;
-                float fbClickY = y * scaleY;
-
-                // Clamp viewport rect to framebuffer bounds
-                rx = std::max(0, std::min(rx, fbWidth - 1));
-                ry = std::max(0, std::min(ry, fbHeight - 1));
-                rw = std::max(1, std::min(rw, fbWidth - rx));
-                rh = std::max(1, std::min(rh, fbHeight - ry));
-
-                if (fbClickX >= static_cast<float>(rx) &&
-                    fbClickX < static_cast<float>(rx + rw) &&
-                    fbClickY >= static_cast<float>(ry) &&
-                    fbClickY < static_cast<float>(ry + rh))
-                {
-                    int iw = rw;
-                    int ih = rh;
-
-                    if (std::abs(iw - m_viewport->GetWidth()) > 1 || std::abs(ih - m_viewport->GetHeight()) > 1)
-                    {
-                        m_viewport->Resize(iw, ih);
-                    }
-
-                    int vx = static_cast<int>(std::floor(fbClickX - static_cast<float>(rx)));
-                    int vy = static_cast<int>(std::floor(fbClickY - static_cast<float>(ry)));
-
-                    vx = std::max(0, std::min(vx, m_viewport->GetWidth() - 1));
-                    vy = std::max(0, std::min(vy, m_viewport->GetHeight() - 1));
-
-                    LOG_INFO("[Editor] Viewport click at ({}, {}) in viewport coords ({}, {})", fbClickX, fbClickY, vx, vy);
-                    EntityID picked = m_viewport->PickEntityAt(vx, vy);
-                    LOG_INFO("[Editor] PickEntityAt returned entity {}", static_cast<uint32_t>(picked));
-                    PickEntity(picked);
-                    return true;
-                }
-            }
+            return true;
         }
     }
 
@@ -2109,6 +1977,149 @@ bool Editor::HandleUIClick(float x, float y, int button)
     bool result = m_htmlRenderer->HandleClickEvent(x, y, button);
     LOG_INFO("[Editor] HandleUIClick: HandleClickEvent returned {}", result);
     return result;
+}
+
+std::optional<glm::ivec2> Editor::ToViewport(const glm::vec2 &at)
+{
+    auto state = m_reactiveUI->GetLuaState();
+    if (!m_viewport || !m_windowManager->HasWindow() || IsOverlayOpen() || !IsSceneViewOpen() ||
+        state->GetValue("data.resizing.active").as<bool>())
+    {
+        return std::nullopt;
+    }
+    int x = 0, y = 0, width = 0, height = 0;
+    if (!m_htmlRenderer->TryFindInteractiveElementBoundsByHandler("click", "onViewportClick($event)", x, y, width, height) ||
+        width <= 0 || height <= 0)
+    {
+        return std::nullopt;
+    }
+    m_viewportRectValid = true;
+    m_viewportRectX = x;
+    m_viewportRectY = y;
+    m_viewportRectW = width;
+    m_viewportRectH = height;
+
+    const glm::ivec2 framebuffer = m_windowManager->GetFramebufferSize();
+    x = std::clamp(x, 0, framebuffer.x - 1);
+    y = std::clamp(y, 0, framebuffer.y - 1);
+    width = std::clamp(width, 1, framebuffer.x - x);
+    height = std::clamp(height, 1, framebuffer.y - y);
+    const glm::ivec2 inside = glm::ivec2(glm::floor(at * m_windowManager->GetPixelRatio())) - glm::ivec2(x, y);
+    if (inside.x < 0 || inside.y < 0 || inside.x >= width || inside.y >= height)
+    {
+        return std::nullopt;
+    }
+    // Picking draws at the viewport's size, which may lag a frame behind the page's.
+    if (std::abs(width - m_viewport->GetWidth()) > 1 || std::abs(height - m_viewport->GetHeight()) > 1)
+    {
+        m_viewport->Resize(width, height);
+    }
+    return glm::min(inside, glm::ivec2(m_viewport->GetWidth(), m_viewport->GetHeight()) - 1);
+}
+
+bool Editor::HandleViewDrag(const InputEvent &event)
+{
+    if (event.type == InputTypes::MouseButton)
+    {
+        const auto mouse = std::get<glm::vec4>(event.input);
+        const glm::vec2 at(mouse);
+        const int button = static_cast<int>(mouse.z);
+        if (static_cast<int>(mouse.w) == InputActions::Release)
+        {
+            if (!m_viewDrag || m_viewDrag->button != button)
+            {
+                return false;
+            }
+            const bool clickedNothing = m_viewDrag->onNothing && !m_viewDrag->moved;
+            m_viewDrag.reset();
+            if (clickedNothing)
+            {
+                PickEntity(ENTITY_NULL);
+            }
+            return true;
+        }
+        if (m_viewDrag || !ToViewport(at))
+        {
+            return false;
+        }
+        if (!m_focusedInputField.empty())
+        {
+            m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
+        }
+        m_viewDrag = ViewDrag{button, button != MouseButtons::Left || (event.mods & InputMods::Shift) != 0, at, at,
+                              m_view->Ahead(GetViewTarget())};
+        return true;
+    }
+    if (event.type == InputTypes::Cursor && m_viewDrag)
+    {
+        const auto at = std::get<glm::vec2>(event.input);
+        constexpr float still = 3.0f; ///< Window units a hand may shake during a click
+        if (!m_viewDrag->moved && glm::distance(at, m_viewDrag->start) < still)
+        {
+            return false;
+        }
+        const glm::vec2 moved = at - m_viewDrag->last;
+        m_viewDrag->moved = true;
+        m_viewDrag->last = at;
+        if (m_viewDrag->slides)
+        {
+            m_view->Slide(moved, m_viewDrag->ahead,
+                          static_cast<float>(m_viewport->GetHeight()) / m_windowManager->GetPixelRatio());
+        }
+        else
+        {
+            m_view->Turn(moved, m_viewDrag->ahead);
+        }
+        ShowViewMoved();
+    }
+    return false;
+}
+
+glm::vec3 Editor::GetViewTarget() const
+{
+    if (m_selectedEntityId != ENTITY_NULL)
+    {
+        return m_viewport->GetEntityBall(m_selectedEntityId).center;
+    }
+    // The middle of everything the scene shows.
+    glm::vec3 least(std::numeric_limits<float>::max());
+    glm::vec3 most(-least);
+    for (const auto &[id, name] : m_authoredEntities)
+    {
+        if (m_registry->HasComponent<RenderComponent>(id))
+        {
+            const glm::vec3 place = m_registry->GetComponent<Transform>(id).Pos;
+            least = glm::min(least, place);
+            most = glm::max(most, place);
+        }
+    }
+    return least.x <= most.x ? (least + most) / 2.0f : glm::vec3(0.0f);
+}
+
+void Editor::LookAtSelected()
+{
+    if (m_selectedEntityId != ENTITY_NULL)
+    {
+        const auto ball = m_viewport->GetEntityBall(m_selectedEntityId);
+        m_view->LookAt(ball.center, ball.radius);
+        ShowViewMoved();
+    }
+}
+
+void Editor::ResetView()
+{
+    m_view->Reset();
+    ShowViewMoved();
+}
+
+void Editor::ShowViewMoved()
+{
+    auto state = m_reactiveUI->GetLuaState();
+    if (state->GetValue("data.viewMoved").as<bool>() == m_view->IsHome())
+    {
+        state->SetValue("data.viewMoved", !m_view->IsHome());
+        state->MarkDirty();
+    }
 }
 
 void Editor::InitializeUIEditor()
@@ -2836,9 +2847,13 @@ void Editor::UpdatePlayStatus()
 
 bool Editor::IsObjectShown() const
 {
+    return m_selectedEntityId != ENTITY_NULL && !IsEffectsTabOpen() && IsSceneViewOpen();
+}
+
+bool Editor::IsSceneViewOpen() const
+{
     const auto view = m_reactiveUI->GetLuaState()->GetValue("data.activeView");
-    return m_selectedEntityId != ENTITY_NULL && !IsEffectsTabOpen() && view.is<std::string>() &&
-           view.as<std::string>() == "scene";
+    return view.is<std::string>() && view.as<std::string>() == "scene";
 }
 
 bool Editor::IsEffectsTabOpen() const
@@ -3107,5 +3122,6 @@ void Editor::PlaceCamera()
     {
         position[i] = wanted[axes[i]].as<float>(position[i]);
     }
-    m_viewport->GetCamera().transform.Pos = position;
+    m_view->SetHome(position);
+    ShowViewMoved();
 }
