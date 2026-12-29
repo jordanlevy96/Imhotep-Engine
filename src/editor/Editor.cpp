@@ -26,6 +26,7 @@
 #include <iostream>
 #include <fstream>
 #include <filesystem>
+#include <set>
 #include <sstream>
 
 namespace
@@ -317,6 +318,8 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     methods["newScene"] = [this](sol::table) { CreateSceneDocument(); };
     methods["discardAndNewScene"] = [this](sol::table) { CreateSceneDocument(true); };
     methods["addSceneObject"] = [this](sol::table) { AddSceneObject(); };
+    methods["deleteObject"] = [this](sol::table) { DeleteSelectedObject(); };
+    methods["editObjectName"] = [this](sol::table) { EditObjectName(); };
     methods["assignSceneMesh"] = [this](sol::table) { AssignSceneComponent(false); };
     methods["assignSceneScript"] = [this](sol::table) { AssignSceneComponent(true); };
     methods["grabControl"] = [this](sol::table, const std::string &key, sol::table event)
@@ -1451,7 +1454,7 @@ bool Editor::HandleEditorInput(const InputEvent &event)
         return true;
     }
 
-    // ESC - Close the open menu, or quit the editor
+    // ESC - Close the open menu, leave the text field, or quit the editor
     if (key == "ESCAPE" && event.mods == 0)
     {
         if (IsOverlayOpen())
@@ -1459,6 +1462,11 @@ bool Editor::HandleEditorInput(const InputEvent &event)
             auto state = m_reactiveUI->GetLuaState();
             state->SetValue("data.openMenu", "");
             state->MarkDirty();
+            return true;
+        }
+        if (!m_focusedInputField.empty())
+        {
+            m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
             return true;
         }
         RequestQuit();
@@ -1499,7 +1507,7 @@ bool Editor::HandleEditorInput(const InputEvent &event)
 
     if (key == "ENTER" && !m_focusedInputField.empty())
     {
-        if (m_focusedInputField == "data.controls.text" && !ApplyControlText())
+        if (!ApplyTypedText())
         {
             return true;
         }
@@ -1763,6 +1771,22 @@ bool Editor::HandleEditorInput(const InputEvent &event)
         }
     }
 
+    // Keys for the selected object. BACKSPACE is the delete key of a Mac.
+    if (m_focusedInputField.empty() && event.mods == 0 && event.action != InputActions::Repeat && !IsOverlayOpen() &&
+        IsObjectShown())
+    {
+        if (key == "DELETE" || key == "BACKSPACE")
+        {
+            DeleteSelectedObject();
+            return true;
+        }
+        if (key == "F2")
+        {
+            EditObjectName();
+            return true;
+        }
+    }
+
     // Event not handled by editor, pass to Lua
     return false;
 }
@@ -1820,6 +1844,7 @@ void Editor::UpdateInspector()
     }
 
     auto luaState = m_reactiveUI->GetLuaState();
+    luaState->SetValue("data.scene.objectSelected", m_selectedEntityId != ENTITY_NULL);
 
     if (m_selectedEntityId == ENTITY_NULL)
     {
@@ -2568,10 +2593,31 @@ bool Editor::StepSceneHistory(bool redo)
     // Keep the same object selected when it still exists after the step.
     const auto selected = m_authoredEntities.find(m_selectedEntityId);
     const std::string selectedName = selected != m_authoredEntities.end() ? selected->second : std::string();
+    std::set<std::string> before;
+    for (const auto &[id, name] : m_authoredEntities)
+    {
+        before.insert(name);
+    }
     const bool stepped = ApplySceneOperation([&](const SceneSession::PreparePreview &prepare)
     {
         return redo ? m_sceneSession.Redo(prepare) : m_sceneSession.Undo(prepare);
     }, selectedName);
+    if (stepped && m_selectedEntityId == ENTITY_NULL)
+    {
+        // The step brought back a deleted object, or an older name of the selected one.
+        std::vector<EntityID> appeared;
+        for (const auto &[id, name] : m_authoredEntities)
+        {
+            if (before.count(name) == 0)
+            {
+                appeared.push_back(id);
+            }
+        }
+        if (appeared.size() == 1)
+        {
+            SelectEntity(appeared.front());
+        }
+    }
     if (stepped && !m_focusedInputField.empty())
     {
         // The focused field's text no longer matches the restored scene.
@@ -2634,6 +2680,49 @@ void Editor::AddSceneObject()
     }
 }
 
+void Editor::DeleteSelectedObject()
+{
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    if (selected == m_authoredEntities.end())
+    {
+        return;
+    }
+    const std::string name = selected->second;
+    m_sceneSession.DiscardInvalidTransformDrafts(name);
+    ApplySceneOperation([&](const SceneSession::PreparePreview &prepare)
+    {
+        return m_sceneSession.RemoveObject(name, prepare);
+    });
+}
+
+void Editor::EditObjectName()
+{
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    if (selected != m_authoredEntities.end())
+    {
+        auto state = m_reactiveUI->GetLuaState();
+        state->SetValue("data.inspectorTab", "object");
+        state->SetValue("data.scene.error", ""); // An older one would look like the new name's.
+        state->SetValue("data.objectName", selected->second);
+        m_reactiveUI->DispatchEvent("click", "focusInput('data.objectName')", {});
+    }
+}
+
+bool Editor::ApplyObjectName()
+{
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    if (selected == m_authoredEntities.end())
+    {
+        return true;
+    }
+    const std::string name = selected->second;
+    const auto typed = m_reactiveUI->GetLuaState()->GetValue("data.objectName").as<std::string>();
+    return name == typed || ApplySceneOperation([&](const SceneSession::PreparePreview &prepare)
+    {
+        return m_sceneSession.RenameObject(name, typed, prepare);
+    }, typed);
+}
+
 void Editor::AssignSceneComponent(bool luaScript)
 {
     auto state = m_reactiveUI->GetLuaState();
@@ -2663,11 +2752,11 @@ void Editor::AssignSceneComponent(bool luaScript)
 void Editor::SaveSceneDocument(bool saveAs)
 {
     auto state = m_reactiveUI->GetLuaState();
-    if (m_focusedInputField == "data.controls.text")
+    if (m_focusedInputField == "data.controls.text" || m_focusedInputField == "data.objectName")
     {
-        if (!ApplyControlText())
+        if (!ApplyTypedText())
         {
-            return; // The setting being typed isn't valid; its error shows.
+            return; // What is being typed isn't valid; its error shows.
         }
         m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
     }
@@ -2743,6 +2832,13 @@ void Editor::UpdatePlayStatus()
         state->SetValue("data.play.selectedConfig", m_playSession.GetConfigPath());
         state->MarkDirty();
     }
+}
+
+bool Editor::IsObjectShown() const
+{
+    const auto view = m_reactiveUI->GetLuaState()->GetValue("data.activeView");
+    return m_selectedEntityId != ENTITY_NULL && !IsEffectsTabOpen() && view.is<std::string>() &&
+           view.as<std::string>() == "scene";
 }
 
 bool Editor::IsEffectsTabOpen() const
@@ -2991,6 +3087,15 @@ bool Editor::ApplyControlText()
     }
     m_sceneSession.EndEditGroup();
     return SetControl(control->key, *value);
+}
+
+bool Editor::ApplyTypedText()
+{
+    if (m_focusedInputField == "data.controls.text")
+    {
+        return ApplyControlText();
+    }
+    return m_focusedInputField != "data.objectName" || ApplyObjectName();
 }
 
 void Editor::PlaceCamera()

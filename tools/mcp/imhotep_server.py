@@ -301,6 +301,12 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
                            lambda session, handle: session.remove_object(handle, expected_revision))
 
     @register_session_tool(annotations=in_memory)
+    def rename_scene_object(session_id: str, object_handle: str, expected_revision: int, new_name: str) -> str:
+        """Rename an object. Lighting components that use it as their light follow; Lua code that looks it up by name does not. Refused for an object with a script, because both share one name. Undoable (the object gets a new handle each time its name changes); no disk write occurs."""
+        return object_edit(session_id, object_handle, expected_revision,
+                           lambda session, handle: session.rename_object(handle, expected_revision, new_name))
+
+    @register_session_tool(annotations=in_memory)
     def set_scene_component(session_id: str, object_handle: str, expected_revision: int,
                             component_type: str, fields: dict[str, str | int | float | bool | None]) -> str:
         """Add a component, or change fields on the object's existing one of that type. Types: RenderComponent (shader, model), LuaScript (script, optional shader/model, any other scalar settings), Lighting (shader, model, light = an earlier object's name). shader/model/script are paths under the resource root's shaders/, models/ and root. A null value removes a field. Undoable; no disk write occurs."""

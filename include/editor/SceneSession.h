@@ -49,6 +49,8 @@ public:
     bool Create(const std::string &name, bool discardEdits = false, const PreparePreview &prepare = {});
     bool AddObject(const std::string &name, const PreparePreview &prepare = {});
     bool RemoveObject(const std::string &name, const PreparePreview &prepare = {});
+    /// See SceneDocument::RenameObject. The renamed object gets a new handle; its own name changes nothing.
+    bool RenameObject(const std::string &name, const std::string &newName, const PreparePreview &prepare = {});
     /// See SceneDocument::SetComponent; a null field value removes that field.
     bool SetComponent(const std::string &name, const std::string &resourceRoot, const std::string &type,
                       const YAML::Node &fields, const PreparePreview &prepare = {});

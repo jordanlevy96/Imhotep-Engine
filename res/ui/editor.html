@@ -843,7 +843,7 @@
                 <div v-for="menu in data.menus" class="menu">
                     <div class="menu-item" v-bind:class="(data.openMenu == menu.id and 'open' or '') .. (data.hovered.menuItem == menu.id and ' hovered' or '')" @click="toggleMenu(menu.id)" @mouseenter="onMenuHover(menu.id)" @mouseleave="onMenuLeave">{{ menu.label }}</div>
                     <div v-if="data.openMenu == menu.id" class="menu-list">
-                        <div v-for="item in menu.items" class="menu-entry" v-bind:class="(item.needs and not data[item.needs[1]][item.needs[2]] and 'disabled' or '') .. (item.view == data.activeView and not item.action and not item.tab and ' current' or '') .. (data.hovered.menuItem == item.id and ' hovered' or '')" @click="runMenuItem(item.id)" @mouseenter="onMenuHover(item.id)" @mouseleave="onMenuLeave"><span class="menu-key">{{ item.key and data.commandKey .. '+' .. item.key or '' }}</span>{{ item.label }}</div>
+                        <div v-for="item in menu.items" class="menu-entry" v-bind:class="(item.needs and not data[item.needs[1]][item.needs[2]] and 'disabled' or '') .. (item.view == data.activeView and not item.action and not item.tab and ' current' or '') .. (data.hovered.menuItem == item.id and ' hovered' or '')" @click="runMenuItem(item.id)" @mouseenter="onMenuHover(item.id)" @mouseleave="onMenuLeave"><span class="menu-key">{{ item.key and data.commandKey .. '+' .. item.key or item.plainKey or '' }}</span>{{ item.label }}</div>
                     </div>
                 </div>
             </div>
@@ -980,6 +980,13 @@
                     <span class="inspector-header-name">{{ data.selectedEntityName }}</span>
                     <span class="inspector-header-id">#{{ data.selectedEntityId }}</span>
                 </div>
+                <div v-if="data.focusedField == 'data.objectName'">
+                    <div class="inspector-input focused" @click="focusInput('data.objectName')">{{ data.inspectorDisplay }}</div>
+                    <div v-if="data.scene.error ~= ''" class="ui-editor-error">{{ data.scene.error }}</div>
+                    <div class="hint">Press Enter to use it. A script that looks this object up by name needs the new name too.</div>
+                </div>
+                <div v-if="data.focusedField ~= 'data.objectName'" class="btn-row"><span class="btn" @click="editObjectName">Rename</span>
+                    <span class="btn danger" @click="deleteObject">Delete</span></div>
 
                 <div class="inspector-section">
                     <div class="inspector-section-header">

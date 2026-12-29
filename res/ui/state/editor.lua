@@ -4,7 +4,8 @@
 -- The menu bar. To add an item, add a line. Each item has a unique id, a label, and any of:
 --   action, arg  method to call, and its argument
 --   view, tab    view to switch to, and sidebar tab to show in it
---   key          shortcut to show (the key itself is handled in Editor::HandleEditorInput)
+--   key          shortcut to show, with Ctrl or Cmd (the key itself is handled in Editor::HandleEditorInput)
+--   plainKey     the same for a key that works alone
 --   needs        {group, field} under data that must be true, or the item is off
 local menus = {
     { id = "file", label = "File", items = {
@@ -17,6 +18,8 @@ local menus = {
     { id = "edit", label = "Edit", items = {
         { id = "undo", label = "Undo", action = "undoScene", key = "Z", needs = { "scene", "canUndo" } },
         { id = "redo", label = "Redo", action = "redoScene", key = "Y", needs = { "scene", "canRedo" } },
+        { id = "rename", label = "Rename object", action = "editObjectName", plainKey = "F2", view = "scene", needs = { "scene", "objectSelected" } },
+        { id = "delete", label = "Delete object", action = "deleteObject", plainKey = "Del", view = "scene", needs = { "scene", "objectSelected" } },
     } },
     { id = "view", label = "View", items = {
         { id = "viewScene", label = "Scene", view = "scene" },
@@ -70,6 +73,7 @@ return {
             name = "Scene",
             canUndo = false,
             canRedo = false,
+            objectSelected = false,
             objectName = "",
             script = "",
             shader = "",
@@ -114,6 +118,7 @@ return {
         firstEntity = 0,
         selectedEntityId = nil,
         selectedEntityName = "",
+        objectName = "",       -- the selected object's new name while it is typed
         inspector = {
             posX = "0",
             posY = "0",

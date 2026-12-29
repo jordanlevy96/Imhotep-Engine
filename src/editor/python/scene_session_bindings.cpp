@@ -102,6 +102,12 @@ PYBIND11_MODULE(imhotep_scene_session, module)
             Require(session, session.RemoveObject(RequireName(session, handle, revision)));
         }, py::arg("handle"), py::arg("expected_revision"),
            "Delete an object; raises RuntimeError on a stale handle/revision or when another object depends on it.")
+        .def("rename_object", [](SceneSession &session, const AuthoredObjectHandle &handle, uint64_t revision,
+                                 const std::string &newName)
+        {
+            Require(session, session.RenameObject(RequireName(session, handle, revision), newName));
+        }, py::arg("handle"), py::arg("expected_revision"), py::arg("new_name"),
+           "Rename an object, also where Lighting components name it as their light; it gets a new handle.")
         .def("set_component", [](SceneSession &session, const AuthoredObjectHandle &handle, uint64_t revision,
                                  const std::string &resourceRoot, const std::string &type, const py::dict &fields)
         {

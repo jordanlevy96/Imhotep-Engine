@@ -373,6 +373,54 @@ TEST_CASE_FIXTURE(AuthoringFixture, "Deleting an object undoes as one step")
     CHECK_MESSAGE(authoring.GetObjectHandle("lamp"), "undo did not restore the deleted object");
 }
 
+TEST_CASE_FIXTURE(AuthoringFixture, "Renaming an object takes the objects it lights along, and undoes as one step")
+{
+    YAML::Node lighting;
+    lighting["shader"] = "Basic.shader";
+    lighting["model"] = "cube.obj";
+    lighting["light"] = "lamp";
+    REQUIRE(authoring.SetComponent("crate", res, "Lighting", lighting));
+    const std::string before = YAML::Dump(authoring.Snapshot());
+    const uint64_t revision = authoring.GetRevision();
+    const size_t depth = authoring.GetUndoDepth();
+    for (const std::string wrong : {"crate", "", "two words", "9lives", "a/b"})
+    {
+        CAPTURE(wrong);
+        CHECK_FALSE(authoring.RenameObject("lamp", wrong));
+        CHECK_FALSE(authoring.GetError().empty());
+    }
+    CHECK_FALSE(authoring.RenameObject("missing", "other"));
+    CHECK_MESSAGE(authoring.RenameObject("lamp", "lamp"), "keeping the name is no mistake");
+    CHECK(authoring.GetRevision() == revision);
+    CHECK(authoring.GetUndoDepth() == depth);
+
+    REQUIRE(authoring.RenameObject("lamp", "street_lamp"));
+    CHECK(authoring.GetUndoDepth() == depth + 1);
+    const auto objects = authoring.Snapshot()["scene"]["objects"];
+    CHECK_MESSAGE(objects[0]["name"].as<std::string>() == "street_lamp", "the object must keep its place in the list");
+    CHECK(objects[1]["components"][0]["light"].as<std::string>() == "street_lamp");
+    CHECK_FALSE(authoring.GetObjectHandle("lamp"));
+    CHECK(authoring.GetObjectHandle("street_lamp"));
+    REQUIRE(authoring.Undo());
+    CHECK(YAML::Dump(authoring.Snapshot()) == before);
+    REQUIRE(authoring.Redo());
+    CHECK(authoring.GetObjectHandle("street_lamp"));
+}
+
+TEST_CASE_FIXTURE(AuthoringFixture, "An object keeps the name of the script it runs")
+{
+    YAML::Node script;
+    script["script"] = "scripts/crate.lua";
+    REQUIRE(authoring.SetComponent("crate", res, "LuaScript", script));
+    CHECK_FALSE(authoring.RenameObject("crate", "box"));
+    CHECK(authoring.GetError() == doctest::Contains("crate.lua"));
+
+    // A scene whose names don't match, which the game refuses to load, can be put right.
+    WriteFile(scenePath, "scene:\n  objects:\n    - name: box\n      components: [{type: LuaScript, script: scripts/crate.lua}]\n");
+    REQUIRE(authoring.Open(scenePath.string(), true));
+    CHECK(authoring.RenameObject("box", "crate"));
+}
+
 // For external clients, such as the MCP server.
 TEST_CASE_FIXTURE(AuthoringFixture, "Handles resolve only at the current revision")
 {

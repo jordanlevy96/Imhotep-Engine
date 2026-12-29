@@ -100,14 +100,32 @@ namespace
             Settle();
         }
 
-        /// Opens a copy of VaporQube's scene and selects one of its objects.
-        void OpenVaporQube(const std::filesystem::path &path, const std::string &object)
+        /// Copies a scene to a file of the test's own and opens that.
+        void OpenCopy(const std::filesystem::path &path, const std::string &scene)
         {
-            std::filesystem::copy_file("../res/games/vaporqube/scenes/Scene.yaml", path);
+            std::filesystem::copy_file(scene, path);
             State()->SetValue("data.scene.path", path.string());
             Click("openScene");
             REQUIRE(Get<std::string>("data.scene.currentPath") == path.string());
+        }
+
+        /// Opens a copy of VaporQube's scene and selects one of its objects.
+        void OpenVaporQube(const std::filesystem::path &path, const std::string &object)
+        {
+            OpenCopy(path, "../res/games/vaporqube/scenes/Scene.yaml");
             Select(object);
+        }
+
+        /// The object list, in order, with a space after each name.
+        std::string Names() const
+        {
+            std::string names;
+            const auto entities = Get<sol::table>("data.entities");
+            for (size_t i = 1; i <= entities.size(); ++i)
+            {
+                names += entities[i]["name"].get<std::string>() + " ";
+            }
+            return names;
         }
 
         void Select(const std::string &object)
@@ -178,10 +196,7 @@ namespace
         /// Leaves an unsaved change in a scene file of the test's own.
         void EditCopyOfScene(const std::filesystem::path &path)
         {
-            std::filesystem::copy_file("../res/scenes/EditorTest.yaml", path);
-            State()->SetValue("data.scene.path", path.string());
-            Click("openScene");
-            REQUIRE(Get<std::string>("data.scene.currentPath") == path.string());
+            OpenCopy(path, "../res/scenes/EditorTest.yaml");
             Click("setSceneSidebarTab('modules')");
             Click("toggleSceneStrict");
             REQUIRE(Get<bool>("data.scene.dirty"));
@@ -538,6 +553,107 @@ TEST_CASE_FIXTURE(EditorWindow, "Settings can be chosen, typed and scrolled")
     Select("light");
     CHECK(Get<std::string>("data.scene.assignmentMode") == "mesh");
     CHECK(Has("assignSceneMesh"));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The selected object can be deleted and brought back")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    OpenCopy(path, "../res/scenes/EditorTest.yaml");
+    const std::string all = Picture();
+    Key("DELETE");
+    CHECK_MESSAGE(Names() == "Light Cube1 Cube2 Cube3 ", "with nothing selected, there is nothing to delete");
+
+    const std::vector<std::string> ways = {"button", "menu", "DELETE", "BACKSPACE"};
+    for (const std::string &way : ways)
+    {
+        CAPTURE(way);
+        Select("Cube2");
+        if (way == "button")
+        {
+            Click("deleteObject");
+        }
+        else if (way == "menu")
+        {
+            Click("toggleMenu(\"edit\")");
+            Click("runMenuItem(\"delete\")");
+        }
+        else
+        {
+            Key(way);
+        }
+        CHECK(Names() == "Light Cube1 Cube3 ");
+        CHECK(Get<std::string>("data.selectedEntityName").empty());
+        CHECK((way != "button" || Picture() != all));
+        Key("Z", InputMods::Control);
+        CHECK(Names() == "Light Cube1 Cube2 Cube3 ");
+        CHECK_MESSAGE(Get<std::string>("data.selectedEntityName") == "Cube2", "undo must show what it brought back");
+    }
+
+    // The keys belong to a text field while one is open.
+    Click("focusInput('data.inspector.posX')");
+    Key("BACKSPACE");
+    Key("DELETE");
+    CHECK(Names() == "Light Cube1 Cube2 Cube3 ");
+    Type("7");
+    Key("ESCAPE");
+    CHECK_MESSAGE(open, "Escape leaves the field, not the editor");
+    CHECK(Get<std::string>("data.focusedField").empty());
+
+    // A lamp that others use stays, and the editor says who needs it.
+    Select("Light");
+    Click("deleteObject");
+    CHECK(Names() == "Light Cube1 Cube2 Cube3 ");
+    CHECK(Get<std::string>("data.scene.error") == doctest::Contains("'Cube1' uses 'Light' as its light"));
+
+    Select("Cube3");
+    Click("deleteObject");
+    Click("saveScene");
+    CHECK(ReadFile(path) != doctest::Contains("Cube3"));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The selected object can be renamed, and stays selected through undo")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    OpenCopy(path, "../res/scenes/EditorTest.yaml");
+    const auto rename = [&](const std::string &name)
+    {
+        Key("A", InputMods::Control);
+        Type(name);
+        Key("ENTER");
+    };
+    Select("Light");
+    Key("F2");
+    REQUIRE(Get<std::string>("data.focusedField") == "data.objectName");
+    rename("Cube1");
+    CHECK(Get<std::string>("data.scene.error") == doctest::Contains("already exists"));
+    CHECK_MESSAGE(Get<std::string>("data.focusedField") == "data.objectName", "a refused name can be corrected");
+    rename("Lamp");
+    CHECK(Names() == "Lamp Cube1 Cube2 Cube3 ");
+    CHECK(Get<std::string>("data.selectedEntityName") == "Lamp");
+    CHECK(Get<std::string>("data.scene.error").empty());
+    Key("Z", InputMods::Control);
+    CHECK(Get<std::string>("data.selectedEntityName") == "Light");
+    Key("Y", InputMods::Control);
+    CHECK(Get<std::string>("data.selectedEntityName") == "Lamp");
+
+    // Save takes a name that is still being typed, as it takes a setting. Escape forgets it.
+    Click("editObjectName");
+    Type("2");
+    Click("saveScene");
+    CHECK(ReadFile(path) == doctest::Contains("light: Lamp2"));
+    Click("toggleMenu(\"edit\")");
+    Click("runMenuItem(\"rename\")");
+    Type("3");
+    Key("ESCAPE");
+    CHECK(Get<std::string>("data.selectedEntityName") == "Lamp2");
+    CHECK_FALSE(Get<bool>("data.scene.dirty"));
+
+    OpenVaporQube(folder.Path() / "VaporQube.yaml", "GameGrid");
+    Click("editObjectName");
+    rename("Board");
+    CHECK(Get<std::string>("data.scene.error") == doctest::Contains("GameGrid.lua"));
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "The sky and ground leave with their scene")

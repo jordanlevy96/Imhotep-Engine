@@ -62,7 +62,8 @@ async def main():
                     "inspect_scene", "check_scene", "list_resources", "open_edit_session", "inspect_edit_session",
                     "set_scene_position", "undo_scene_position", "close_edit_session",
                     "undo_scene_edit", "redo_scene_edit", "create_edit_session", "add_scene_object",
-                    "delete_scene_object", "set_scene_component", "remove_scene_component", "save_edit_session",
+                    "delete_scene_object", "rename_scene_object", "set_scene_component", "remove_scene_component",
+                    "save_edit_session",
                     "add_scene_effect", "use_scene_effect_preset", "set_scene_effect", "move_scene_effect", "remove_scene_effect",
                 }
                 assert tool_map["inspect_scene"].annotations.readOnlyHint is True
@@ -73,7 +74,8 @@ async def main():
                 assert tool_map["redo_scene_edit"].annotations.readOnlyHint is False
                 assert tool_map["close_edit_session"].annotations.destructiveHint is True
                 assert tool_map["save_edit_session"].annotations.destructiveHint is True
-                for name in ("add_scene_object", "delete_scene_object", "set_scene_component", "remove_scene_component"):
+                for name in ("add_scene_object", "delete_scene_object", "rename_scene_object", "set_scene_component",
+                             "remove_scene_component"):
                     assert tool_map[name].annotations.readOnlyHint is False, name
 
                 valid = await client.call_tool("inspect_scene", {"scene_path": "res/scenes/valid.yaml"})
@@ -242,6 +244,15 @@ async def main():
                     "session_id": authored_id, "object_handle": handle_of(state, "lamp"),
                     "expected_revision": state["revision"]})
                 assert lamp_in_use.isError
+                state = await call("rename_scene_object", session_id=authored_id, object_handle=handle_of(state, "lamp"),
+                                   expected_revision=state["revision"], new_name="street_lamp")
+                shown = await call("inspect_edit_session", session_id=authored_id)
+                assert "light: street_lamp" in shown["scene_yaml"]
+                taken = await client.call_tool("rename_scene_object", {
+                    "session_id": authored_id, "object_handle": handle_of(state, "street_lamp"),
+                    "expected_revision": state["revision"], "new_name": "crate"})
+                assert taken.isError and "already exists" in taken.content[0].text
+                state = await call("undo_scene_edit", session_id=authored_id, expected_revision=state["revision"])
                 state = await call("remove_scene_component", session_id=authored_id, object_handle=crate,
                                    expected_revision=state["revision"], component_type="Lighting")
                 before_delete = (await call("inspect_edit_session", session_id=authored_id))["scene_yaml"]

@@ -98,6 +98,8 @@ private:
     bool IsQuitDialogOpen() const;
     /// A menu or dialog is drawn over the scene viewport, so clicks there belong to it.
     bool IsOverlayOpen() const;
+    /// An object is selected and the inspector shows it.
+    bool IsObjectShown() const;
     void SelectEntity(EntityID entityId);
     /// Selects what someone clicked on, and shows it in the inspector.
     void PickEntity(EntityID entityId);
@@ -112,6 +114,11 @@ private:
     void OpenSceneDocument(bool discardEdits = false);
     void CreateSceneDocument(bool discardEdits = false);
     void AddSceneObject();
+    void DeleteSelectedObject();
+    /// Opens the selected object's name for typing.
+    void EditObjectName();
+    /// Takes over the typed name. False when the scene refuses it, which leaves the field open.
+    bool ApplyObjectName();
     void AssignSceneComponent(bool luaScript);
     /// Lists the settings the inspector shows: those of the selected effect, or of the selected object's script.
     void UpdateControls();
@@ -136,6 +143,8 @@ private:
     void EndControlDrag();
     /// Takes over the text typed into a setting. False when it isn't valid, which leaves the field open.
     bool ApplyControlText();
+    /// Takes over text that waits for Enter: a setting's or an object's name. False when it isn't valid.
+    bool ApplyTypedText();
     /// Puts the camera where the scene file wants the editor to look from.
     void PlaceCamera();
     // Swap authored preview entities only after the session accepts the candidate.

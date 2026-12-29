@@ -687,6 +687,16 @@ bool SceneSession::RemoveObject(const std::string &name, const PreparePreview &p
     return Edit([&](SceneDocument &document) { return document.RemoveObject(name); }, prepare);
 }
 
+bool SceneSession::RenameObject(const std::string &name, const std::string &newName, const PreparePreview &prepare)
+{
+    if (name == newName && m_objectHandles.count(name) > 0)
+    {
+        m_error.clear();
+        return true;
+    }
+    return Edit([&](SceneDocument &document) { return document.RenameObject(name, newName); }, prepare);
+}
+
 bool SceneSession::SetComponent(const std::string &name, const std::string &resourceRoot, const std::string &type,
                                 const YAML::Node &fields, const PreparePreview &prepare)
 {

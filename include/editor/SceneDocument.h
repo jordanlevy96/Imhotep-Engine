@@ -33,6 +33,9 @@ public:
     bool AddObject(const std::string &name);
     /// Refuses while another object's Lighting component names this object as its light.
     bool RemoveObject(const std::string &name);
+    /// Lighting components that name the object as their light follow. Refuses while the object runs a script, which has
+    /// to have its object's name.
+    bool RenameObject(const std::string &name, const std::string &newName);
 
     /// Component types SetComponent can author: RenderComponent, LuaScript, Lighting.
     static const std::vector<std::string> &AuthorableComponentTypes();

@@ -6,11 +6,19 @@ The editor loads `res/conf/editor_settings.yaml` and opens a saved scene through
 
 ## Scene authoring and play
 
-The Scene view can create, open, and save scene YAML. It supports adding objects, editing position and scale, assigning render components or Lua scripts, changing script settings, configuring scene modules and capabilities, and saving a scene to a selected path. The editor keeps edits in a scene session and reports validation and save errors in its UI.
+The Scene view can create, open, and save scene YAML. It supports adding, renaming and deleting objects, editing position and scale, assigning render components or Lua scripts, changing script settings, configuring scene modules and capabilities, and saving a scene to a selected path. The editor keeps edits in a scene session and reports validation and save errors in its UI.
 
 The Game view can select an existing game configuration and play the saved scene in a separate process. The editor tracks and stops the process it starts. Runtime gameplay uses its own registry and Lua state; unsaved editor changes do not become the runtime scene.
 
 `imhotep-editor --scene <file.yaml>` opens that scene at the start.
+
+## Renaming and deleting objects
+
+Select an object and use the buttons under its name, the Edit menu, or a key: F2 renames, Delete (or Backspace, the delete key of a Mac) deletes. Enter takes the new name, Esc forgets it. Each is one undo step, and undo selects what it brings back.
+
+- A new name also goes to the `Lighting` components that use the object as their light. Lua code that looks the object up with `GetEntityByName` needs the change by hand.
+- An object with a script can't be renamed, because the game finds the script's table by the object's name.
+- An object that others use as their light can't be deleted. The error names one that does.
 
 ## Script settings
 
@@ -40,7 +48,7 @@ The inspector's Effects tab (also Tools > Screen effects) lists what happens to 
 
 The menu bar is data: `menus` at the top of `res/ui/state/editor.lua`. Most items run the same method as a button. Shortcut keys are in `Editor::HandleEditorInput`.
 
-Closing with unsaved changes (window button, Esc, Ctrl/Cmd+Q or File > Quit) asks: Save and quit, Quit without saving, or Cancel. A failed save keeps the editor open and shows why. Esc first closes an open menu.
+Closing with unsaved changes (window button, Esc, Ctrl/Cmd+Q or File > Quit) asks: Save and quit, Quit without saving, or Cancel. A failed save keeps the editor open and shows why. Esc first closes an open menu or leaves the text field.
 
 Side panels take at most 38% of the window's width each. The mouse wheel over the left one scrolls the object list.
 

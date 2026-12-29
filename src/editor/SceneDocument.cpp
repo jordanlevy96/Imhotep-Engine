@@ -238,6 +238,9 @@ bool SceneDocument::Save(const std::string &path)
 
 namespace
 {
+    const char *const kObjectNameRule =
+        "Open a scene and use an object name containing letters, digits or underscores, starting with a letter or underscore.";
+
     bool IsObjectName(const std::string &name)
     {
         if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name[0])) || name[0] == '_'))
@@ -332,7 +335,7 @@ bool SceneDocument::AddObject(const std::string &name)
 {
     if (!m_loaded || !IsObjectName(name))
     {
-        m_error = "Open a scene and use an object name containing letters, digits or underscores, starting with a letter or underscore.";
+        m_error = kObjectNameRule;
         return false;
     }
     for (const auto &object : m_scene["scene"]["objects"])
@@ -639,6 +642,57 @@ bool SceneDocument::RemoveObject(const std::string &name)
         }
     }
     m_scene["scene"]["objects"] = kept;
+    m_dirty = true;
+    m_error.clear();
+    return true;
+}
+
+bool SceneDocument::RenameObject(const std::string &name, const std::string &newName)
+{
+    if (!m_loaded || !IsObjectName(newName))
+    {
+        m_error = kObjectNameRule;
+        return false;
+    }
+    const long index = FindObjectIndex(m_scene, name);
+    if (index < 0)
+    {
+        m_error = "Authored object not found: " + name;
+        return false;
+    }
+    if (name == newName)
+    {
+        m_error.clear();
+        return true;
+    }
+    if (FindObjectIndex(m_scene, newName) >= 0)
+    {
+        m_error = "An object named '" + newName + "' already exists.";
+        return false;
+    }
+    auto renamed = m_scene["scene"]["objects"][static_cast<std::size_t>(index)];
+    for (const auto &component : renamed["components"])
+    {
+        const auto type = component["type"].as<std::string>("");
+        const std::filesystem::path script = component["script"].as<std::string>("");
+        if (type == "PythonScript" || (type == "LuaScript" && script.stem() != newName))
+        {
+            m_error = "'" + name + "' runs the script " + script.filename().string() +
+                      ", and an object and its script share one name, so it can't be renamed here.";
+            return false;
+        }
+    }
+    renamed["name"] = newName;
+    for (auto object : m_scene["scene"]["objects"])
+    {
+        for (auto component : object["components"])
+        {
+            if (component["type"].as<std::string>("") == "Lighting" && component["light"].as<std::string>("") == name)
+            {
+                component["light"] = newName;
+            }
+        }
+    }
     m_dirty = true;
     m_error.clear();
     return true;
