@@ -73,6 +73,12 @@ PYBIND11_MODULE(imhotep_scene_session, module)
 {
     module.doc() = "Thin Python bindings for Imhotep's authored SceneSession";
 
+    // A plain path to res/ still works wherever resource_root is asked for.
+    py::class_<ResourceFolders>(module, "ResourceFolders",
+                                "Where files are looked up: in a game's own folder, then in the engine's res/.")
+        .def(py::init<const std::string &>(), py::arg("engine"))
+        .def(py::init<const std::string &, const std::string &>(), py::arg("game"), py::arg("engine"));
+    py::implicitly_convertible<py::str, ResourceFolders>();
     py::class_<AuthoredObjectHandle>(module, "AuthoredObjectHandle",
                                      "Opaque handle scoped to one SceneSession document.");
     py::class_<SceneSession>(module, "SceneSession",
@@ -109,10 +115,10 @@ PYBIND11_MODULE(imhotep_scene_session, module)
         }, py::arg("handle"), py::arg("expected_revision"), py::arg("new_name"),
            "Rename an object, also where Lighting components name it as their light; it gets a new handle.")
         .def("set_component", [](SceneSession &session, const AuthoredObjectHandle &handle, uint64_t revision,
-                                 const std::string &resourceRoot, const std::string &type, const py::dict &fields)
+                                 const ResourceFolders &resources, const std::string &type, const py::dict &fields)
         {
             const auto componentFields = ToFields(fields);
-            Require(session, session.SetComponent(RequireName(session, handle, revision), resourceRoot, type,
+            Require(session, session.SetComponent(RequireName(session, handle, revision), resources, type,
                                                   componentFields));
         }, py::arg("handle"), py::arg("expected_revision"), py::arg("resource_root"), py::arg("component_type"),
            py::arg("fields"),
@@ -132,16 +138,16 @@ PYBIND11_MODULE(imhotep_scene_session, module)
             }
             return effects;
         }, "Screen effects in drawing order, as (name, enabled) pairs.")
-        .def("add_effect", [](SceneSession &session, uint64_t revision, const std::string &resourceRoot,
+        .def("add_effect", [](SceneSession &session, uint64_t revision, const ResourceFolders &resources,
                               const std::string &name)
         {
-            Require(session, session.CheckRevision(revision) && session.AddEffect(resourceRoot, name));
+            Require(session, session.CheckRevision(revision) && session.AddEffect(resources, name));
         }, py::arg("expected_revision"), py::arg("resource_root"), py::arg("name"),
            "Add a screen effect to the end of the list; raises RuntimeError when it has no usable shader.")
-        .def("use_effect_preset", [](SceneSession &session, uint64_t revision, const std::string &resourceRoot,
+        .def("use_effect_preset", [](SceneSession &session, uint64_t revision, const ResourceFolders &resources,
                                      const std::string &preset, bool replace)
         {
-            Require(session, session.CheckRevision(revision) && session.UseEffectPreset(resourceRoot, preset, replace));
+            Require(session, session.CheckRevision(revision) && session.UseEffectPreset(resources, preset, replace));
         }, py::arg("expected_revision"), py::arg("resource_root"), py::arg("preset"), py::arg("replace"),
            "Copy a preset's effects to the end of the list, or in place of what is there.")
         .def("remove_effect", [](SceneSession &session, uint64_t revision, size_t index)
@@ -153,11 +159,11 @@ PYBIND11_MODULE(imhotep_scene_session, module)
             Require(session, session.CheckRevision(revision) && session.MoveEffect(index, to));
         }, py::arg("expected_revision"), py::arg("index"), py::arg("to"),
            "Move a screen effect so that it ends up at place `to`.")
-        .def("set_effect", [](SceneSession &session, uint64_t revision, const std::string &resourceRoot, size_t index,
+        .def("set_effect", [](SceneSession &session, uint64_t revision, const ResourceFolders &resources, size_t index,
                               const py::dict &fields)
         {
             const auto effectFields = ToFields(fields);
-            Require(session, session.CheckRevision(revision) && session.SetEffect(resourceRoot, index, effectFields));
+            Require(session, session.CheckRevision(revision) && session.SetEffect(resources, index, effectFields));
         }, py::arg("expected_revision"), py::arg("resource_root"), py::arg("index"), py::arg("fields"),
            "Change `enabled` or settings of a screen effect (None goes back to the shader's own value).")
         .def("save", [](SceneSession &session, uint64_t revision, const std::string &path)

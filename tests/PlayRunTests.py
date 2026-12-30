@@ -112,6 +112,37 @@ def test_scenes_made_for_one_case() -> None:
         require(code == 1 and "defines no global table named 'Mover'" in report, report)
 
 
+def test_game_in_its_own_folder() -> None:
+    with tempfile.TemporaryDirectory(prefix="imhotep-play-test-") as temporary:
+        folder = Path(temporary) / "my game"
+        shutil.copytree(resources.parent / "examples/game-folder", folder)
+        before = {path: path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+        code, report = play("--game", str(folder), "--play", "60")
+        require(code == 0 and report.endswith("result: OK, 60 of 60 ticks, 0 errors, 0 warnings\n"), report)
+        require(play("--game", os.path.relpath(folder, build), "--play", "60")[1] == report, "a relative folder plays differently")
+
+        # Its own script goes before the engine's of the same name, which still loads without the folder.
+        own = folder / "scripts/tests/PlayTestMover.lua"
+        own.parent.mkdir()
+        own.write_text("PlayTestMover = {}\nfunction PlayTestMover:ready()\n"
+                       "    log_info(GameManager.conf:findResource('shaders/Stripes.shader'))\n"
+                       "    log_info(GameManager.conf:findResource('shaders/Basic.shader'))\nend\n")
+        code, report = play("--game", str(folder), "--play", "5", scene="scenes/tests/Play.yaml")
+        found = folder.resolve().as_posix() + "/shaders/Stripes.shader"
+        require(code == 0 and found in report and "../res/shaders/Basic.shader" in report, report)
+        require("pairs() order" in play("--play", "5", scene="scenes/tests/Play.yaml")[1], "the engine's own script is gone")
+        shutil.rmtree(own.parent)
+        require({path: path.read_bytes() for path in folder.rglob("*") if path.is_file()} == before,
+                "playing changed the game's folder")
+
+        (folder / "shaders/Stripes.shader").unlink()
+        code, report = play("--game", str(folder), "--play", "5")
+        require(code == 1 and "object 'Spinner'" in report and found in report, report)
+        (folder / "conf/settings.yaml").unlink()
+        code, report = play("--game", str(folder), "--play", "5")
+        require(code == 2 and report == "", report)
+
+
 def test_bad_arguments() -> None:
     for arguments in (["--play"], ["--play", "0"], ["--play", "216001"], ["--play", "ten"], ["--play", "5", "--play-seed", "-1"],
                       ["--play-seed", "3"], ["--play", "5", "--smoke-test"],
@@ -123,7 +154,7 @@ def test_bad_arguments() -> None:
 def main() -> int:
     for test in (test_bad_arguments, test_clean_run_repeats, test_vaporqube_repeats,
                  test_script_error_is_located_and_contained, test_load_failures_are_reported,
-                 test_scenes_made_for_one_case):
+                 test_scenes_made_for_one_case, test_game_in_its_own_folder):
         test()
     print("Play run tests passed")
     return 0

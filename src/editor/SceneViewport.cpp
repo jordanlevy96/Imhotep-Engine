@@ -333,8 +333,7 @@ void SceneViewport::Resize(int width, int height)
     m_width = width;
     m_height = height;
 
-    // Update camera perspective
-    m_camera->SetPerspective(m_camera->fov, static_cast<float>(width), static_cast<float>(height));
+    m_camera->SetViewport(static_cast<float>(width), static_cast<float>(height));
 
     // Recreate pick framebuffer
     DeleteFramebuffer();

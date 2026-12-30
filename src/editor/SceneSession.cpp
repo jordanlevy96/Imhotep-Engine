@@ -570,28 +570,28 @@ bool SceneSession::AddObject(const std::string &name, const PreparePreview &prep
     return Edit([&](SceneDocument &document) { return document.AddObject(name); }, prepare);
 }
 
-bool SceneSession::AssignRenderComponent(const std::string &name, const std::string &resourceRoot,
+bool SceneSession::AssignRenderComponent(const std::string &name, const ResourceFolders &resources,
                                         const std::string &shader, const std::string &model, const PreparePreview &prepare)
 {
     return Edit([&](SceneDocument &document)
     {
-        return document.AssignRenderComponent(name, resourceRoot, shader, model);
+        return document.AssignRenderComponent(name, resources, shader, model);
     }, prepare);
 }
 
-bool SceneSession::AssignLuaScript(const std::string &name, const std::string &resourceRoot,
+bool SceneSession::AssignLuaScript(const std::string &name, const ResourceFolders &resources,
                                   const std::string &script, const std::string &shader, const std::string &model,
                                   const PreparePreview &prepare)
 {
     return Edit([&](SceneDocument &document)
     {
-        return document.AssignLuaScript(name, resourceRoot, script, shader, model);
+        return document.AssignLuaScript(name, resources, script, shader, model);
     }, prepare);
 }
 
-bool SceneSession::SetModules(const std::string &resourceRoot, const std::vector<std::string> &scripts)
+bool SceneSession::SetModules(const ResourceFolders &resources, const std::vector<std::string> &scripts)
 {
-    return Edit([&](SceneDocument &document) { return document.SetModules(resourceRoot, scripts); }, {});
+    return Edit([&](SceneDocument &document) { return document.SetModules(resources, scripts); }, {});
 }
 
 bool SceneSession::SetCapability(const std::string &name, bool enabled)
@@ -604,7 +604,7 @@ bool SceneSession::SetStrictMode(bool enabled)
     return Edit([&](SceneDocument &document) { return document.SetStrictMode(enabled); }, {});
 }
 
-bool SceneSession::SetScriptField(const std::string &name, const std::string &resourceRoot, const std::string &key,
+bool SceneSession::SetScriptField(const std::string &name, const ResourceFolders &resources, const std::string &key,
                                   const std::optional<std::string> &value)
 {
     if (key.empty() || key == "type" || key == "script")
@@ -621,18 +621,18 @@ bool SceneSession::SetScriptField(const std::string &name, const std::string &re
     fields[key] = value ? YAML::Node(*value) : YAML::Node(YAML::NodeType::Null);
     return Edit([&](SceneDocument &document)
     {
-        return document.SetComponent(name, resourceRoot, "LuaScript", fields);
+        return document.SetComponent(name, resources, "LuaScript", fields);
     }, {}, name + "/script/" + key);
 }
 
-bool SceneSession::AddEffect(const std::string &resourceRoot, const std::string &name)
+bool SceneSession::AddEffect(const ResourceFolders &resources, const std::string &name)
 {
-    return Edit([&](SceneDocument &document) { return document.AddEffect(resourceRoot, name); }, {});
+    return Edit([&](SceneDocument &document) { return document.AddEffect(resources, name); }, {});
 }
 
-bool SceneSession::UseEffectPreset(const std::string &resourceRoot, const std::string &id, bool replace)
+bool SceneSession::UseEffectPreset(const ResourceFolders &resources, const std::string &id, bool replace)
 {
-    return Edit([&](SceneDocument &document) { return document.UseEffectPreset(resourceRoot, id, replace); }, {});
+    return Edit([&](SceneDocument &document) { return document.UseEffectPreset(resources, id, replace); }, {});
 }
 
 bool SceneSession::RemoveEffect(size_t index)
@@ -645,10 +645,10 @@ bool SceneSession::MoveEffect(size_t index, size_t to)
     return Edit([&](SceneDocument &document) { return document.MoveEffect(index, to); }, {});
 }
 
-bool SceneSession::SetEffect(const std::string &resourceRoot, size_t index, const YAML::Node &fields)
+bool SceneSession::SetEffect(const ResourceFolders &resources, size_t index, const YAML::Node &fields)
 {
     auto probe = m_document.Clone();
-    if (probe.SetEffect(resourceRoot, index, fields) && YAML::Dump(probe.Snapshot()) == YAML::Dump(m_document.Snapshot()))
+    if (probe.SetEffect(resources, index, fields) && YAML::Dump(probe.Snapshot()) == YAML::Dump(m_document.Snapshot()))
     {
         m_error.clear();
         return true;
@@ -658,7 +658,7 @@ bool SceneSession::SetEffect(const std::string &resourceRoot, size_t index, cons
     {
         mergeKey = "effects/" + std::to_string(index) + "/" + fields.begin()->first.as<std::string>();
     }
-    return Edit([&](SceneDocument &document) { return document.SetEffect(resourceRoot, index, fields); }, {}, mergeKey);
+    return Edit([&](SceneDocument &document) { return document.SetEffect(resources, index, fields); }, {}, mergeKey);
 }
 
 bool SceneSession::SetEnvironment(const std::string &setting,
@@ -671,6 +671,24 @@ bool SceneSession::SetEnvironment(const std::string &setting,
         return true;
     }
     return Edit([&](SceneDocument &document) { return document.SetEnvironment(fields); }, {}, "environment/" + setting);
+}
+
+bool SceneSession::SetCamera(const std::optional<SceneCamera> &camera)
+{
+    EndEditGroup();
+    return Edit([&](SceneDocument &document) { return document.SetCamera(camera); }, {});
+}
+
+std::optional<SceneCamera> SceneSession::GetCamera() const
+{
+    try
+    {
+        return SceneCamera::FromScene(m_document.Snapshot());
+    }
+    catch (const YAML::Exception &)
+    {
+        return std::nullopt;
+    }
 }
 
 std::vector<SceneEffect> SceneSession::GetEffects() const
@@ -729,12 +747,12 @@ bool SceneSession::RenameObject(const std::string &name, const std::string &newN
     return Edit([&](SceneDocument &document) { return document.RenameObject(name, newName); }, prepare);
 }
 
-bool SceneSession::SetComponent(const std::string &name, const std::string &resourceRoot, const std::string &type,
+bool SceneSession::SetComponent(const std::string &name, const ResourceFolders &resources, const std::string &type,
                                 const YAML::Node &fields, const PreparePreview &prepare)
 {
     return Edit([&](SceneDocument &document)
     {
-        return document.SetComponent(name, resourceRoot, type, fields);
+        return document.SetComponent(name, resources, type, fields);
     }, prepare);
 }
 

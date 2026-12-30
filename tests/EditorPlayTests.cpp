@@ -23,11 +23,11 @@ namespace
     std::string g_binary;
 
     /// Stand-in for the game: exercises real spawn, arguments, environment and working directory.
-    int RunFakeRuntime(const char *configPath)
+    int RunFakeRuntime(const char *configPath, const char *game = nullptr)
     {
         const auto config = YAML::LoadFile(configPath);
         if (std::getenv("USER_SETTINGS_PATH")) return 91;
-        const auto scenePath = fs::path("../res") / config["game"]["scenePath"].as<std::string>();
+        const auto scenePath = fs::path(game ? game : "../res") / config["game"]["scenePath"].as<std::string>();
         if (!fs::exists(scenePath)) return 92;
         if (config["game"]["custom"].as<std::string>() != "preserved") return 93;
         const auto scene = YAML::LoadFile(scenePath.string());
@@ -99,6 +99,10 @@ int main(int argc, char **argv)
     {
         return RunFakeRuntime(argv[2]);
     }
+    if (argc == 5 && std::string(argv[1]) == "--config" && std::string(argv[3]) == "--game")
+    {
+        return RunFakeRuntime(argv[2], argv[4]);
+    }
     g_binary = fs::absolute(argv[0]).string();
     return doctest::Context(argc, argv).run();
 }
@@ -146,6 +150,29 @@ TEST_CASE_FIXTURE(PlayFixture, "Play runs the game on the authored scene and rep
                   "Play config did not target the authored copy");
     CHECK_MESSAGE(ReadFile(scene) == authored, "normal Play exit changed authored scene");
     CHECK_MESSAGE(std::getenv("USER_SETTINGS_PATH") != nullptr, "parent environment changed");
+}
+
+TEST_CASE_FIXTURE(PlayFixture, "Play runs a game from its own folder, with the rest from res/")
+{
+    const fs::path game = root / "game";
+    fs::create_directories(game / "conf");
+    fs::create_directories(game / "scenes");
+    WriteFile(game / "conf/settings.yaml", Config("Test")); // Its HUD files are in res/.
+    fs::rename(scene, game / "scenes/Main.yaml");
+    const ResourceFolders folders(game.string(), resources);
+    REQUIRE_MESSAGE(session.SelectConfig(folders, ResourceFolders::GameConfig), session.GetStatus());
+    CHECK(session.IsSelected(folders, ResourceFolders::GameConfig));
+    CHECK_MESSAGE(!session.IsSelected(resources, ResourceFolders::GameConfig), "another game's config counts as selected");
+    CHECK_MESSAGE(!session.Start(referenceScene.string(), false, g_binary, build), "a scene from elsewhere played");
+    CHECK(session.GetStatus() == doctest::Contains("Save the scene in its game's folder"));
+    REQUIRE_MESSAGE(session.Start((game / "scenes/Main.yaml").string(), false, g_binary, build), session.GetStatus());
+    for (int i = 0; i < 200 && session.IsRunning(); ++i)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        session.Poll();
+    }
+    CHECK_MESSAGE(session.GetStatus() == doctest::Contains("code 7"), session.GetStatus());
+    CHECK_MESSAGE(fs::path(session.GetLogPath()).parent_path().parent_path() == fs::canonical(build), "Play wrote into the game's folder");
 }
 
 TEST_CASE_FIXTURE(PlayFixture, "Stop ends a running game and leaves the source files alone")

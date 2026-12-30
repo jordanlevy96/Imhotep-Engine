@@ -104,7 +104,8 @@ def shorten_log(log: str, max_lines: int) -> str:
 
 
 def register_feedback_tools(server: FastMCP, editor_socket: Path | None = None,
-                            game_binary: Path | None = None, resource_root: Path | None = None) -> None:
+                            game_binary: Path | None = None, resource_root: Path | None = None,
+                            game_root: Path | None = None) -> None:
     """Add the feedback tools whose source is configured.
 
     Args:
@@ -113,6 +114,7 @@ def register_feedback_tools(server: FastMCP, editor_socket: Path | None = None,
         game_binary: The imhotep executable (run from its own folder, like Play); adds play_scene
             and capture_game_frame.
         resource_root: Resource root that scene_path is relative to; required with game_binary.
+        game_root: Folder of a game that has its own: the game to run, and where scene_path is looked up first.
     """
     read_only = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=False,
                                 openWorldHint=False)
@@ -139,6 +141,7 @@ def register_feedback_tools(server: FastMCP, editor_socket: Path | None = None,
     if game_binary is not None:
         if resource_root is None:
             raise ValueError("the game tools need the resource root")
+        game_argument = [] if game_root is None else ["--game", str(game_root)]
 
         @server.tool(annotations=read_only)
         def play_scene(scene_path: str | None = None, ticks: int = 600, seed: int = 1, max_lines: int = 200) -> str:
@@ -146,10 +149,10 @@ def register_feedback_tools(server: FastMCP, editor_socket: Path | None = None,
             check_whole_number("ticks", ticks, *PLAY_TICK_LIMITS)
             check_whole_number("seed", seed, 0, MAX_SEED)
             check_whole_number("max_lines", max_lines, *PLAY_LINE_LIMITS)
-            scene_argument = [] if scene_path is None else ["--scene", contained_scene(resource_root, scene_path)]
+            scene_argument = [] if scene_path is None else ["--scene", contained_scene(resource_root, scene_path, game_root)]
             with tempfile.TemporaryDirectory(prefix="imhotep-play-") as temp:
                 log_path = Path(temp) / "play.log"
-                exit_code, output = run_game(game_binary, [*scene_argument, "--play", str(ticks), "--play-seed", str(seed),
+                exit_code, output = run_game(game_binary, [*game_argument, *scene_argument, "--play", str(ticks), "--play-seed", str(seed),
                                                            "--play-log", str(log_path)])
                 log = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
             if "\nresult: " in log:
@@ -163,10 +166,10 @@ def register_feedback_tools(server: FastMCP, editor_socket: Path | None = None,
         def capture_game_frame(scene_path: str | None = None, frames: int = 30) -> list:
             """Run the game in a separate process, let it play `frames` fixed 60 Hz frames, and return the next frame as a PNG. scene_path is a saved scene YAML under the resource root (for example scenes/test.yaml); without it the game's own start scene runs. Like Play, it uses the saved file, not unsaved Editor edits. Writes no project files."""
             check_whole_number("frames", frames, *GAME_FRAME_LIMITS)
-            scene_argument = [] if scene_path is None else ["--scene", contained_scene(resource_root, scene_path)]
+            scene_argument = [] if scene_path is None else ["--scene", contained_scene(resource_root, scene_path, game_root)]
             with tempfile.TemporaryDirectory(prefix="imhotep-frame-") as temp:
                 output = Path(temp) / "frame.png"
-                exit_code, console = run_game(game_binary, [*scene_argument, "--capture-frame", str(output),
+                exit_code, console = run_game(game_binary, [*game_argument, *scene_argument, "--capture-frame", str(output),
                                                             "--capture-frames", str(frames)])
                 if exit_code is None:
                     raise ValueError(f"the game did not finish within {GAME_TIMEOUT_SECONDS}s")

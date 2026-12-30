@@ -24,7 +24,7 @@
 - `src/` — implementations; `include/` — public headers. Mirror the structure.
 - `res/` — runtime assets; `external/` — third-party submodules (don't edit).
 - `build/` — gitignored CMake output. Always run the engine from `build/`.
-- Resource paths use `../res/` prefix from `build/` (e.g. `../res/shaders/Composite.shader`).
+- Resource paths use `../res/` prefix from `build/` (e.g. `../res/shaders/Composite.shader`). Look up what a scene, script or config names with `conf.GetResources().Find()`, because a game can have its own folder.
 - Commit messages follow Conventional Commits: `feat(vaporqube): ...`, `fix: ...`, `docs: ...`.
 - When adding a dependency: update **README.md** (install) and **REFERENCES.md** (license).
 - Pull requests: open every PR with the format in `.github/pull_request_template.md` (What changed, Why, Before / After, How to try it, Risk, Checks), filled in plainly and short enough to read on a phone. Put extra detail below the line.
@@ -77,8 +77,8 @@ See `docs/architecture/UI_SYSTEM.md` for full details.
 ### Language Separation
 Each language has a strict domain — do not cross boundaries:
 
-- **C++** — engine, main loop, rendering, input
-- **Lua** — UI state, all game logic
+- **C++** — engine, main loop, rendering, input, and simulations of many alike parts (the [grid simulation](docs/architecture/GRID_SIMULATION.md))
+- **Lua** — UI state and game logic. For a C++ simulation, Lua describes the parts (what machines there are, their numbers) and decides what happens; the C++ knows no game by name
 - **Python** — data exports, analytics, external tooling
 
 ### Bundled Python Distribution
@@ -118,6 +118,7 @@ See `README.md` for current build and packaging commands.
 | Naming, Doxygen, file headers, logging, crash handler | `docs/guides/CODE_CONVENTIONS.md` |
 | UI threading, directives, events | `docs/architecture/UI_SYSTEM.md` |
 | Runtime and scene contracts | `docs/architecture/API_CONTRACTS.md` |
+| Belts and machines on a grid | `docs/architecture/GRID_SIMULATION.md` |
 | Test strategy and extending tests | `docs/architecture/TESTING.md` |
 | Current editor behavior | `docs/architecture/EDITOR.md` |
 | Bundled Python / PathResolver | `README.md` and `src/util/PathResolver.cpp` |
@@ -141,7 +142,7 @@ res/
   scenes/         Engine scene YAML files
   conf/           Engine config (editor_settings.yaml, tetriminos.yaml)
   scripts/        Engine Lua scripts
-  games/
+  games/          Games kept with the engine; a game can also live in any folder (examples/game-folder)
     vaporqube/
       conf/       settings.yaml
       scenes/     Scene.yaml

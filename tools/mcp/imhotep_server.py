@@ -23,7 +23,8 @@ from feedback_tools import register_feedback_tools
 
 
 def make_server(project_root: Path, resource_root: Path, helper: Path, session_module,
-                editor_snapshot_socket: Path | None = None, read_only_only: bool = False) -> FastMCP:
+                editor_snapshot_socket: Path | None = None, read_only_only: bool = False,
+                game_root: Path | None = None) -> FastMCP:
     """Build the local MCP server for saved-scene and optional Editor tools.
 
     Args:
@@ -33,11 +34,19 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
         session_module: Optional C++ SceneSession bindings, required in full mode.
         editor_snapshot_socket: Optional endpoint for live authored snapshots.
         read_only_only: Register only saved-file inspection and resource listing.
+        game_root: Folder of a game that has its own. It then contains the saved-scene paths, and its files go
+            before those of resource_root.
 
     Returns:
         Configured FastMCP server; the caller chooses and starts its transport.
     """
     server = FastMCP("Imhotep authored-scene tools")
+    # What edit sessions look files up in. Read-only mode has neither sessions nor the binding.
+    resources = str(resource_root)
+    if game_root is not None:
+        project_root = game_root
+        if session_module is not None:
+            resources = session_module.ResourceFolders(str(game_root), str(resource_root))
     sessions = {}
     sessions_lock = threading.RLock()
     read_only = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
@@ -135,8 +144,9 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
     @server.tool(annotations=read_only)
     def check_scene(scene_path: str) -> str:
         """Find every mistake in a saved scene before playing it: bad YAML, missing shader, model or script files, wrong light names, unknown component types and Lua syntax errors, one "file:line: object: message" per line, or "OK". scene_path is under the resource root (for example scenes/EditorTest.yaml), as in play_scene. Runs no Lua; use play_scene for errors that only show when the game runs."""
-        scene = contained_scene(resource_root, scene_path)
-        result = subprocess.run([str(helper), "--check", str(resource_root), scene],
+        scene = contained_scene(resource_root, scene_path, game_root)
+        game = [] if game_root is None else [str(game_root)]
+        result = subprocess.run([str(helper), "--check", str(resource_root), scene, *game],
                                 check=False, capture_output=True, text=True, timeout=10)
         # Exit code 1 means the check ran and found problems, which is a result and not a tool failure.
         if result.returncode not in (0, 1):
@@ -146,7 +156,11 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
     @server.tool(annotations=read_only)
     def list_resources() -> str:
         """List regular project resource files under the configured resource root; symlink escapes are omitted."""
-        return enumerate_resources(resource_root)
+        if game_root is None:
+            return enumerate_resources(resource_root)
+        game, engine = (json.loads(enumerate_resources(root)) for root in (game_root, resource_root))
+        return json.dumps({"resources": list(dict.fromkeys(game["resources"] + engine["resources"])),
+                           "truncated": game["truncated"] or engine["truncated"]}, indent=2)
 
     if editor_snapshot_socket is not None and not read_only_only:
         @server.tool(annotations=read_only)
@@ -316,12 +330,12 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
     @register_session_tool(annotations=in_memory)
     def set_scene_component(session_id: str, object_handle: str, expected_revision: int,
                             component_type: str, fields: dict[str, str | int | float | bool | None]) -> str:
-        """Add a component, or change fields on the object's existing one of that type. Types: RenderComponent (shader, model), LuaScript (script, optional shader/model, any other scalar settings), Lighting (shader, model, light = an earlier object's name). shader/model/script are paths under the resource root's shaders/, models/ and root. A null value removes a field. Undoable; no disk write occurs."""
+        """Add a component, or change fields on the object's existing one of that type. Types: RenderComponent (shader, model), Sprite (picture = a .png or .jpg under the resource root; optional columns, rows, frame, frames, fps, loop, pixelsPerUnit, pivotX, pivotY, facing camera|ground, flip, layer, smooth), LuaScript (script, optional shader/model, any other scalar settings), Lighting (shader, model, light = an earlier object's name). shader/model/script are paths under the resource root's shaders/, models/ and root. A null value removes a field. Undoable; no disk write occurs."""
         if not isinstance(fields, dict):
             raise ValueError("fields must be an object of field names to scalar values")
         return object_edit(session_id, object_handle, expected_revision,
                            lambda session, handle: session.set_component(
-                               handle, expected_revision, str(resource_root), component_type, fields))
+                               handle, expected_revision, resources, component_type, fields))
 
     @register_session_tool(annotations=in_memory)
     def remove_scene_component(session_id: str, object_handle: str, expected_revision: int,
@@ -334,7 +348,7 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
     def add_scene_effect(session_id: str, expected_revision: int, effect: str) -> str:
         """Add a screen effect to the end of the scene's list. effect is the name of a file in the resource root's shaders/effects, without .shader (list_resources shows them), such as Bloom, Color, Lens, Lines, Noise, Pixels or Wave. Effects change the finished 3D picture in the order of the list. Undoable; no disk write occurs."""
         return effect_edit(session_id, expected_revision,
-                           lambda session: session.add_effect(expected_revision, str(resource_root), effect))
+                           lambda session: session.add_effect(expected_revision, resources, effect))
 
     @register_session_tool(annotations=in_memory)
     def use_scene_effect_preset(session_id: str, expected_revision: int, preset: str, replace: bool = False) -> str:
@@ -342,7 +356,7 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
         if not isinstance(replace, bool):
             raise ValueError("replace must be a boolean")
         return effect_edit(session_id, expected_revision, lambda session: session.use_effect_preset(
-            expected_revision, str(resource_root), preset, replace))
+            expected_revision, resources, preset, replace))
 
     @register_session_tool(annotations=in_memory)
     def set_scene_effect(session_id: str, expected_revision: int, index: int,
@@ -351,7 +365,7 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
         if not isinstance(fields, dict):
             raise ValueError("fields must be an object of setting names to numbers, booleans or null")
         return effect_edit(session_id, expected_revision,
-                           lambda session: session.set_effect(expected_revision, str(resource_root), index, fields), index)
+                           lambda session: session.set_effect(expected_revision, resources, index, fields), index)
 
     @register_session_tool(annotations=in_memory)
     def move_scene_effect(session_id: str, expected_revision: int, index: int, to_index: int) -> str:
@@ -419,6 +433,8 @@ def main() -> None:
                         help="optional imhotep-stress-bench executable; adds the run_stress_benchmark tool")
     parser.add_argument("--game-binary", type=Path,
                         help="optional imhotep game executable; adds the play_scene and capture_game_frame tools")
+    parser.add_argument("--game-root", type=Path,
+                        help="optional folder of a game outside the project; saved-scene paths are then relative to it")
     args = parser.parse_args()
     try:
         project_root = args.project_root.resolve(strict=True)
@@ -426,6 +442,9 @@ def main() -> None:
         helper = args.scene_helper.resolve(strict=True)
         stress_bench = args.stress_bench.resolve(strict=True) if args.stress_bench else None
         game_binary = args.game_binary.resolve(strict=True) if args.game_binary else None
+        game_root = args.game_root.resolve(strict=True) if args.game_root else None
+        if game_root is not None and not (game_root / "conf/settings.yaml").is_file():
+            raise ValueError("the game root needs a conf/settings.yaml")
         session_module_dir = args.session_module_dir.resolve(strict=True) if args.session_module_dir else None
         if (not project_root.is_dir() or not resource_root.is_dir() or not helper.is_file() or
                 (stress_bench is not None and not stress_bench.is_file()) or
@@ -447,13 +466,13 @@ def main() -> None:
             raise SystemExit(2)
     server = make_server(project_root, resource_root, helper, session_module,
                          editor_snapshot_socket=args.editor_snapshot_socket,
-                         read_only_only=args.read_only)
+                         read_only_only=args.read_only, game_root=game_root)
     if stress_bench is not None:
         register_stress_benchmark_tool(server, stress_bench)
     # Screenshots and timings read the Editor or run the game; neither writes project files.
     register_feedback_tools(server,
                             editor_socket=args.editor_snapshot_socket if not args.read_only else None,
-                            game_binary=game_binary, resource_root=resource_root)
+                            game_binary=game_binary, resource_root=resource_root, game_root=game_root)
     server.run(transport="stdio")
 
 

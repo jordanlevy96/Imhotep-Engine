@@ -12,6 +12,18 @@ The Game view plays the saved scene in a separate process, with the game configu
 
 `imhotep-editor --scene <file.yaml>` opens that scene at the start.
 
+### Games in their own folder
+
+Enter the game's folder as the scene path and press **Open**, or start with `imhotep-editor --game <folder>`. That opens the scene the game starts with. A path to one of its scenes works too: the editor finds the game by the `conf/settings.yaml` in a folder around the scene.
+
+While such a scene is open:
+
+- Files are looked up in the game's folder first, then in the engine's `res/` ([details](API_CONTRACTS.md#where-files-are-looked-up)).
+- The Game tab shows the folder, and plays with the game's own `conf/settings.yaml`.
+- **New** suggests the game's `scenes/`, and the UI templates view has the game's `ui/`.
+
+Opening one of the engine's scenes leaves the game again.
+
 ## Renaming and deleting objects
 
 Select an object and use the buttons under its name, the Edit menu, or a key: F2 renames, Delete (or Backspace, the delete key of a Mac) deletes. Enter takes the new name, Esc forgets it. Each is one undo step, and undo selects what it brings back.
@@ -40,7 +52,7 @@ Type the numbers in the inspector, or drag in the scene view. Select an object f
 
 ## Looking around
 
-The scene view opens where the scene's `editorCamera` says, or behind and above the origin. The mouse in the view moves it:
+The scene view opens where the scene's `editorCamera` or else its `camera` says, or behind and above the origin. The mouse in the view moves it:
 
 | Do | To |
 |---|---|
@@ -50,7 +62,12 @@ The scene view opens where the scene's `editorCamera` says, or behind and above 
 | F, or View > Look at selected | Bring the selected object into view |
 | Home, or **Reset view** in the menu bar | Go back to where the scene opened |
 
-This is the editor's own view. It is not saved, not part of undo, and the game doesn't see it. To change where a scene opens, edit its `editorCamera`. `EditorCamera` does the moving, `Editor::HandleViewDrag` reads the mouse.
+This is the editor's own view. It is not saved, not part of undo, and the game doesn't see it, with one exception:
+
+- **View > Perspective on/off** shows the scene [without perspective](API_CONTRACTS.md#camera), or with it again. What you look at keeps its size.
+- **Tools > Put game camera here** writes this view into the scene's `camera`, so the game starts from it and the scene opens there. **Remove game camera** takes it out. Both can be undone.
+
+A scene with an `editorCamera` opens there instead. `EditorCamera` does the moving, `Editor::HandleViewDrag` reads the mouse.
 
 The sky, its sun and a light that follows that sun stay behind the scene while the view turns, as seen by a camera that looks along -Z (`RenderSystem::SetSkyInWorld`). In the game the sky stays on the screen, whatever the camera does.
 

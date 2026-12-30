@@ -1,53 +1,16 @@
 /** @file SceneEnvironment.cpp Reads the environment block and the effects of a scene file. No OpenGL, so tools can use it too. */
 
 #include "systems/SceneEnvironment.h"
+#include "systems/SceneFields.h"
 
 #include <yaml-cpp/yaml.h>
 
-#include <algorithm>
-#include <cmath>
-#include <initializer_list>
 #include <string>
 
 namespace
 {
-    /// A typing mistake must not silently leave a scene with the default light.
-    void RequireMapOf(const YAML::Node &node, const std::string &name, std::initializer_list<const char *> fields)
-    {
-        if (!node.IsMap())
-        {
-            throw YAML::Exception(node.Mark(), "'" + name + "' must be a map");
-        }
-        for (const auto &entry : node)
-        {
-            const auto key = entry.first.as<std::string>();
-            if (std::find(fields.begin(), fields.end(), key) == fields.end())
-            {
-                std::string known;
-                for (const char *field : fields)
-                {
-                    known += (known.empty() ? "" : ", ") + std::string(field);
-                }
-                throw YAML::Exception(entry.first.Mark(), "'" + name + "' has no field '" + key + "', only " + known);
-            }
-        }
-    }
-
-    void Read(const YAML::Node &node, const std::string &name, float &value, float min,
-              float max = INFINITY)
-    {
-        if (!node)
-        {
-            return;
-        }
-        const float number = node.IsScalar() ? node.as<float>(NAN) : NAN;
-        if (!std::isfinite(number) || number < min || number > max)
-        {
-            const char *range = max == 1.0f ? " from 0 to 1" : min == 0.0f ? ", 0 or more" : "";
-            throw YAML::Exception(node.Mark(), "'" + name + "' must be a number" + range);
-        }
-        value = number;
-    }
+    using SceneFields::Read;
+    using SceneFields::RequireMapOf;
 
     void ReadColor(const YAML::Node &node, const std::string &name, glm::vec3 &color)
     {
@@ -81,20 +44,12 @@ SceneEnvironment SceneEnvironment::FromScene(const YAML::Node &scene)
         Read(sun["intensity"], "sun.intensity", environment.sunIntensity, 0.0f);
         Read(sun["shadows"], "sun.shadows", environment.sunShadows, 0.0f, 1.0f);
         ReadColor(sun["color"], "sun.color", environment.sunColor);
-        Read(sun["raise"], "sun.raise", environment.sunRaise, -INFINITY);
-        if (const YAML::Node follow = sun["followSky"];
-            follow && !(follow.IsScalar() && YAML::convert<bool>::decode(follow, environment.sunFollowsSky)))
-        {
-            throw YAML::Exception(follow.Mark(), "'sun.followSky' must be true or false");
-        }
+        Read(sun["raise"], "sun.raise", environment.sunRaise);
+        Read(sun["followSky"], "sun.followSky", environment.sunFollowsSky);
         if (const YAML::Node direction = sun["direction"])
         {
-            const float any = -INFINITY;
             glm::vec3 value(0.0f);
-            RequireMapOf(direction, "sun.direction", {"x", "y", "z"});
-            Read(direction["x"], "sun.direction.x", value.x, any);
-            Read(direction["y"], "sun.direction.y", value.y, any);
-            Read(direction["z"], "sun.direction.z", value.z, any);
+            SceneFields::ReadVector(direction, "sun.direction", value);
             if (glm::length(value) < 1e-6f)
             {
                 throw YAML::Exception(direction.Mark(), "'sun.direction' must not be zero");

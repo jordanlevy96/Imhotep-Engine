@@ -130,7 +130,11 @@ private:
     /// Around all of that, for the selected object.
     SceneViewport::Ball GetSelectedBall() const;
     void LookAtSelected();
-    /// Back to where the scene opened: its editorCamera, or the usual place.
+    /// Between a view with perspective and one without.
+    void TogglePerspective();
+    /// Writes the view's place into the scene as the one the game starts with, or takes that out of the scene.
+    void SetGameCamera(bool on);
+    /// Back to where the scene opened: its editorCamera, its camera, or the usual place.
     void ResetView();
     /// Tells the page whether there is a way back to offer.
     void ShowViewMoved();
@@ -151,7 +155,12 @@ private:
     void SaveUITemplate();
     void CreateUITemplate(const std::string &templateName);
     void UpdatePreview();
+    /// Opens the scene at the path in the page. The path of a game's folder opens the scene the game starts with.
     void OpenSceneDocument(bool discardEdits = false);
+    /// Looks files up in this game's folder first from now on. Empty: only in the engine's res/.
+    void SetGamePath(const std::string &folder);
+    /// Shows the game of conf.GamePath in the page, with its config for Play and its templates, if it isn't @p before.
+    void ShowGame(const std::string &before);
     void CreateSceneDocument(bool discardEdits = false);
     void AddSceneObject();
     void DeleteSelectedObject();
@@ -191,7 +200,7 @@ private:
     /// Puts the camera where the scene file wants the editor to look from.
     void PlaceCamera();
     /// Where the scene file wants the editor to look from, which is where its game does.
-    glm::vec3 GetSceneCamera() const;
+    SceneCamera GetSceneCamera() const;
     /// Shows what the scene's scripts have for the scene view, as the scene is now.
     void ShowScripts();
     // Swap authored preview entities only after the session accepts the candidate.
@@ -224,6 +233,7 @@ private:
 
     // Configuration
     Config conf;
+    std::string m_engineGameConfig; ///< Config that Play used before a game with its own folder was opened
 
     // Core engine helper
     EngineCore m_core;

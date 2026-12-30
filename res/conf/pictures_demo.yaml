@@ -1,0 +1,15 @@
+# Pictures in a scene without perspective. From build/: ./imhotep --config ../res/conf/pictures_demo.yaml
+game:
+  resourcePath: ../res/
+  logPath: ../logs/pictures_demo.log
+  appName: Pictures demo
+  scenePath: scenes/tests/PicturesDemo.yaml
+  htmlPath: ui/templates/graphics_demo.html
+  cssPath: ui/styles/graphics_demo.css
+  luaStatePath: ui/state/graphics_demo.lua
+  templateName: PicturesDemo
+
+window:
+  targetFPS: 60
+  windowWidth: 1000
+  windowHeight: 600

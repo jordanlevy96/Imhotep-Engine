@@ -349,6 +349,32 @@ TEST_CASE_FIXTURE(EditorWindow, "Menu items do what they say, also where they co
     CHECK(Get<std::string>("data.openMenu") == "edit");
 }
 
+TEST_CASE_FIXTURE(EditorWindow, "The view goes without perspective and back, and the scene keeps it as the game's")
+{
+    const auto run = [&](const std::string &menu, const std::string &item)
+    {
+        Click("toggleMenu(\"" + menu + "\")");
+        Click("runMenuItem(\"" + item + "\")");
+    };
+    const Camera &camera = *editor.GetCamera();
+    REQUIRE_FALSE(camera.IsOrthographic());
+    run("view", "perspective");
+    CHECK(camera.IsOrthographic());
+    CHECK(Get<bool>("data.viewMoved"));
+    run("tools", "gameCamera");
+    CHECK(Get<std::string>("data.scene.error") == "");
+    CHECK(Get<bool>("data.scene.hasCamera"));
+    CHECK_FALSE(Get<bool>("data.viewMoved"));
+    run("view", "perspective");
+    CHECK_FALSE(camera.IsOrthographic());
+    run("view", "resetView");
+    CHECK_MESSAGE(camera.IsOrthographic(), "the scene now opens the way its game does");
+    run("tools", "noGameCamera");
+    CHECK_FALSE(Get<bool>("data.scene.hasCamera"));
+    run("edit", "undo");
+    CHECK(Get<bool>("data.scene.hasCamera"));
+}
+
 TEST_CASE_FIXTURE(EditorWindow, "Every handler on every page exists")
 {
     sol::table methods = Get<sol::table>("methods");
@@ -472,6 +498,96 @@ TEST_CASE_FIXTURE(EditorWindow, "Play uses the configuration shown, without Use 
     CHECK(Get<std::string>("data.play.selectedConfig") == config);
     Click("stopScenePlay");
     CHECK_FALSE(Get<bool>("data.play.running"));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "A game in its own folder opens, changes, saves and plays there, and leaves again")
+{
+    namespace fs = std::filesystem;
+    TemporaryDirectory folder("imhotep-editor-window");
+    const fs::path game = fs::canonical(folder.Path()) / "my game";
+    fs::copy("../examples/game-folder", game, fs::copy_options::recursive);
+    fs::create_directories(game / "shaders/effects");
+    WriteFile(game / "shaders/effects/Dim.shader",
+              "// Dim: darkens the picture\n#shader vertex\n#version 330 core\n#include \"../include/FullScreen.glsl\"\n"
+              "#shader fragment\n#version 330 core\nuniform sampler2D picture;\nin vec2 uv;\nout vec4 FragColor;\n"
+              "uniform float amount = 0.5; // { label = \"Amount\", min = 0, max = 1 }\n"
+              "void main() { FragColor = vec4(texture(picture, uv).rgb * amount, 1.0); }\n");
+    const auto engineConfig = Get<std::string>("data.play.configPath");
+    const auto open = [&](const fs::path &path)
+    {
+        Click("setSceneSidebarTab('scene')");
+        State()->SetValue("data.scene.path", path.string());
+        Click("openScene");
+    };
+
+    // The folder opens the scene that the game starts with, from the game's files and the engine's.
+    open(game);
+    CHECK(Get<std::string>("data.scene.error") == "");
+    REQUIRE(Get<std::string>("data.scene.currentPath") == (game / "scenes/Main.yaml").generic_string());
+    CHECK(Names() == "Light Floor Cube Spinner ");
+    CHECK(Get<std::string>("data.play.gamePath") == game.generic_string());
+    CHECK(Get<std::string>("data.play.configPath") == "conf/settings.yaml");
+    Select("Spinner");
+    CHECK_MESSAGE(Get<std::string>("data.scene.shaderProblem") == "", "the game's shader found no engine include");
+    CHECK(Has("grabControl(\"degreesPerTick\")", "mousedown")); // Its script's own slider.
+
+    // Its effects are listed beside the engine's, and draw.
+    Click("showInspectorTab('effects')");
+    Click("showEffectChoices('effect')");
+    CHECK(Has("addEffect(\"Bloom\")"));
+    const std::string plain = Picture();
+    Click("addEffect(\"Dim\")");
+    CHECK(Setting("amount") == "0.50");
+    CHECK(Get<std::string>("data.controls.error") == "");
+    CHECK(Picture() != plain);
+
+    // Its templates are its own.
+    std::string templates;
+    for (const auto &[index, entry] : Get<sol::table>("data.uiEditor.templates"))
+    {
+        templates += entry.as<sol::table>()["name"].get<std::string>() + " ";
+    }
+    CHECK(templates == "hud ");
+
+    Click("saveScene");
+    CHECK(ReadFile(game / "scenes/Main.yaml") == doctest::Contains("effect: Dim"));
+    Click("setSceneSidebarTab('game')");
+    Click("startScenePlay");
+    CAPTURE(Get<std::string>("data.play.status"));
+    CHECK(Get<bool>("data.play.running"));
+    Click("stopScenePlay");
+
+    // A new scene goes into the game's folder.
+    Click("setSceneSidebarTab('scene')");
+    State()->SetValue("data.scene.name", std::string("Second"));
+    Click("newScene");
+    CHECK(Get<std::string>("data.scene.path") == (game / "scenes/Second.yaml").generic_string());
+    Click("saveSceneAs");
+    CHECK(fs::exists(game / "scenes/Second.yaml"));
+
+    // A copy outside keeps finding the game's files, but doesn't play.
+    State()->SetValue("data.scene.path", (folder.Path() / "copy.yaml").string());
+    Click("saveSceneAs");
+    CHECK(Get<std::string>("data.play.gamePath") == game.generic_string());
+    Click("setSceneSidebarTab('game')");
+    Click("startScenePlay");
+    CHECK_FALSE(Get<bool>("data.play.running"));
+    CHECK(Get<std::string>("data.play.status") == doctest::Contains("Save the scene in its game's folder"));
+
+    // One that can't be opened changes nothing.
+    open(folder.Path() / "none.yaml");
+    CHECK(Get<std::string>("data.scene.error") != "");
+    CHECK(Get<std::string>("data.play.gamePath") == game.generic_string());
+
+    // The engine's scenes find only the engine's files again.
+    open("../res/scenes/EditorTest.yaml");
+    CHECK(Get<std::string>("data.scene.error") == "");
+    CHECK(Get<std::string>("data.play.gamePath") == "");
+    CHECK(Get<std::string>("data.play.configPath") == engineConfig);
+    Click("showInspectorTab('effects')");
+    Click("showEffectChoices('effect')");
+    CHECK(Has("addEffect(\"Bloom\")"));
+    CHECK_FALSE(Has("addEffect(\"Dim\")"));
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "A shader that can't place or color its objects is found, with what to change")

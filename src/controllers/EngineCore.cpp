@@ -132,13 +132,14 @@ bool EngineCore::Initialize(const std::string &configPath, Config &conf, Camera 
 bool EngineCore::Initialize(Config conf)
 {
     m_resourcePath = conf.ResourcePath;
+    const ResourceFolders resources = conf.GetResources();
     return Initialize(conf.LogPath,
                       conf.AppName,
                       conf.WindowWidth,
                       conf.WindowHeight,
-                      conf.ResourcePath + conf.HTMLPath,
-                      conf.ResourcePath + conf.CSSPath,
-                      conf.ResourcePath + conf.LuaStatePath,
+                      resources.Find(conf.HTMLPath),
+                      resources.Find(conf.CSSPath),
+                      resources.Find(conf.LuaStatePath),
                       conf.TemplateName);
 }
 
