@@ -40,7 +40,7 @@ namespace
         "usage: imhotep-stress-bench [--entities N] [--ticks N] [--warmup N]\n"
         "                            [--scripted-percent P] [--tweened-percent P]\n"
         "                            [--children-per-root N] [--seed N]\n"
-        "                            [--render [--shadows] [--width N] [--height N]]\n";
+        "                            [--render [--shadows] [--sprites] [--width N] [--height N]]\n";
 
     /// Parse a whole decimal number in [min, max]; false on anything else.
     bool ParseBounded(const std::string &text, long long min, long long max, long long &value)
@@ -119,6 +119,11 @@ int main(int argc, char **argv)
         if (flag == "--shadows")
         {
             config.render.shadows = true;
+            continue;
+        }
+        if (flag == "--sprites")
+        {
+            config.render.sprites = true;
             continue;
         }
         if (i + 1 >= argc)

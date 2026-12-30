@@ -41,6 +41,13 @@ uniform float u_sunHorizonMix;
 uniform float u_time;
 uniform float u_aspect;
 
+// For a sky that stays put in the world while the camera turns (SkyBackgroundRenderer::SetTurn)
+uniform int u_turned;
+uniform mat3 u_toWorld;    // From this camera's directions to the world's
+uniform vec2 u_halfView;   // Half the view's width and height, one unit ahead
+uniform vec2 u_tilt;       // Cosine and sine of how far the camera looks up
+uniform float u_heading;   // How far it has turned to the right, in radians
+
 uniform int u_mountainsEnabled;
 uniform int u_mountainsOccludeSun;
 uniform vec3 u_mountainColor;
@@ -108,11 +115,39 @@ float mountainMask(vec2 uv)
     return 1.0 - smoothstep(yLine - edge, yLine + edge, uv.y);
 }
 
+// The place on the untouched camera's screen that this pixel looks at. z is 0 for what is behind that camera.
+vec3 sunView()
+{
+    if (u_turned == 0)
+    {
+        return vec3(vUV, 1.0);
+    }
+    const float kEdge = 0.05; // Closer to sideways than this, places are too far out to matter.
+    vec3 dir = u_toWorld * normalize(vec3((vUV * 2.0 - 1.0) * u_halfView, -1.0));
+    return vec3(dir.xy / (max(-dir.z, kEdge) * u_halfView) * 0.5 + 0.5, step(kEdge, -dir.z));
+}
+
+// The same for the sky's colors and mountains, which go all the way around: up and down move them, sideways only
+// moves the mountains.
+vec2 skyView()
+{
+    if (u_turned == 0)
+    {
+        return vUV;
+    }
+    float up = (vUV.y * 2.0 - 1.0) * u_halfView.y;
+    float ahead = u_tilt.x - up * u_tilt.y;
+    up = up * u_tilt.x + u_tilt.y;
+    float y = up / (max(ahead, 1e-3) * u_halfView.y) * 0.5 + 0.5;
+    return vec2(vUV.x + u_heading / u_halfView.x * 0.5, y);
+}
+
 void main()
 {
     const float kHorizonTint = 0.65;
 
-    float t = saturate(vUV.y);
+    vec2 sky = skyView();
+    float t = saturate(sky.y);
     vec3 color = mix(u_bottomColor, u_topColor, t);
 
     // Horizon blend (short-tail, not "foggy")
@@ -123,17 +158,18 @@ void main()
     // Sun disc + glow (synthwave style)
     // - Use aspect-correct distance so the sun stays circular on wide screens
     // - Use mix() for the disc so it doesn't wash out by adding into the sky gradient
-    vec2 sunD = vUV - u_sunPos;
+    vec3 seen = sunView();
+    vec2 sunD = seen.xy - u_sunPos;
     sunD.x *= u_aspect;
     float d = length(sunD);
     float aa = max(fwidth(d), 1e-6);
 
-    float disc = 1.0 - smoothstep(u_sunRadius - aa, u_sunRadius + aa, d);
+    float disc = (1.0 - smoothstep(u_sunRadius - aa, u_sunRadius + aa, d)) * seen.z;
     float glowR = u_sunRadius * (1.0 + max(u_sunGlow, 0.0));
-    float glow = 1.0 - smoothstep(glowR * 0.5, glowR, d);
+    float glow = (1.0 - smoothstep(glowR * 0.5, glowR, d)) * seen.z;
     float halo = saturate(glow - disc);
 
-    float yLocal = (vUV.y - (u_sunPos.y - u_sunRadius)) / max(2.0 * u_sunRadius, 1e-6);
+    float yLocal = (seen.y - (u_sunPos.y - u_sunRadius)) / max(2.0 * u_sunRadius, 1e-6);
     yLocal = saturate(yLocal);
 
     vec3 sunBottom = mix(u_sunColor, u_horizonColor, saturate(u_sunHorizonMix));
@@ -157,7 +193,7 @@ void main()
         stripeMask = mix(1.0, pattern, stripeRegion);
     }
 
-    float m = mountainMask(vUV);
+    float m = mountainMask(sky);
     if (u_mountainsOccludeSun != 0)
     {
         disc *= (1.0 - m);

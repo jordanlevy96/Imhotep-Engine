@@ -8,7 +8,9 @@
 #include "systems/HTMLRendererMT.h"
 #include "systems/ReactiveUI.h"
 #include "systems/RenderSystem.h"
+#include "systems/SpriteSystem.h"
 
+#include <stb_image.h>
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
@@ -348,6 +350,32 @@ TEST_CASE_FIXTURE(EditorWindow, "Menu items do what they say, also where they co
     CHECK(Get<std::string>("data.openMenu") == "edit");
 }
 
+TEST_CASE_FIXTURE(EditorWindow, "The view goes without perspective and back, and the scene keeps it as the game's")
+{
+    const auto run = [&](const std::string &menu, const std::string &item)
+    {
+        Click("toggleMenu(\"" + menu + "\")");
+        Click("runMenuItem(\"" + item + "\")");
+    };
+    const Camera &camera = *editor.GetCamera();
+    REQUIRE_FALSE(camera.IsOrthographic());
+    run("view", "perspective");
+    CHECK(camera.IsOrthographic());
+    CHECK(Get<bool>("data.viewMoved"));
+    run("tools", "gameCamera");
+    CHECK(Get<std::string>("data.scene.error") == "");
+    CHECK(Get<bool>("data.scene.hasCamera"));
+    CHECK_FALSE(Get<bool>("data.viewMoved"));
+    run("view", "perspective");
+    CHECK_FALSE(camera.IsOrthographic());
+    run("view", "resetView");
+    CHECK_MESSAGE(camera.IsOrthographic(), "the scene now opens the way its game does");
+    run("tools", "noGameCamera");
+    CHECK_FALSE(Get<bool>("data.scene.hasCamera"));
+    run("edit", "undo");
+    CHECK(Get<bool>("data.scene.hasCamera"));
+}
+
 TEST_CASE_FIXTURE(EditorWindow, "Every handler on every page exists")
 {
     sol::table methods = Get<sol::table>("methods");
@@ -423,6 +451,26 @@ TEST_CASE_FIXTURE(EditorWindow, "The wheel scrolls a long object list")
     CHECK(Has(first));
 }
 
+TEST_CASE_FIXTURE(EditorWindow, "The object list stays in place while the scene changes")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    OpenVaporQube(folder.Path() / "Scene.yaml", "SkyBackground");
+    const auto listTop = [&]() { return Find(SelectFirstObject()).y; };
+    const int before = listTop();
+    CHECK_FALSE(Has("undoScene"));
+    CHECK_FALSE(Has("discardAndOpenScene"));
+
+    Drag("sunPos.x", 0.5f, 0.8f);
+    CHECK(listTop() == before);
+    Click("undoScene");
+    CHECK(Has("redoScene"));
+    CHECK(listTop() == before);
+    Click("redoScene");
+    Click("saveScene");
+    CHECK_FALSE(Has("discardAndNewScene"));
+    CHECK(listTop() == before);
+}
+
 TEST_CASE_FIXTURE(EditorWindow, "A long path wraps while it is typed, so its end and the buttons stay in place")
 {
     State()->SetValue("data.scene.path", std::string("../res/games/vaporqube/scenes/Scene.yaml"));
@@ -468,7 +516,7 @@ TEST_CASE_FIXTURE(EditorWindow, "A shader that can't place or color its objects 
     };
     const std::string attribute = "layout (location = 4) in mat4 model;\n";
     CHECK(problem("Old", "uniform mat4 model;\n", "uniform vec4 objectColor;\n") ==
-          doctest::Contains("Old.shader draws nothing: it expects the uniform model"));
+          doctest::Contains("Old.shader can't draw its objects, so they are pink: it expects the uniform model"));
     CHECK(problem("OldColor", attribute, "uniform vec4 objectColor;\n") == doctest::Contains("the uniform objectColor"));
     CHECK(problem("OwnColor", attribute, "uniform vec4 objectColor = vec4(1.0);\n").empty());
     for (const std::string shader : {"Basic", "Lighting", "OutlinedCube"})
@@ -476,6 +524,51 @@ TEST_CASE_FIXTURE(EditorWindow, "A shader that can't place or color its objects 
         CHECK(RenderSystem::FindShaderProblem(
                   RenderComponent("../res/shaders/" + shader + ".shader", "../res/models/cube.obj")).empty());
     }
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "An object whose shader can't draw it shows in pink, and is itself again with a good shader")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Old.shader";
+    WriteFile(path, "#shader vertex\n#version 330 core\nlayout (location = 0) in vec3 aPos;\nuniform mat4 model;\n"
+                    "uniform mat4 view;\nuniform mat4 projection;\n"
+                    "void main() { gl_Position = projection * view * model * vec4(aPos, 1.0); }\n"
+                    "#shader fragment\n#version 330 core\nout vec4 FragColor;\nuniform vec4 objectColor;\n"
+                    "void main() { FragColor = objectColor; }\n");
+    OpenCopy(folder.Path() / "Scene.yaml", "../res/scenes/EditorTest.yaml");
+    const auto pictureWith = [&](const std::string &shader)
+    {
+        Registry::GetInstance().ForEach<RenderComponent>([&](EntityID, RenderComponent &object)
+        {
+            object.shader = ResourceManager::GetInstance().GetShader(shader);
+        });
+        return Picture();
+    };
+    const std::string good = pictureWith("../res/shaders/Basic.shader");
+    const std::string pink = pictureWith("../res/shaders/BrokenShader.shader");
+    CHECK(good != pink);
+    CHECK_MESSAGE(pictureWith(path.string()) == pink, "a shader that draws nothing must not leave its object invisible");
+    CHECK(pictureWith("../res/shaders/Basic.shader") == good);
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "A shader that misses what Object.glsl gives says where to get it")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Light.shader";
+    WriteFile(path, "#shader vertex\n#version 330 core\nlayout (location = 0) in vec3 aPos;\nflat out vec4 lightColor;\n"
+                    "void main() { lightColor = vec4(1.0); gl_Position = vec4(aPos, 1.0); }\n"
+                    "#shader fragment\n#version 330 core\nout vec4 FragColor;\nflat in vec3 lightColor;\n"
+                    "void main() { FragColor = vec4(lightColor, 1.0); }\n");
+    std::string error;
+    try
+    {
+        Shader shader(path.string());
+    }
+    catch (const std::exception &failure)
+    {
+        error = failure.what();
+    }
+    CHECK(error == doctest::Contains("gets lightColor from #include \"include/Object.glsl\""));
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "Without changes, the editor closes at once")
@@ -1068,6 +1161,114 @@ TEST_CASE_FIXTURE(EditorWindow, "Moving the sun in the sky moves a light that fo
     CHECK(Setting("sun.height") == "30");
 }
 
+TEST_CASE_FIXTURE(EditorWindow, "The sun in the sky stays where it is in the scene when the view turns")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    WriteFile(path, "name: Sky\nenvironment: { sun: { followSky: true } }\nscene:\n  objects:\n"
+                    "    - name: \"SkyBackground\"\n      components:\n        - type: \"LuaScript\"\n"
+                    "          script: \"scripts/backgrounds/SkyBackground.lua\"\n");
+    State()->SetValue("data.scene.path", path.string());
+    Click("openScene");
+    REQUIRE(Get<std::string>("data.scene.error").empty());
+
+    // The middle of the pixels that are more red than blue, from 0 (left, top) to 1 (right, bottom), or -1 for none
+    const auto findSun = [&]()
+    {
+        std::string png, error;
+        REQUIRE_MESSAGE(editor.CaptureFramePNG(true, png, error), error);
+        int width = 0, height = 0, channels = 0;
+        stbi_set_flip_vertically_on_load(0);
+        unsigned char *pixels = stbi_load_from_memory(reinterpret_cast<const unsigned char *>(png.data()),
+                                                      static_cast<int>(png.size()), &width, &height, &channels, 3);
+        stbi_set_flip_vertically_on_load(1); // As the engine sets it for textures
+        REQUIRE(pixels);
+        glm::dvec3 sum(0.0);
+        for (int i = 0; i < width * height; ++i)
+        {
+            if (pixels[i * 3] > pixels[i * 3 + 2])
+            {
+                sum += glm::dvec3(i % width / double(width), i / width / double(height), 1.0);
+            }
+        }
+        stbi_image_free(pixels);
+        return sum.z == 0.0 ? glm::dvec2(-1.0) : glm::dvec2(sum) / sum.z;
+    };
+    const auto light = [&]()
+    {
+        RenderSystem::SetSkyInWorld(true); // As the scene view does while it draws
+        const glm::vec3 direction = RenderSystem::GetSunDirection(*editor.GetCamera());
+        RenderSystem::SetSkyInWorld(false);
+        return direction;
+    };
+
+    const glm::dvec2 home = findSun();
+    const glm::vec3 homeLight = light();
+    CHECK(home.x == doctest::Approx(0.5).epsilon(0.02));
+    const Box view = Find("onViewportClick($event)");
+    const glm::vec2 middle = Center(view);
+    DragMouse(middle, middle + glm::vec2(30.0f, 0.0f), MouseButtons::Left);
+    const float turned = std::atan2(editor.GetCamera()->front.x, -editor.GetCamera()->front.z);
+    REQUIRE(std::abs(turned) > 0.05f);
+    const double across = 0.5 - 0.5 * std::tan(turned) * editor.GetCamera()->Projection[0][0];
+    CHECK(findSun().x == doctest::Approx(across).epsilon(0.03));
+    CHECK_MESSAGE(glm::distance(light(), homeLight) < 1e-4f, "the light must stay too");
+    CHECK(glm::distance(RenderSystem::GetSunDirection(*editor.GetCamera()), homeLight) > 0.05f);
+
+    // All the way around, it comes by once.
+    int seen = 0, turns = 0;
+    for (bool before = true; turns < 60; ++turns)
+    {
+        DragMouse(middle, middle + glm::vec2(100.0f, 0.0f), MouseButtons::Left);
+        const bool now = findSun().x >= 0.0;
+        seen += now && !before ? 1 : 0;
+        before = now;
+        if (seen > 0)
+        {
+            break;
+        }
+    }
+    CHECK(seen == 1);
+    CHECK_MESSAGE(std::abs(std::atan2(editor.GetCamera()->front.x, -editor.GetCamera()->front.z)) < 0.8f,
+                  "the sun must not show behind the scene's camera");
+    Key("HOME");
+    DragMouse(middle, middle + glm::vec2(0.0f, 20.0f), MouseButtons::Left);
+    CHECK(findSun().y < home.y - 0.05);
+    Key("HOME");
+    CHECK(glm::distance(findSun(), home) < 1e-6);
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "An object whose script puts its things in their own places has no handles, others do")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    OpenVaporQube(folder.Path() / "Scene.yaml", "FlyingProps");
+    const glm::vec2 middle = Center(Find("onViewportClick($event)"));
+    const std::string hint = "This object's script decides";
+    CHECK_FALSE(Get<bool>("data.scene.placedByScript"));
+    CHECK(ReactiveUI::GetInstance().GetRenderedHTML() != doctest::Contains(hint));
+    for (const char *object : {"GameGrid", "SkyBackground", "TiledBackground"})
+    {
+        CAPTURE(object);
+        Select(object);
+        CHECK(Get<bool>("data.scene.placedByScript"));
+    }
+    const std::string ground = Picture();
+    Select("SkyBackground");
+    CHECK_MESSAGE(Picture() == ground, "neither may show handles, and nothing else tells them apart in the view");
+
+    // Dragging the board turns the view, and nothing in the scene changes.
+    Select("GameGrid");
+    CHECK(ReactiveUI::GetInstance().GetRenderedHTML() == doctest::Contains(hint));
+    DragMouse(middle, middle + glm::vec2(40.0f, 0.0f), MouseButtons::Left);
+    CHECK(Get<bool>("data.viewMoved"));
+    CHECK_FALSE(Get<bool>("data.scene.dirty"));
+    CHECK(Get<std::string>("data.inspector.posX") == "0");
+    Key("HOME");
+
+    Select("light");
+    CHECK_FALSE(Get<bool>("data.scene.placedByScript"));
+}
+
 TEST_CASE_FIXTURE(EditorWindow, "VaporQube's board, blocks and flying shapes show, and never get into its scene")
 {
     TemporaryDirectory folder("imhotep-editor-window");
@@ -1196,6 +1397,123 @@ TEST_CASE_FIXTURE(EditorWindow, "What scripts show can be picked, dragged, looke
     CHECK(RenderSystem::GetSunDirection(*editor.GetCamera()) == light);
     Click("saveScene");
     CHECK(ReadFile(path) == original);
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "Pictures are picked by their shape, placed, chosen and set in the editor, with undo")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    std::string still = ReadFile("../res/scenes/tests/PicturesDemo.yaml");
+    for (size_t at = 0; (at = still.find("fps: 8", at)) != std::string::npos;)
+    {
+        still.replace(at, 6, "fps: 0"); // Frames play in the scene view too. Standing still, its captures can be compared.
+    }
+    WriteFile(folder.Path() / "Still.yaml", still);
+    OpenCopy(path, (folder.Path() / "Still.yaml").string());
+    Registry &registry = Registry::GetInstance();
+    const auto selected = [&]() { return Get<std::string>("data.selectedEntityName"); };
+    /// Where a point of an object's picture is in the window. 0, 0 is the picture's bottom left and 1, 1 its top right.
+    const auto spot = [&](const std::string &object, const glm::vec2 &part)
+    {
+        const Box view = Find("onViewportClick($event)");
+        const Camera &camera = *editor.GetCamera();
+        const auto quad = SpriteSystem::GetQuad(registry.GetEntityByName(object), camera);
+        const glm::vec4 clip = camera.Projection *
+                               glm::lookAt(camera.transform.Pos, camera.transform.Pos + camera.front, camera.up) *
+                               glm::vec4(quad.corner + quad.right * part.x + quad.up * part.y, 1.0f);
+        const glm::vec2 across = glm::vec2(clip.x, -clip.y) / clip.w * 0.5f + 0.5f;
+        return (glm::vec2(view.x, view.y) + across * glm::vec2(view.width, view.height)) / window.GetPixelRatio();
+    };
+    const auto clickAt = [&](const glm::vec2 &place)
+    {
+        window.SendTestCursor(place);
+        window.SendTestMouseButton(place, true);
+        window.SendTestMouseButton(place, false);
+        Settle();
+    };
+
+    // The empty corner of a picture's frame belongs to what shows through it.
+    clickAt(spot("BeforeCrate", {0.5f, 0.45f}));
+    CHECK(selected() == "BeforeCrate");
+    clickAt(spot("Tower", {0.05f, 0.97f}));
+    CHECK(selected() == "Floor");
+    clickAt(spot("BehindBlock", {0.5f, 0.1f}));
+    CHECK_MESSAGE(selected() == "Block", "what covers a picture is what a click reaches");
+
+    // Its settings are there at once, and one drag is one undo step.
+    Select("Tower");
+    REQUIRE(Get<std::string>("data.scene.assignmentMode") == "settings");
+    REQUIRE(Setting("picture/pixelsPerUnit") == "64");
+    const std::string before = Picture();
+    Drag("picture/pixelsPerUnit", 0.23f, 0.6f);
+    CHECK(std::stoi(Setting("picture/pixelsPerUnit")) > 100);
+    CHECK(Picture() != before);
+    Key("Z", InputMods::Control);
+    CHECK_MESSAGE(Setting("picture/pixelsPerUnit") == "64", "one drag must be one step");
+    CHECK(Picture() == before);
+    CHECK_FALSE(Get<bool>("data.scene.dirty"));
+
+    // Its shadow lies beside it and belongs to nobody: a click there reaches the floor.
+    Drag("picture/shadow", 0.35f, 0.0f);
+    CHECK(Setting("picture/shadow") == "0.00");
+    CHECK(Picture() != before);
+    Key("Z", InputMods::Control);
+    CHECK(Picture() == before);
+    clickAt(spot("Tower", {1.4f, 0.25f}));
+    CHECK(selected() == "Floor");
+    Select("Tower");
+
+    // Dragging the picture moves its object.
+    const double x = std::stod(Get<std::string>("data.inspector.posX"));
+    const glm::vec2 wall = spot("Tower", {0.2f, 0.6f});
+    DragMouse(wall, wall + glm::vec2(40.0f, 0.0f), MouseButtons::Left);
+    CHECK(std::stod(Get<std::string>("data.inspector.posX")) > x + 0.1);
+    Key("Z", InputMods::Control);
+
+    // Another file, found by a part of its name.
+    Click("setAssignmentMode('picture')");
+    REQUIRE(Has("choosePicture(\"textures/placeholders/crate.png\")"));
+    Click("focusInput('data.scene.picture')");
+    Key("A", InputMods::Control);
+    Type("figure");
+    CHECK_FALSE(Has("choosePicture(\"textures/placeholders/crate.png\")"));
+    Click("choosePicture(\"textures/placeholders/figure.png\")");
+    CHECK(Setting("picture/picture") == "textures/placeholders/figure.png");
+    CHECK(Get<std::string>("data.scene.error").empty());
+    CHECK(Picture() != before);
+
+    // The sheet holds 4 by 3 figures. Cutting it into 5 isn't possible, and says why.
+    Click("showControlGroup(\"Frames\")");
+    const auto type = [&](const std::string &key, const std::string &value)
+    {
+        Click("editControl(\"" + key + "\")");
+        Key("A", InputMods::Control);
+        Type(value);
+        Key("ENTER");
+    };
+    type("picture/columns", "5");
+    CHECK(Get<std::string>("data.controls.error") == doctest::Contains("192 x 216"));
+    CHECK(Setting("picture/columns") == "1");
+    type("picture/columns", "4");
+    CHECK(Get<std::string>("data.controls.error").empty());
+    type("picture/rows", "3");
+    type("picture/frame", "8");
+    CHECK(Setting("picture/frame") == "8");
+    type("picture/rows", "1");
+    CHECK_MESSAGE(Setting("picture/frame") == "3", "a frame that is gone can't play");
+    Key("Z", InputMods::Control);
+    CHECK_MESSAGE(Setting("picture/frame") == "8", "one change must be one step");
+    Click("saveScene");
+    CHECK(ReadFile(path) == doctest::Contains("frame: 8"));
+
+    // An object without anything to show gets a picture.
+    State()->SetValue("data.scene.objectName", std::string("Sign"));
+    Click("addSceneObject");
+    REQUIRE(selected() == "Sign");
+    Click("setAssignmentMode('picture')");
+    Click("choosePicture(\"textures/placeholders/crate.png\")");
+    CHECK(registry.HasComponent<Sprite>(registry.GetEntityByName("Sign")));
+    CHECK(Setting("picture/columns") == "1");
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "A preview that can't run says so on its object")
