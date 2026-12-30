@@ -99,7 +99,7 @@ To look at it all, from `build/`: `./imhotep --config ../res/conf/graphics_demo.
 - **Uniforms**, the same for a whole call: `view`, `projection`, `viewPos`, and those of the `include/` files.
 - **Order**: solid objects first, then see-through ones (alpha below 1) in the order they were made. A see-through object doesn't show another see-through one behind it that was made later.
 - `RenderComponent::AddUniform` from C++ still works, but each such object takes a call of its own.
-- **Older shaders**, with `uniform mat4 model` or `uniform vec4 objectColor` of their own, draw nothing. The log names each one, and so does the editor's **Mesh** tab when one of its objects is selected.
+- **Older shaders**, with `uniform mat4 model` or `uniform vec4 objectColor` of their own, can't draw their objects, which show in bright pink instead. The log names each one and says what to change, and so does the editor's **Mesh** tab when one of its objects is selected.
 
 `strict: true` makes duplicate-role and missing-dependency validation fatal. Capability failures and script load/execution failures are always fatal. Contract-extraction warnings such as an unknown custom role are logged but are not promoted by strict mode.
 

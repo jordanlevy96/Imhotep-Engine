@@ -53,9 +53,15 @@ public:
      * @brief Why an object's shader can't show it, in words for the user, or empty if nothing is known to be wrong
      *
      * Finds shaders that still read their object's place or color as uniforms, which nothing sets.
-     * Update() logs it once per shader file.
+     * Update() logs it once per shader file and draws the object in pink (InitializeBrokenShader()).
      */
     static std::string FindShaderProblem(const RenderComponent &object);
+
+    /**
+     * @brief Load the pink shader that stands in for shaders with a problem. Without this call their objects are invisible.
+     * @param resourcePath Folder holding shaders/, ending in '/'
+     */
+    static void InitializeBrokenShader(const std::string &resourcePath);
 
     /**
      * @brief Make the sun's shadow map. Without this call, or with size 0, nothing casts a shadow.
