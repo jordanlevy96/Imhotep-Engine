@@ -57,6 +57,7 @@ add_library(core SHARED
     ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
     "src/systems/ScreenEffects.cpp"
     "src/systems/ScriptFields.cpp"
+    "src/systems/SceneTransform.cpp"
     "src/systems/SceneTarget.cpp"
     "src/systems/DrawPlan.cpp"
     "src/systems/InstanceBuffer.cpp"
@@ -353,11 +354,14 @@ set_target_properties(imhotep PROPERTIES ENABLE_EXPORTS ON)
 # Editor executable
 set(IMHOTEP_EDITOR_SOURCES
     "src/editor/Editor.cpp"
+    "src/editor/EditorCamera.cpp"
     "src/editor/SceneViewport.cpp"
     "src/editor/EffectSettings.cpp"
     "src/editor/ScriptPreview.cpp"
     "src/editor/SettingControl.cpp"
     "src/editor/SelectionOutline.cpp"
+    "src/editor/ScreenLines.cpp"
+    "src/editor/TransformGizmo.cpp"
     "src/editor/UITemplateManager.cpp"
     "src/editor/SceneDocument.cpp"
     "src/editor/SceneSession.cpp"
@@ -596,6 +600,14 @@ if(IMHOTEP_BUILD_TESTS)
     target_include_directories(imhotep-draw-plan-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-draw-plan-tests PRIVATE imhotep_test_support)
     add_test(NAME engine.draw-plan COMMAND imhotep-draw-plan-tests)
+
+    add_executable(imhotep-editor-camera-tests "tests/EditorCameraTests.cpp" "src/editor/EditorCamera.cpp")
+    target_link_libraries(imhotep-editor-camera-tests PRIVATE imhotep_test_support core)
+    add_test(NAME editor.camera COMMAND imhotep-editor-camera-tests)
+
+    add_executable(imhotep-transform-gizmo-tests "tests/TransformGizmoTests.cpp" "src/editor/TransformGizmo.cpp")
+    target_link_libraries(imhotep-transform-gizmo-tests PRIVATE imhotep_test_support core)
+    add_test(NAME editor.gizmo COMMAND imhotep-transform-gizmo-tests)
 
     add_executable(imhotep-editor-template-tests
         "tests/EditorTemplateTests.cpp"

@@ -34,6 +34,9 @@ public:
     bool AddObject(const std::string &name);
     /// Refuses while another object's Lighting component names this object as its light.
     bool RemoveObject(const std::string &name);
+    /// Lighting components that name the object as their light follow. Refuses while the object runs a script, which has
+    /// to have its object's name.
+    bool RenameObject(const std::string &name, const std::string &newName);
 
     /// Component types SetComponent can author: RenderComponent, LuaScript, Lighting.
     static const std::vector<std::string> &AuthorableComponentTypes();
@@ -81,6 +84,8 @@ public:
     std::vector<SceneProblem> FindProblems(const std::string &resourceRoot) const;
     bool SetPosition(const std::string &objectName, double x, double y, double z);
     bool SetScale(const std::string &objectName, double x, double y, double z);
+    /// Degrees; see SceneTransform::FromDegrees for the order.
+    bool SetRotation(const std::string &objectName, double x, double y, double z);
 
     /// A field the scene gives an object's Lua script, or empty when it leaves the script's own value.
     std::optional<std::string> GetScriptField(const std::string &objectName, const std::string &key) const;

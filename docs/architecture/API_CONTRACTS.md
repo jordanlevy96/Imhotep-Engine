@@ -30,6 +30,18 @@ scene:
 
 When the editor or MCP tools open a scene (`SceneDocument`), an object's `components` may be omitted or empty; otherwise it must be a list of maps, each with a scalar `type`, or the open fails.
 
+An object's optional `transform` says where it is. Every group and every value in one is optional:
+
+```yaml
+transform:
+  pos: { x: 0, y: 2, z: 0 }
+  rotation: { x: 0, y: 45, z: 0 }        # degrees
+  scale: { x: 1, y: 1, z: 1 }
+  color: { r: 1.0, g: 0.5, b: 0.2, a: 1.0 }
+```
+
+`rotation` turns the object around the world's X axis first, then Y, then Z. A positive angle turns counterclockwise for someone the axis points at. The game and the editor both read the block with `SceneTransform::Read`.
+
 ### Light and color
 
 An optional `environment` block sets the light every lit object gets (`Lighting.shader`, `OutlinedCube.shader`), in the game and in the editor. Every field is optional; these are VaporQube's values:

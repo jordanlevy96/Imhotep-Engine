@@ -183,7 +183,7 @@ public:
 
     /// Test input that reaches the same handlers as the real mouse and keyboard. Positions are in window units.
     void SendTestCursor(glm::vec2 position) { EmitCursor(position); }
-    void SendTestMouseButton(glm::vec2 position, bool pressed, int button = 0);
+    void SendTestMouseButton(glm::vec2 position, bool pressed, int button = 0, int mods = 0);
     void SendTestScroll(glm::vec2 offset) { EmitScroll(offset); }
 
     /// Presses a key by KeyName(); mods are InputMods.

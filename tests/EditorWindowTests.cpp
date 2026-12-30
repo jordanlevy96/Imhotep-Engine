@@ -7,7 +7,11 @@
 #include "systems/ReactiveUI.h"
 #include "systems/RenderSystem.h"
 
+#include <yaml-cpp/yaml.h>
+
 #include <chrono>
+#include <cmath>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -101,14 +105,32 @@ namespace
             Settle();
         }
 
-        /// Opens a copy of VaporQube's scene and selects one of its objects.
-        void OpenVaporQube(const std::filesystem::path &path, const std::string &object)
+        /// Copies a scene to a file of the test's own and opens that.
+        void OpenCopy(const std::filesystem::path &path, const std::string &scene)
         {
-            std::filesystem::copy_file("../res/games/vaporqube/scenes/Scene.yaml", path);
+            std::filesystem::copy_file(scene, path);
             State()->SetValue("data.scene.path", path.string());
             Click("openScene");
             REQUIRE(Get<std::string>("data.scene.currentPath") == path.string());
+        }
+
+        /// Opens a copy of VaporQube's scene and selects one of its objects.
+        void OpenVaporQube(const std::filesystem::path &path, const std::string &object)
+        {
+            OpenCopy(path, "../res/games/vaporqube/scenes/Scene.yaml");
             Select(object);
+        }
+
+        /// The object list, in order, with a space after each name.
+        std::string Names() const
+        {
+            std::string names;
+            const auto entities = Get<sol::table>("data.entities");
+            for (size_t i = 1; i <= entities.size(); ++i)
+            {
+                names += entities[i]["name"].get<std::string>() + " ";
+            }
+            return names;
         }
 
         void Select(const std::string &object)
@@ -142,6 +164,20 @@ namespace
                 Settle();
             }
             window.SendTestMouseButton(at(to), false);
+            Settle();
+        }
+
+        /// Holds a mouse button from one place in the window to another.
+        void DragMouse(const glm::vec2 &from, const glm::vec2 &to, int button, int mods = 0)
+        {
+            window.SendTestCursor(from);
+            window.SendTestMouseButton(from, true, button, mods);
+            for (int step = 1; step <= 4; ++step)
+            {
+                window.SendTestCursor(from + (to - from) * (step / 4.0f));
+                REQUIRE(editor.RunFrame());
+            }
+            window.SendTestMouseButton(to, false, button);
             Settle();
         }
 
@@ -179,10 +215,7 @@ namespace
         /// Leaves an unsaved change in a scene file of the test's own.
         void EditCopyOfScene(const std::filesystem::path &path)
         {
-            std::filesystem::copy_file("../res/scenes/EditorTest.yaml", path);
-            State()->SetValue("data.scene.path", path.string());
-            Click("openScene");
-            REQUIRE(Get<std::string>("data.scene.currentPath") == path.string());
+            OpenCopy(path, "../res/scenes/EditorTest.yaml");
             Click("setSceneSidebarTab('modules')");
             Click("toggleSceneStrict");
             REQUIRE(Get<bool>("data.scene.dirty"));
@@ -615,6 +648,335 @@ TEST_CASE_FIXTURE(EditorWindow, "Settings can be chosen, typed and scrolled")
     Select("light");
     CHECK(Get<std::string>("data.scene.assignmentMode") == "mesh");
     CHECK(Has("assignSceneMesh"));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The selected object can be deleted and brought back")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    OpenCopy(path, "../res/scenes/EditorTest.yaml");
+    const std::string all = Picture();
+    Key("DELETE");
+    CHECK_MESSAGE(Names() == "Light Cube1 Cube2 Cube3 ", "with nothing selected, there is nothing to delete");
+
+    const std::vector<std::string> ways = {"button", "menu", "DELETE", "BACKSPACE"};
+    for (const std::string &way : ways)
+    {
+        CAPTURE(way);
+        Select("Cube2");
+        if (way == "button")
+        {
+            Click("deleteObject");
+        }
+        else if (way == "menu")
+        {
+            Click("toggleMenu(\"edit\")");
+            Click("runMenuItem(\"delete\")");
+        }
+        else
+        {
+            Key(way);
+        }
+        CHECK(Names() == "Light Cube1 Cube3 ");
+        CHECK(Get<std::string>("data.selectedEntityName").empty());
+        CHECK((way != "button" || Picture() != all));
+        Key("Z", InputMods::Control);
+        CHECK(Names() == "Light Cube1 Cube2 Cube3 ");
+        CHECK_MESSAGE(Get<std::string>("data.selectedEntityName") == "Cube2", "undo must show what it brought back");
+    }
+
+    // The keys belong to a text field while one is open.
+    Click("focusInput('data.inspector.posX')");
+    Key("BACKSPACE");
+    Key("DELETE");
+    CHECK(Names() == "Light Cube1 Cube2 Cube3 ");
+    Type("7");
+    Key("ESCAPE");
+    CHECK_MESSAGE(open, "Escape leaves the field, not the editor");
+    CHECK(Get<std::string>("data.focusedField").empty());
+
+    // A lamp that others use stays, and the editor says who needs it.
+    Select("Light");
+    Click("deleteObject");
+    CHECK(Names() == "Light Cube1 Cube2 Cube3 ");
+    CHECK(Get<std::string>("data.scene.error") == doctest::Contains("'Cube1' uses 'Light' as its light"));
+
+    Select("Cube3");
+    Click("deleteObject");
+    Click("saveScene");
+    CHECK(ReadFile(path) != doctest::Contains("Cube3"));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The selected object can be renamed, and stays selected through undo")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    OpenCopy(path, "../res/scenes/EditorTest.yaml");
+    const auto rename = [&](const std::string &name)
+    {
+        Key("A", InputMods::Control);
+        Type(name);
+        Key("ENTER");
+    };
+    Select("Light");
+    Key("F2");
+    REQUIRE(Get<std::string>("data.focusedField") == "data.objectName");
+    rename("Cube1");
+    CHECK(Get<std::string>("data.scene.error") == doctest::Contains("already exists"));
+    CHECK_MESSAGE(Get<std::string>("data.focusedField") == "data.objectName", "a refused name can be corrected");
+    rename("Lamp");
+    CHECK(Names() == "Lamp Cube1 Cube2 Cube3 ");
+    CHECK(Get<std::string>("data.selectedEntityName") == "Lamp");
+    CHECK(Get<std::string>("data.scene.error").empty());
+    Key("Z", InputMods::Control);
+    CHECK(Get<std::string>("data.selectedEntityName") == "Light");
+    Key("Y", InputMods::Control);
+    CHECK(Get<std::string>("data.selectedEntityName") == "Lamp");
+
+    // Save takes a name that is still being typed, as it takes a setting. Escape forgets it.
+    Click("editObjectName");
+    Type("2");
+    Click("saveScene");
+    CHECK(YAML::LoadFile(path.string())["scene"]["objects"][1]["components"][0]["light"].as<std::string>() == "Lamp2");
+    Click("toggleMenu(\"edit\")");
+    Click("runMenuItem(\"rename\")");
+    Type("3");
+    Key("ESCAPE");
+    CHECK(Get<std::string>("data.selectedEntityName") == "Lamp2");
+    CHECK_FALSE(Get<bool>("data.scene.dirty"));
+
+    OpenVaporQube(folder.Path() / "VaporQube.yaml", "GameGrid");
+    Click("editObjectName");
+    rename("Board");
+    CHECK(Get<std::string>("data.scene.error") == doctest::Contains("GameGrid.lua"));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The scene view turns, slides and zooms with the mouse, and goes back, at 1x and 2x")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    OpenCopy(path, "../res/scenes/EditorTest.yaml");
+    const std::string saved = ReadFile(path);
+    for (const float ratio : {1.0f, 2.0f})
+    {
+        CAPTURE(ratio);
+        window.SetSimulatedPixelRatio(ratio);
+        Settle();
+        const std::string home = Picture();
+        const Box view = Find("onViewportClick($event)");
+        const glm::vec2 empty = glm::vec2(view.x + view.width * 0.3f, view.y + view.height * 0.2f) / window.GetPixelRatio();
+        CHECK_FALSE(Has("resetView"));
+
+        DragMouse(empty, empty + glm::vec2(60.0f, 40.0f), MouseButtons::Left);
+        const std::string turned = Picture();
+        CHECK(turned != home);
+        DragMouse(empty, empty + glm::vec2(60.0f, 40.0f), MouseButtons::Right);
+        const std::string slid = Picture();
+        CHECK(slid != turned);
+        window.SendTestScroll({0.0f, 3.0f});
+        Settle();
+        CHECK(Picture() != slid);
+        CHECK_MESSAGE(Get<int>("data.firstEntity") == 0, "the wheel over the scene must leave the list alone");
+        CHECK_MESSAGE(!Get<bool>("data.scene.dirty"), "looking around must not change the scene");
+        CHECK_FALSE(Get<bool>("data.scene.canUndo"));
+
+        Click("resetView");
+        CHECK(Picture() == home);
+        CHECK_FALSE(Has("resetView"));
+
+        Select("Cube3");
+        const std::string selected = Picture();
+        Key("F");
+        CHECK(Picture() != selected);
+        Key("HOME");
+        CHECK(Picture() == selected);
+
+        // A drag keeps the selection. A click on nothing ends it.
+        DragMouse(empty, empty + glm::vec2(50.0f, 0.0f), MouseButtons::Left);
+        CHECK(Get<std::string>("data.selectedEntityName") == "Cube3");
+        Key("HOME");
+        DragMouse(empty, empty + glm::vec2(1.0f, 1.0f), MouseButtons::Left);
+        CHECK(Get<std::string>("data.selectedEntityName").empty());
+        CHECK(Picture() == home);
+    }
+    Click("setSceneSidebarTab('modules')");
+    Click("toggleSceneStrict");
+    Click("setSceneSidebarTab('scene')");
+    Click("saveScene");
+    REQUIRE(ReadFile(path) != saved);
+    CHECK_MESSAGE(ReadFile(path) != doctest::Contains("amera"), "the view must not go into the scene file");
+
+    // The keys belong to a text field while one is open. A scene opens with its own view.
+    Click("focusInput('data.scene.objectName')");
+    Type("F");
+    Key("F");
+    CHECK_FALSE(Get<bool>("data.viewMoved"));
+    Key("ENTER");
+    Select("Cube1");
+    Key("F");
+    REQUIRE(Get<bool>("data.viewMoved"));
+    Click("openScene");
+    CHECK_FALSE(Get<bool>("data.viewMoved"));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The selected object can be turned by typing degrees, with undo")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    std::filesystem::copy_file("../res/scenes/EditorTest.yaml", path);
+    State()->SetValue("data.scene.path", path.string());
+    Click("openScene");
+    Select("Cube1");
+    CHECK(Get<std::string>("data.inspector.rotY") == "0");
+    const std::string straight = Picture();
+    Click("focusInput('data.inspector.rotY')");
+    Key("A", InputMods::Control);
+    Type("3");
+    Type("0");
+    Key("ENTER");
+    const std::string turned = Picture();
+    CHECK(turned != straight);
+    Click("saveScene");
+    CHECK(YAML::LoadFile(path.string())["scene"]["objects"][1]["transform"]["rotation"]["y"].as<double>() == 30.0);
+
+    Key("Z", InputMods::Control);
+    CHECK_MESSAGE(Get<std::string>("data.inspector.rotY") == "0", "one run of typing must be one step");
+    CHECK(Picture() == straight);
+    State()->SetValue("data.scene.path", path.string());
+    Click("discardAndOpenScene");
+    Select("Cube1");
+    CHECK(Get<std::string>("data.inspector.rotY") == "30");
+    CHECK(Picture() == turned);
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The selected object follows the mouse, by itself, an arrow or a ring, at 1x and 2x")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    std::ofstream(path) << "scene:\n"
+                           "  objects:\n"
+                           "    - name: Box\n"
+                           "      transform: { pos: { x: 0, y: 5, z: 0 }, scale: { x: 2, y: 2, z: 2 } }\n"
+                           "      components: [{ type: RenderComponent, shader: Basic.shader, model: cube.obj }]\n"
+                           "    - name: Other\n"
+                           "      transform: { pos: { x: 4, y: 5, z: 0 } }\n"
+                           "      components: [{ type: RenderComponent, shader: Basic.shader, model: cube.obj }]\n";
+    State()->SetValue("data.scene.path", path.string());
+    Click("openScene");
+    REQUIRE(Names() == "Box Other ");
+    const auto at = [&](const std::string &field) { return std::stod(Get<std::string>("data.inspector." + field)); };
+    for (const float ratio : {1.0f, 2.0f})
+    {
+        CAPTURE(ratio);
+        window.SetSimulatedPixelRatio(ratio);
+        Settle();
+        // The view opens at height 5, so the box is in its middle.
+        const Box view = Find("onViewportClick($event)");
+        const glm::vec2 box = Center(view);
+        const float unit = view.height / window.GetPixelRatio() / (2.0f * 15.0f * std::tan(glm::radians(22.5f)));
+        const glm::vec2 body = box + glm::vec2(20.0f, -15.0f);
+
+        // An object that isn't selected stays, however someone drags over it.
+        const std::string home = Picture();
+        DragMouse(body, body + glm::vec2(50.0f, 0.0f), MouseButtons::Left);
+        CHECK(Get<std::string>("data.selectedEntityName") == "Box");
+        CHECK(at("posX") == 0.0);
+        CHECK(Get<bool>("data.viewMoved"));
+        Key("HOME");
+        const std::string selected = Picture();
+        CHECK_MESSAGE(selected != home, "the selected object shows its handles");
+
+        DragMouse(body, body + glm::vec2(2.0f, -1.0f) * unit, MouseButtons::Left);
+        CHECK(at("posX") == doctest::Approx(2.0).epsilon(0.02));
+        CHECK(at("posY") == doctest::Approx(6.0).epsilon(0.02));
+        CHECK(at("posZ") == 0.0);
+        CHECK_FALSE(Get<bool>("data.viewMoved"));
+        CHECK(Picture() != selected);
+        Key("Z", InputMods::Control);
+        CHECK_MESSAGE(at("posX") == 0.0, "one drag must be one step");
+        CHECK(at("posY") == 5.0);
+        CHECK_FALSE(Get<bool>("data.scene.canUndo"));
+        CHECK(Get<std::string>("data.selectedEntityName") == "Box");
+        window.SendTestCursor({0.0f, 0.0f});
+        CHECK(Picture() == selected);
+
+        // The arrow to the right.
+        const glm::vec2 arrow = box + glm::vec2(115.0f, 0.0f);
+        DragMouse(arrow, arrow + glm::vec2(1.5f, 1.0f) * unit, MouseButtons::Left);
+        CHECK(at("posX") == doctest::Approx(1.5).epsilon(0.02));
+        CHECK(at("posY") == 5.0);
+        Key("Z", InputMods::Control);
+
+        // The ring that faces the camera: a quarter to the left.
+        DragMouse(box + glm::vec2(56.6f, 56.6f), box + glm::vec2(56.6f, -56.6f), MouseButtons::Left);
+        CHECK(at("rotZ") == 90.0);
+        CHECK(at("rotX") == 0.0);
+        CHECK(at("posX") == 0.0);
+        CHECK(at("posY") == 5.0);
+        Key("Z", InputMods::Control);
+        CHECK(at("rotZ") == 0.0);
+
+        // Alt and Shift are for the view, also from the object.
+        for (const int mods : {InputMods::Alt, InputMods::Shift})
+        {
+            DragMouse(body, body + glm::vec2(60.0f, 0.0f), MouseButtons::Left, mods);
+            CHECK(at("posX") == 0.0);
+            CHECK(Get<bool>("data.viewMoved"));
+            Key("HOME");
+        }
+
+        // A click with a shaky hand, a wheel that turns meanwhile, and Escape change nothing.
+        DragMouse(body, body + glm::vec2(1.0f, 1.0f), MouseButtons::Left);
+        CHECK_FALSE(Get<bool>("data.scene.canUndo"));
+        window.SendTestCursor(body);
+        window.SendTestMouseButton(body, true);
+        window.SendTestCursor(body + glm::vec2(80.0f, 0.0f));
+        Settle();
+        CHECK(at("posX") > 0.5);
+        window.SendTestScroll({0.0f, 3.0f});
+        CHECK_FALSE(Get<bool>("data.viewMoved"));
+        Key("ESCAPE");
+        CHECK(open);
+        CHECK(at("posX") == 0.0);
+        window.SendTestCursor(body + glm::vec2(120.0f, 0.0f));
+        window.SendTestMouseButton(body + glm::vec2(120.0f, 0.0f), false);
+        Settle();
+        CHECK(at("posX") == 0.0);
+        CHECK_FALSE(Get<bool>("data.scene.dirty"));
+        CHECK_FALSE(Get<bool>("data.viewMoved"));
+
+        // The key that deletes it, while it is held.
+        window.SendTestMouseButton(body, true);
+        Key("DELETE");
+        CHECK(Names() == "Other ");
+        window.SendTestCursor(body + glm::vec2(80.0f, 0.0f));
+        window.SendTestMouseButton(body + glm::vec2(80.0f, 0.0f), false);
+        Settle();
+        Key("Z", InputMods::Control);
+        CHECK(Names() == "Box Other ");
+        CHECK(at("posX") == 0.0);
+        const glm::vec2 empty = glm::vec2(view.x + view.width * 0.2f, view.y + view.height * 0.2f) / window.GetPixelRatio();
+        window.SendTestMouseButton(empty, true);
+        window.SendTestMouseButton(empty, false);
+        Settle();
+        CHECK(Get<std::string>("data.selectedEntityName").empty());
+        window.SendTestCursor({0.0f, 0.0f});
+        CHECK(Picture() == home);
+    }
+
+    Select("Box");
+    const glm::vec2 body = Center(Find("onViewportClick($event)")) + glm::vec2(20.0f, -15.0f);
+    DragMouse(body, body + glm::vec2(50.0f, 0.0f), MouseButtons::Left);
+    const std::string x = Get<std::string>("data.inspector.posX");
+    CHECK_MESSAGE(x.size() <= 4, "a dragged value must stay short: ", x);
+    const glm::vec2 moved = body + glm::vec2(50.0f, 0.0f);
+    DragMouse(moved, moved + glm::vec2(40.0f, 0.0f), MouseButtons::Left);
+    CHECK(Get<std::string>("data.inspector.posX") != x);
+    Key("Z", InputMods::Control);
+    CHECK_MESSAGE(Get<std::string>("data.inspector.posX") == x, "the next drag must be a step of its own");
+    Click("saveScene");
+    CHECK(ReadFile(path) == doctest::Contains("x: " + x));
+    CHECK_FALSE(Get<bool>("data.scene.dirty"));
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "The sky and ground leave with their scene")
