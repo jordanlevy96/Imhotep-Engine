@@ -14,7 +14,8 @@ function GridDemo:ready()
     self.light = GetEntityByName("Light")
     self.items = {}
 
-    self.grid = GridSim.new(dofile(RES_PATH .. "scripts/tests/GridDemoMachines.lua"), WIDTH, HEIGHT)
+    self.machines = dofile(RES_PATH .. "scripts/tests/GridDemoMachines.lua")
+    self.grid = GridSim.new(self.machines, WIDTH, HEIGHT)
     self:build()
 end
 
@@ -94,6 +95,17 @@ function GridDemo:emptyChests()
         for item, count in pairs(self.grid:Contents(x, y)) do
             self.grid:TakeOut(x, y, item, count)
         end
+    end
+end
+
+-- In memory only. A game would write self.saved to a file.
+function GridDemo:save()
+    self.saved = self.grid:Save()
+end
+
+function GridDemo:load()
+    if self.saved then
+        self.grid = assert(GridSim.load(self.machines, self.saved))
     end
 end
 

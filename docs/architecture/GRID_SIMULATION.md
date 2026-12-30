@@ -61,6 +61,7 @@ Sizes and outlets are for a piece that faces north. Placing it with another turn
 | `grid:GetMiner(x, y)` | `"mining"`, `"blocked"` or `"empty"`, and how far it is with its item, from 0 to 1 |
 | `grid:ItemsIn(x, y, toX, toY)` | List of `{ x, y, item }` for the items on belts in that rectangle. For small views: a table for each item is slow for thousands |
 | `grid:GetSize()` | Width and height |
+| `grid:Save()`, `GridSim.load(machines, saved)` | A string with the whole state, and a grid made from it. `load` gives nil and the reason if the string is damaged or a machine it needs is gone |
 
 ## What a piece does
 
@@ -74,6 +75,14 @@ Sizes and outlets are for a piece that faces north. Placing it with another turn
 - A belt gives its item only when the next place has room. A full chest stops the belt, then the miners.
 - x grows to the east, y to the south. A bigger piece takes the tiles to the east and south of the one it is placed on.
 - In C++, belt speed is in units per step, 240 units to a tile. It must divide 60, the room one item takes, so that a full belt moves without gaps. Steps are sixtieths of a second, so 6 units a step is also 6 items a second.
+
+## Saving
+
+`GridSim::Save()` gives the whole running state as bytes, and `GridSim::Load()` makes a grid from them that goes on exactly as the saved one would have. In Lua it is a string, which a game can write to a file, with whatever else it wants to keep.
+
+- Types are saved by name. A machine file can change its order and its numbers afterwards; a machine that is on the saved grid must still exist and still fit its place.
+- Damaged bytes are turned down with a reason. The tests load thousands of damaged saves.
+- The file has a format version. When what is saved changes, raise `FormatVersion` in `GridSimSave.cpp` and keep reading the older ones.
 
 ## How it stays fast
 
@@ -93,13 +102,13 @@ Sizes and outlets are for a piece that faces north. Placing it with another turn
 
 - **Same start, same edits, same result.** Whole numbers only, and everything is visited in number order. No clock, no random numbers, no order that depends on memory addresses.
 - **Belts move first, then items change hands.** Moving a line touches nothing outside it, except to wake who waits for it.
-- **Sleeping never changes the result.** A test compares each run with one that wakes everything on every step (`WakeAll`).
+- **Sleeping never changes the result.** A test compares each run with one that wakes everything on every step (`WakeAll`). Saving relies on it: a loaded grid starts with everything awake.
 
 `GridSim::FindMistake()` checks the bookkeeping. The tests run it after each step of 40 runs with random edits, and count every item to see that none is lost.
 
 ## Adding a kind of machine
 
 1. Add a `PieceKind`, the numbers it needs to `PieceType`, what makes them valid in `Catalog.cpp`, and its fields to `ReadPiece` in `GridSimLua.cpp`.
-2. Give `GridSim` a list for its running state, like `Miner`, and a step for the ones awake.
+2. Give `GridSim` a list for its running state, like `Miner`, and a step for the ones awake. Save and load that list in `GridSimSave.cpp`.
 3. Hand items on with `GiveTo`, which also puts the machine to sleep when there is no room.
 4. Add it to `RandomRun` in `tests/GridSimTests.cpp`.

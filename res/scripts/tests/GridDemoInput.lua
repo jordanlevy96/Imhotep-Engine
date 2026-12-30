@@ -1,4 +1,4 @@
--- Input for the grid demo: E empties the chests, P pauses, Escape closes.
+-- Input for the grid demo: E empties the chests, S saves, L loads, P pauses, Escape closes.
 local input = { _contract = { role = "input" } }
 
 function input:handleInput()
@@ -7,6 +7,10 @@ function input:handleInput()
         if event.type == InputTypes.KEY then
             if event.input == "E" then
                 GridDemo:emptyChests()
+            elseif event.input == "S" then
+                GridDemo:save()
+            elseif event.input == "L" then
+                GridDemo:load()
             elseif event.input == "P" then
                 GameManager:TogglePause()
             elseif event.input == "ESCAPE" then

@@ -178,6 +178,18 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    const auto saveStart = now();
+    const std::string saved = sim.Save();
+    const double saveMs = msSince(saveStart);
+    const auto loadStart = now();
+    std::string error;
+    if (!GridSim::Load(MakeCatalog(options.blocked), saved, error))
+    {
+        std::cerr << error << '\n';
+        return 1;
+    }
+    const double loadMs = msSince(loadStart);
+
     const GridSim::Counts counts = sim.Count();
     std::cout << std::fixed;
     std::cout.precision(4);
@@ -190,6 +202,8 @@ int main(int argc, char **argv)
               << ", \"belts\": " << counts.belts << ", \"miners\": " << counts.miners
               << ", \"chests\": " << counts.chests << ", \"items_on_belts\": " << counts.itemsOnBelts
               << ", \"lines_awake\": " << counts.linesAwake << ", \"build_ms\": " << buildMs << "},\n"
+              << "  \"save\": {\"bytes\": " << saved.size() << ", \"save_ms\": " << saveMs << ", \"load_ms\": " << loadMs
+              << "},\n"
               << "  \"step\": {";
     SystemTimings::WriteSummaryJsonFields(std::cout, SystemTimings::SummarizeSamples("step", std::move(samples)),
                                           "ms_per_step");

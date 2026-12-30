@@ -406,6 +406,7 @@ if(IMHOTEP_BUILD_GRIDSIM)
         "src/gridsim/Catalog.cpp"
         "src/gridsim/GridSim.cpp"
         "src/gridsim/GridSimEdit.cpp"
+        "src/gridsim/GridSimSave.cpp"
     )
     target_include_directories(imhotep_gridsim PUBLIC include)
 

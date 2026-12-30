@@ -330,7 +330,9 @@ namespace imhotep::gridsim
             return 0;
         }
         Chest &chest = m_chests[m_pieces[id].part];
-        const std::uint32_t added = std::min(count, static_cast<std::uint32_t>(TypeOf(id).capacity) - chest.total);
+        // It can hold more than its capacity, if that was larger when the grid was saved.
+        const auto capacity = static_cast<std::uint32_t>(TypeOf(id).capacity);
+        const std::uint32_t added = std::min(count, capacity - std::min(capacity, chest.total));
         if (added != 0)
         {
             AddUp(chest.contents, item, added);
@@ -563,8 +565,7 @@ namespace imhotep::gridsim
             {
                 total += stack.count;
             }
-            if (total != chest.total ||
-                (chest.piece != NoPiece && total > static_cast<std::uint32_t>(TypeOf(chest.piece).capacity)))
+            if (total != chest.total)
             {
                 return "chest " + std::to_string(id) + ": its count is wrong";
             }
