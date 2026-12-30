@@ -9,6 +9,7 @@
 #include "systems/ReactiveUI.h"
 #include "systems/RenderSystem.h"
 
+#include <stb_image.h>
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
@@ -421,6 +422,26 @@ TEST_CASE_FIXTURE(EditorWindow, "The wheel scrolls a long object list")
     window.SendTestScroll({0.0f, 10.0f});
     Settle();
     CHECK(Has(first));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The object list stays in place while the scene changes")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    OpenVaporQube(folder.Path() / "Scene.yaml", "SkyBackground");
+    const auto listTop = [&]() { return Find(SelectFirstObject()).y; };
+    const int before = listTop();
+    CHECK_FALSE(Has("undoScene"));
+    CHECK_FALSE(Has("discardAndOpenScene"));
+
+    Drag("sunPos.x", 0.5f, 0.8f);
+    CHECK(listTop() == before);
+    Click("undoScene");
+    CHECK(Has("redoScene"));
+    CHECK(listTop() == before);
+    Click("redoScene");
+    Click("saveScene");
+    CHECK_FALSE(Has("discardAndNewScene"));
+    CHECK(listTop() == before);
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "A long path wraps while it is typed, so its end and the buttons stay in place")
@@ -1111,6 +1132,114 @@ TEST_CASE_FIXTURE(EditorWindow, "Moving the sun in the sky moves a light that fo
     CHECK(around() == doctest::Approx(113.6).epsilon(0.01));
     Click("showInspectorTab('light')");
     CHECK(Setting("sun.height") == "30");
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The sun in the sky stays where it is in the scene when the view turns")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    WriteFile(path, "name: Sky\nenvironment: { sun: { followSky: true } }\nscene:\n  objects:\n"
+                    "    - name: \"SkyBackground\"\n      components:\n        - type: \"LuaScript\"\n"
+                    "          script: \"scripts/backgrounds/SkyBackground.lua\"\n");
+    State()->SetValue("data.scene.path", path.string());
+    Click("openScene");
+    REQUIRE(Get<std::string>("data.scene.error").empty());
+
+    // The middle of the pixels that are more red than blue, from 0 (left, top) to 1 (right, bottom), or -1 for none
+    const auto findSun = [&]()
+    {
+        std::string png, error;
+        REQUIRE_MESSAGE(editor.CaptureFramePNG(true, png, error), error);
+        int width = 0, height = 0, channels = 0;
+        stbi_set_flip_vertically_on_load(0);
+        unsigned char *pixels = stbi_load_from_memory(reinterpret_cast<const unsigned char *>(png.data()),
+                                                      static_cast<int>(png.size()), &width, &height, &channels, 3);
+        stbi_set_flip_vertically_on_load(1); // As the engine sets it for textures
+        REQUIRE(pixels);
+        glm::dvec3 sum(0.0);
+        for (int i = 0; i < width * height; ++i)
+        {
+            if (pixels[i * 3] > pixels[i * 3 + 2])
+            {
+                sum += glm::dvec3(i % width / double(width), i / width / double(height), 1.0);
+            }
+        }
+        stbi_image_free(pixels);
+        return sum.z == 0.0 ? glm::dvec2(-1.0) : glm::dvec2(sum) / sum.z;
+    };
+    const auto light = [&]()
+    {
+        RenderSystem::SetSkyInWorld(true); // As the scene view does while it draws
+        const glm::vec3 direction = RenderSystem::GetSunDirection(*editor.GetCamera());
+        RenderSystem::SetSkyInWorld(false);
+        return direction;
+    };
+
+    const glm::dvec2 home = findSun();
+    const glm::vec3 homeLight = light();
+    CHECK(home.x == doctest::Approx(0.5).epsilon(0.02));
+    const Box view = Find("onViewportClick($event)");
+    const glm::vec2 middle = Center(view);
+    DragMouse(middle, middle + glm::vec2(30.0f, 0.0f), MouseButtons::Left);
+    const float turned = std::atan2(editor.GetCamera()->front.x, -editor.GetCamera()->front.z);
+    REQUIRE(std::abs(turned) > 0.05f);
+    const double across = 0.5 - 0.5 * std::tan(turned) * editor.GetCamera()->Projection[0][0];
+    CHECK(findSun().x == doctest::Approx(across).epsilon(0.03));
+    CHECK_MESSAGE(glm::distance(light(), homeLight) < 1e-4f, "the light must stay too");
+    CHECK(glm::distance(RenderSystem::GetSunDirection(*editor.GetCamera()), homeLight) > 0.05f);
+
+    // All the way around, it comes by once.
+    int seen = 0, turns = 0;
+    for (bool before = true; turns < 60; ++turns)
+    {
+        DragMouse(middle, middle + glm::vec2(100.0f, 0.0f), MouseButtons::Left);
+        const bool now = findSun().x >= 0.0;
+        seen += now && !before ? 1 : 0;
+        before = now;
+        if (seen > 0)
+        {
+            break;
+        }
+    }
+    CHECK(seen == 1);
+    CHECK_MESSAGE(std::abs(std::atan2(editor.GetCamera()->front.x, -editor.GetCamera()->front.z)) < 0.8f,
+                  "the sun must not show behind the scene's camera");
+    Key("HOME");
+    DragMouse(middle, middle + glm::vec2(0.0f, 20.0f), MouseButtons::Left);
+    CHECK(findSun().y < home.y - 0.05);
+    Key("HOME");
+    CHECK(glm::distance(findSun(), home) < 1e-6);
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "An object whose script puts its things in their own places has no handles, others do")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    OpenVaporQube(folder.Path() / "Scene.yaml", "FlyingProps");
+    const glm::vec2 middle = Center(Find("onViewportClick($event)"));
+    const std::string hint = "This object's script decides";
+    CHECK_FALSE(Get<bool>("data.scene.placedByScript"));
+    CHECK(ReactiveUI::GetInstance().GetRenderedHTML() != doctest::Contains(hint));
+    for (const char *object : {"GameGrid", "SkyBackground", "TiledBackground"})
+    {
+        CAPTURE(object);
+        Select(object);
+        CHECK(Get<bool>("data.scene.placedByScript"));
+    }
+    const std::string ground = Picture();
+    Select("SkyBackground");
+    CHECK_MESSAGE(Picture() == ground, "neither may show handles, and nothing else tells them apart in the view");
+
+    // Dragging the board turns the view, and nothing in the scene changes.
+    Select("GameGrid");
+    CHECK(ReactiveUI::GetInstance().GetRenderedHTML() == doctest::Contains(hint));
+    DragMouse(middle, middle + glm::vec2(40.0f, 0.0f), MouseButtons::Left);
+    CHECK(Get<bool>("data.viewMoved"));
+    CHECK_FALSE(Get<bool>("data.scene.dirty"));
+    CHECK(Get<std::string>("data.inspector.posX") == "0");
+    Key("HOME");
+
+    Select("light");
+    CHECK_FALSE(Get<bool>("data.scene.placedByScript"));
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "VaporQube's board, blocks and flying shapes show, and never get into its scene")

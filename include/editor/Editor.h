@@ -114,6 +114,7 @@ private:
     /// The same place in window units from the scene view's top left corner, also outside of it.
     glm::vec2 InView(const glm::vec2 &at) const;
     /// Where the scene file has the selected object, or none.
+    /// Where the selected object is, if moving it would show.
     std::optional<ObjectPlace> GetSelectedPlace();
     /// Starts to drag the selected object, if that or one of its handles is under the mouse.
     bool GrabObject(const glm::vec2 &at);
@@ -138,6 +139,8 @@ private:
     void SelectEntity(EntityID entityId);
     /// The scene's object that an entity stands for: the object itself, or the one whose script made it.
     EntityID GetAuthoredEntity(EntityID entityId) const;
+    /// Nothing in the scene view moves with this object, because its script puts what it shows in a place of its own.
+    bool IsPlacedByScript(EntityID authored) const;
     /// Selects what someone clicked on, and shows it in the inspector. What a script created stands for its object.
     void PickEntity(EntityID entityId);
     void UpdateInspector();

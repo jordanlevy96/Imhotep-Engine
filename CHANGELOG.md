@@ -80,6 +80,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Systems loop over packed component arrays with `Registry::ForEach` instead of copying ID lists; entities destroyed mid-loop are dead at once and removed when the loop ends. At 50k entities a tick is about 11% faster (tweens 34%, hierarchy 17%; `imhotep-stress-bench`, #33)
 
 ### Fixed
+- The editor's object list no longer jumps down at the first change: Undo, Redo and the discard buttons keep their place and turn gray when there is nothing to do
+- The sky's sun stays where it is in the scene when the editor's view turns, and so does a light that follows it. The game draws its sky as before
+- The editor shows no arrows and rings on objects whose script puts everything in places of its own, such as VaporQube's board, sky and ground
 - Saving a scene in the editor or through MCP keeps its comments and layout: only the edited lines change ([details](docs/architecture/EDITOR.md#saving)). It used to rewrite the whole file
 - Lighting ignored rotation: a turned object kept the shading it had before, and `OutlinedCube.shader` hid faces of turned cubes. Shading now follows rotation and uneven scale. See it with `imhotep --config ../res/conf/graphics_demo.yaml`
 - Games ran slower than real time because each frame dropped its fraction of a millisecond: 4% at 60 and 120 Hz, 13% at 144 Hz. VaporQube now runs that much faster at normal speed

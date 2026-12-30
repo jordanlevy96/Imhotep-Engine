@@ -109,6 +109,15 @@ public:
     /// What the last SetSkySun() set
     static const std::optional<SkySun> &GetSkySun();
 
+    /**
+     * @brief Hold the sky still in the world, instead of on the screen
+     *
+     * The sky is then what a camera that looks along -Z has behind its scene, and other cameras turn away from it. The
+     * editor uses it, because its view turns while the scene's camera doesn't. Off by default.
+     */
+    static void SetSkyInWorld(bool inWorld);
+    static bool IsSkyInWorld();
+
     /// The way the sun's light travels in a picture taken with this camera
     static glm::vec3 GetSunDirection(const Camera &cam);
 
