@@ -63,7 +63,8 @@ Golden-image tests (CTest label `render`) draw a fixed frame and compare it with
 | `render.editor-selection` | Editor with `EditorTest.yaml` open and Cube1 selected (`imhotep-editor --render-capture`) |
 | `render.effects-demo` | Shapes with the presets Neon glow and Old TV, tick 60 (`--config ../res/conf/effects_demo.yaml`) |
 | `render.editor-effects` | The same scene in the editor, with the Effects tab open (`--render-capture-tab effects`) |
-| `render.editor-hidpi` | The same with 2 pixels per window unit, as on a Retina display (`--simulate-pixel-ratio 2`) |
+| `render.editor-code` | The same with the shader panel open (`--render-capture-tab code`) |
+| `render.editor-hidpi` | The frame of `render.editor-selection` with 2 pixels per window unit, as on a Retina display (`--simulate-pixel-ratio 2`) |
 
 ```sh
 scripts/render-tests.sh            # build, run, compare

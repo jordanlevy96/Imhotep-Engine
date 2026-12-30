@@ -2,6 +2,7 @@
 
 #include "editor/Editor.h"
 #include "editor/LightSettings.h"
+#include "util/ShaderMistakes.h"
 #include "util/Logger.h"
 #include "util/ConfigLoader.h"
 #include "systems/LuaUIState.h"
@@ -3279,7 +3280,13 @@ void Editor::UpdateControls()
     {
         const auto effects = m_sceneSession.GetEffects();
         owner = selected ? "effect " + std::to_string(*selected) + " " + effects[*selected].name : "effects";
-        problem = selected ? GetEffectError(effects[*selected]) : "";
+        // The shader panel shows every mistake at its line. The controls would jump up and down while one types there.
+        const auto mistakes = ShaderMistake::Read(selected && !m_codePanel.IsShown() ? GetEffectError(effects[*selected]) : "");
+        if (!mistakes.empty())
+        {
+            const int line = mistakes.front().line;
+            problem = (line > 0 ? "Line " + std::to_string(line) + " of the code: " : "") + mistakes.front().text;
+        }
     }
     else if (IsLightTabOpen())
     {

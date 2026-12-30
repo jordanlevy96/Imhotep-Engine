@@ -1619,7 +1619,7 @@ TEST_CASE_FIXTURE(EditorWindow, "An effect that can't be drawn says why, and the
     REQUIRE(Get<std::string>("data.scene.currentPath") == path.string());
     Click("showInspectorTab('effects')");
     CHECK(Get<std::string>("data.controls.error") == doctest::Contains("shaders/effects/Missing.shader is missing"));
-    CHECK(ReactiveUI::GetInstance().GetRenderedHTML() == doctest::Contains("Missing has a problem"));
+    CHECK(ReactiveUI::GetInstance().GetRenderedHTML() == doctest::Contains("Missing: problem"));
     Click("selectEffect(1)");
     CHECK(Get<std::string>("data.controls.error") == doctest::Contains("'Lens' has no setting 'curves'"));
     const std::string both = Picture();
