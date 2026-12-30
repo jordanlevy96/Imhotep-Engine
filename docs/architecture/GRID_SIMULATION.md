@@ -89,7 +89,7 @@ Sizes and outlets are for a piece that faces north. Placing it with another turn
 | `walker:IsOn(x, y, width, height)` | Is some of it on these tiles? |
 | `walker:Reaches(x, y, width, height, reach)` | Is the nearest point of these tiles at most `reach` tiles away? |
 
-**The tile under the mouse.** `GameManager.window:GetCursor()` gives the mouse, `GetGroundPoint(cursor.x, cursor.y, height)` the x and z of the ground it is over (nil in the sky), for any camera. `GameManager.window:IsMousePressed(0)` tells if the left button is held.
+**The tile under the mouse.** `GameManager.window:GetCursor()` gives the mouse, `GetGroundPoint(cursor.x, cursor.y, height)` the x and z of the ground it is over (nil in the sky), for any camera. `GameManager.window:IsMousePressed(0)` tells if the left button is held. Use the `InputTypes.CLICK` event as well, because a quick click can be over before a tick looks.
 
 **Building.** `res/scripts/grid/GridBuilder.lua` holds the rules of building by hand, without keys or pictures: a piece at the cursor, a turn, a reach, and belts that follow a drag. Its head shows how to use it, and `res/scripts/tests/GridDemo.lua` is a whole example.
 

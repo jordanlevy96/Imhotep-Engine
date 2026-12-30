@@ -106,15 +106,28 @@ function GridDemo:walk()
     self.walker:Walk(self.grid, held("D", "RIGHT") - held("A", "LEFT"), held("S", "DOWN") - held("W", "UP"), WALK_SPEED)
 end
 
-function GridDemo:build()
-    local cursor = GameManager.window:GetCursor()
+-- The place of the mouse in the window.
+function GridDemo:point(cursor)
     local x, z = GetGroundPoint(cursor.x, cursor.y)
     if x then
-        x, z = x + WIDTH / 2, z + HEIGHT / 2
-        self.builder:hover(x, z)
+        self.builder:hover(x + WIDTH / 2, z + HEIGHT / 2)
     else
         self.builder:hover(nil)
     end
+end
+
+-- A click can be over before the next tick, so build() alone would miss it.
+function GridDemo:click(cursor, button)
+    self:point(cursor)
+    if button == 0 then
+        self.builder:press()
+    elseif button == 1 then
+        self.builder:remove()
+    end
+end
+
+function GridDemo:build()
+    self:point(GameManager.window:GetCursor())
     if GameManager.window:IsMousePressed(0) then
         self.builder:press()
     else

@@ -70,6 +70,14 @@ namespace
             Run(1);
         }
 
+        /// Down and up again before the next tick, as a tap on a trackpad
+        void Tap(float x, float y, int button = MouseButtons::Left)
+        {
+            window.SendTestMouseButton(OnScreen(x, y), true, button);
+            window.SendTestMouseButton(OnScreen(x, y), false, button);
+            Run(1);
+        }
+
         void Drag(std::initializer_list<glm::vec2> places)
         {
             Point(places.begin()->x, places.begin()->y);
@@ -122,7 +130,7 @@ TEST_CASE_FIXTURE(Demo, "Walk, build a line by hand, watch it run, save, take it
     Click(18.0f, 4.0f);
     CHECK(At(17, 3) == "miner north");
     Press("3");
-    Click(21.5f, 4.5f);
+    Tap(21.5f, 4.5f);
     CHECK(At(21, 4) == "chest north");
     Press("1");
     Drag({{17.5f, 2.5f}, {20.5f, 2.5f}, {20.5f, 4.5f}, {21.5f, 4.5f}});
@@ -143,7 +151,7 @@ TEST_CASE_FIXTURE(Demo, "Walk, build a line by hand, watch it run, save, take it
 
     Press("F5");
     Click(18.0f, 4.0f, MouseButtons::Right);
-    Click(21.5f, 4.5f, MouseButtons::Right);
+    Tap(21.5f, 4.5f, MouseButtons::Right);
     CHECK(At(17, 3) == "nothing");
     CHECK(At(21, 4) == "nothing");
     Hold("W", 12);
