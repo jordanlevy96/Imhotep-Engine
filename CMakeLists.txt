@@ -850,6 +850,9 @@ if(IMHOTEP_BUILD_TESTS)
     add_test(NAME render.editor-shader-panel COMMAND imhotep-editor-window-tests "--test-suite=shader panel")
     set_tests_properties(render.editor-window render.editor-shader-panel PROPERTIES
         LABELS render TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    # The shader panel's tests keep an effect of their own in res/ for a moment. Tests that read the whole folder wait.
+    set_tests_properties(render.editor-shader-panel editor.script-preview editor.scene-document PROPERTIES
+        RESOURCE_LOCK effects-folder)
     if(NOT APPLE AND NOT WIN32)
         set_tests_properties(render.editor-window render.editor-shader-panel PROPERTIES
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
