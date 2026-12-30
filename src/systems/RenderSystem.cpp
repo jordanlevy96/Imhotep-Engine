@@ -21,8 +21,10 @@
 static Registry *registry = &Registry::GetInstance();
 static SceneEnvironment environment;
 static std::optional<SkySun> skySun;
+static bool skyInWorld = false;
 static glm::vec3 sunDirection(0.0f, -1.0f, 0.0f); // Of the picture being drawn
 static ShadowMap shadowMap;
+static std::string brokenShaderPath; // Stands in for shaders with a problem; empty: none does
 static std::optional<ShadowView> shadowView; // What shadowMap holds for the next Update(), if anything
 
 /// Texture unit for the shadow map, away from the first ones that backgrounds and UI use.
@@ -71,12 +73,32 @@ const std::optional<SkySun> &RenderSystem::GetSkySun()
     return skySun;
 }
 
+void RenderSystem::SetSkyInWorld(bool inWorld)
+{
+    skyInWorld = inWorld;
+}
+
+bool RenderSystem::IsSkyInWorld()
+{
+    return skyInWorld;
+}
+
 glm::vec3 RenderSystem::GetSunDirection(const Camera &cam)
 {
     // A place on the screen is in no particular direction without perspective.
-    return environment.sunFollowsSky && skySun && (skySun->direction || !cam.IsOrthographic())
-               ? skySun->LightDirection(cam.Projection * ViewMatrix(cam), environment.sunRaise)
-               : environment.sunDirection;
+    if (!environment.sunFollowsSky || !skySun || (!skySun->direction && cam.IsOrthographic()))
+    {
+        return environment.sunDirection;
+    }
+    // Untouched, a camera looks along -Z.
+    const glm::mat4 view = skyInWorld ? glm::mat4(1.0f) : ViewMatrix(cam);
+    return skySun->LightDirection(cam.Projection * view, environment.sunRaise);
+}
+
+void RenderSystem::InitializeBrokenShader(const std::string &resourcePath)
+{
+    brokenShaderPath = resourcePath + "shaders/BrokenShader.shader";
+    ResourceManager::GetInstance().GetShader(brokenShaderPath);
 }
 
 void RenderSystem::InitializeShadows(const std::string &resourcePath, int mapSize)
@@ -89,6 +111,7 @@ void RenderSystem::Shutdown()
 {
     shadowView.reset();
     shadowMap.Shutdown();
+    brokenShaderPath.clear();
     objectBuffer.Shutdown();
 }
 
@@ -182,9 +205,9 @@ std::string RenderSystem::FindShaderProblem(const RenderComponent &object)
         glGetUniformfv(object.shader->ID, location, value);
         if (std::all_of(std::begin(value), std::end(value), [](float number) { return number == 0.0f; }))
         {
-            return std::filesystem::path(object.shader->path).filename().string() + " draws nothing: it expects the uniform " +
-                   name + ", and nothing sets it. Use #include \"include/Object.glsl\" instead: " +
-                   "see \"Shaders for scene objects\" in API_CONTRACTS.md.";
+            return std::filesystem::path(object.shader->path).filename().string() +
+                   " can't draw its objects, so they are pink: it expects the uniform " + name + ", and nothing sets it. " +
+                   "Use #include \"include/Object.glsl\" instead: see \"Shaders for scene objects\" in API_CONTRACTS.md.";
         }
     }
     return "";
@@ -242,22 +265,27 @@ void RenderSystem::DrawObjects(const Camera &cam)
         const std::size_t index = plan.Order()[batch.first];
         const DrawItem &item = items[index];
         RenderComponent &rc = *components[index];
-        rc.shader->Use();
-        if (ready.insert(item.shader).second)
+        Shader *shader = rc.shader.get();
+        if (const std::string problem = FindShaderProblem(rc); !problem.empty())
         {
-            SetFrameUniforms(*item.shader, cam);
-            static std::unordered_set<std::string> checked;
-            if (checked.insert(item.shader->path).second)
+            static std::unordered_set<std::string> logged;
+            if (logged.insert(shader->path).second)
             {
-                if (const std::string problem = FindShaderProblem(rc); !problem.empty())
-                {
-                    LOG_WARNING("{}", problem);
-                }
+                LOG_WARNING("{}", problem);
             }
+            if (!brokenShaderPath.empty())
+            {
+                shader = ResourceManager::GetInstance().GetShader(brokenShaderPath).get();
+            }
+        }
+        shader->Use();
+        if (ready.insert(shader).second)
+        {
+            SetFrameUniforms(*shader, cam);
         }
         if (item.alone)
         {
-            rc.shader->SetUniforms(rc.uniforms);
+            shader->SetUniforms(rc.uniforms);
         }
         objectBuffer.Draw(*item.mesh, batch.first, batch.count);
     }

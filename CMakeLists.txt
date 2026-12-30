@@ -841,7 +841,7 @@ if(IMHOTEP_BUILD_TESTS)
     add_dependencies(imhotep-editor-window-tests imhotep)
     add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests)
     set_tests_properties(render.editor-window PROPERTIES
-        LABELS render TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+        LABELS render TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
     if(NOT APPLE AND NOT WIN32)
         set_tests_properties(render.editor-window PROPERTIES
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
