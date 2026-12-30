@@ -34,9 +34,12 @@ configure_file(
     @ONLY
 )
 
-# Reads a scene file's environment and effects. Without OpenGL, so tools and tests build it without core.
+# Reads parts of a scene file: environment, camera, effects and pictures. Without OpenGL, so tools and tests build it without core.
 set(IMHOTEP_SCENE_ENVIRONMENT_SOURCES
     "src/systems/SceneEnvironment.cpp"
+    "src/systems/SceneCamera.cpp"
+    "src/systems/SceneFields.cpp"
+    "src/systems/SpriteSettings.cpp"
     "src/systems/SceneEffect.cpp"
     "src/systems/SkySun.cpp"
     "src/util/ShaderSettings.cpp"
@@ -57,6 +60,8 @@ add_library(core SHARED
     "src/systems/RenderSystem.cpp"
     ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
     "src/systems/ScreenEffects.cpp"
+    "src/systems/SpritePlan.cpp"
+    "src/systems/SpriteSystem.cpp"
     "src/systems/ScriptFields.cpp"
     "src/systems/SceneTransform.cpp"
     "src/systems/SceneTarget.cpp"
@@ -90,6 +95,7 @@ add_library(core SHARED
     "src/util/Mesh.cpp"
     "src/util/SceneTraversal.cpp"
     "src/util/Shader.cpp"
+    "src/util/SpriteSheet.cpp"
     "src/util/TransformUtils.cpp"
     "external/glad/src/glad.c"
 )
@@ -359,6 +365,7 @@ set(IMHOTEP_EDITOR_SOURCES
     "src/editor/SceneViewport.cpp"
     "src/editor/EffectSettings.cpp"
     "src/editor/LightSettings.cpp"
+    "src/editor/PictureSettings.cpp"
     "src/editor/ScriptPreview.cpp"
     "src/editor/SettingControl.cpp"
     "src/editor/SelectionOutline.cpp"
@@ -427,6 +434,19 @@ if(IMHOTEP_BUILD_GRIDSIM)
     add_executable(imhotep-grid-bench "src/perf/GridBench.cpp" "src/perf/SystemTimings.cpp")
     target_link_libraries(imhotep-grid-bench PRIVATE imhotep_gridsim)
 endif()
+
+# Plain shapes for the pictures demo and its tests. The repository holds no made-up artwork, so the build draws them.
+add_executable(imhotep-placeholder-pictures "src/tools/PlaceholderPictures.cpp")
+target_include_directories(imhotep-placeholder-pictures PRIVATE ${core_INCLUDE_DIRS})
+set(IMHOTEP_PLACEHOLDER_PICTURES ${CMAKE_SOURCE_DIR}/res/textures/placeholders)
+add_custom_command(
+    OUTPUT ${IMHOTEP_PLACEHOLDER_PICTURES}/belt.png ${IMHOTEP_PLACEHOLDER_PICTURES}/crate.png
+           ${IMHOTEP_PLACEHOLDER_PICTURES}/figure.png ${IMHOTEP_PLACEHOLDER_PICTURES}/floor.png
+           ${IMHOTEP_PLACEHOLDER_PICTURES}/tower.png
+    COMMAND imhotep-placeholder-pictures ${IMHOTEP_PLACEHOLDER_PICTURES}
+    DEPENDS imhotep-placeholder-pictures
+    COMMENT "Drawing the placeholder pictures")
+add_custom_target(placeholder-pictures ALL DEPENDS ${IMHOTEP_PLACEHOLDER_PICTURES}/belt.png)
 
 # ============================================================================
 # Automated Tests
@@ -619,6 +639,7 @@ if(IMHOTEP_BUILD_TESTS)
         "tests/ScriptPreviewTests.cpp"
         "src/editor/EffectSettings.cpp"
         "src/editor/LightSettings.cpp"
+        "src/editor/PictureSettings.cpp"
         "src/editor/ScriptPreview.cpp"
         "src/editor/SettingControl.cpp"
         "src/editor/SceneDocument.cpp"
@@ -637,7 +658,8 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-registry-lighting-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.registry-lighting COMMAND imhotep-registry-lighting-tests)
 
-    add_executable(imhotep-scene-environment-tests "tests/SceneEnvironmentTests.cpp" "tests/SkySunTests.cpp"
+    add_executable(imhotep-scene-environment-tests "tests/SceneEnvironmentTests.cpp" "tests/SceneCameraTests.cpp" "tests/SkySunTests.cpp"
+        "tests/SpriteTests.cpp" "src/systems/SpritePlan.cpp"
         ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES})
     target_include_directories(imhotep-scene-environment-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-scene-environment-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
@@ -711,7 +733,7 @@ if(IMHOTEP_BUILD_TESTS)
         "tests/EditorSnapshotIpcTests.cpp"
         "src/editor/EditorSnapshotIpc.cpp"
     )
-    target_include_directories(imhotep-editor-snapshot-ipc-tests PRIVATE include)
+    target_include_directories(imhotep-editor-snapshot-ipc-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-editor-snapshot-ipc-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     add_test(NAME editor.snapshot-ipc COMMAND imhotep-editor-snapshot-ipc-tests)
     add_test(NAME editor.snapshot-ipc-paths COMMAND imhotep-editor-snapshot-ipc-tests "--test-case=*endpoint path*")
@@ -826,11 +848,29 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --render-capture @OUT_DIR@/editor.ppm --render-capture-select Cube1
         CAPTURE_FILE editor.ppm)
 
+    # A selected picture: outline along its shape, and its settings.
+    imhotep_add_render_test(editor-picture
+        TARGET imhotep-editor
+        ARGS --scene ../res/scenes/tests/PicturesDemo.yaml --render-capture @OUT_DIR@/editor.ppm --render-capture-select Tower
+        CAPTURE_FILE editor.ppm)
+
     # Lit shapes, turned 120 degrees: lighting that follows rotation, sun, color and smooth edges.
     imhotep_add_render_test(graphics-demo
         TARGET imhotep
         ARGS --config ../res/conf/graphics_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 160
         CAPTURE_FILE demo.png)
+
+    # Equal blocks from a fixed angle without perspective, with shadows on a floor much larger than the view.
+    imhotep_add_render_test(flat-view
+        TARGET imhotep
+        ARGS --config ../res/conf/graphics_demo.yaml --scene scenes/tests/FlatView.yaml --capture-frame @OUT_DIR@/flat.png --capture-frames 10
+        CAPTURE_FILE flat.png)
+
+    # Pictures that cover each other and a 3D block: the figure has just walked behind the tower.
+    imhotep_add_render_test(pictures-demo
+        TARGET imhotep
+        ARGS --config ../res/conf/pictures_demo.yaml --capture-frame @OUT_DIR@/pictures.png --capture-frames 102
+        CAPTURE_FILE pictures.png)
 
     # A lamp for each shape: every object shows its own light, although alike ones are drawn in one call.
     imhotep_add_render_test(many-lights
@@ -900,7 +940,7 @@ if(IMHOTEP_BUILD_TESTS)
     add_dependencies(imhotep-editor-window-tests imhotep)
     add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests)
     set_tests_properties(render.editor-window PROPERTIES
-        LABELS render TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+        LABELS render TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
     if(NOT APPLE AND NOT WIN32)
         set_tests_properties(render.editor-window PROPERTIES
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")

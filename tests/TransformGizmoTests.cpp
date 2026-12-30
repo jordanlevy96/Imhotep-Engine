@@ -216,3 +216,19 @@ TEST_CASE_FIXTURE(GizmoFixture, "The handle under the mouse lights up")
     CHECK(count(GizmoHandle{Kind::Move, 1}) == 2);
     CHECK(count(GizmoHandle{Kind::Turn, 2}) > 40);
 }
+
+TEST_CASE_FIXTURE(GizmoFixture, "Without perspective, what is dragged stays under the mouse wherever it is")
+{
+    place.position = {4.0, 0.0, -6.0};
+    camera.transform.Pos = {0.0f, 12.0f, 9.0f};
+    camera.SetYawPitch(90.0f, -55.0f);
+    camera.SetOrthographic(20.0f);
+    CHECK(View().UnitAt(glm::vec3(place.position)) == doctest::Approx(20.0f / 600.0f));
+    CHECK(At(Along(kDirections[0], 115.0f)) == GizmoHandle{Kind::Move, 0});
+    CHECK(At(Along(kDirections[2], 115.0f)) == GizmoHandle{Kind::Move, 2});
+    const glm::vec2 start = OnScreen(glm::vec3(place.position));
+    const glm::vec2 end = start + glm::vec2(90.0f, 40.0f);
+    const ObjectPlace moved = Grab(Kind::Body, 0, start).MoveTo(end);
+    CHECK_MESSAGE(moved.position.y == 0.0, "from above, a drag goes over the ground");
+    CHECK(glm::distance(OnScreen(glm::vec3(moved.position)), end) < 1.0f);
+}

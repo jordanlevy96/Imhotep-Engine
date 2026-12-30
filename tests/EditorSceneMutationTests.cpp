@@ -703,3 +703,28 @@ TEST_CASE_FIXTURE(AuthoringFixture, "Wrong changes to the light are refused with
     CHECK(authoring.GetError() == "'sun.direction' must not be zero.");
     CHECK(YAML::Dump(authoring.Snapshot()) == before);
 }
+
+TEST_CASE_FIXTURE(AuthoringFixture, "The game's view is written into the scene, changed and taken out, each in one undo step")
+{
+    const std::string before = YAML::Dump(authoring.Snapshot());
+    const size_t depth = authoring.GetUndoDepth();
+    CHECK_FALSE(authoring.GetCamera());
+
+    REQUIRE(authoring.SetCamera(SceneCamera{glm::vec3(0.123456f, 12.0f, 9.0f), 90.0f, -55.0f, 10.0f}));
+    CHECK(authoring.GetUndoDepth() == depth + 1);
+    const auto block = authoring.Snapshot()["camera"];
+    CHECK(block["position"]["x"].as<std::string>() == "0.12");
+    CHECK(block["viewHeight"].as<double>() == 10.0);
+    CHECK_MESSAGE(!block["fov"], "a view without perspective has no field of view");
+    REQUIRE(authoring.GetCamera());
+    CHECK(authoring.GetCamera()->pitch == -55.0f);
+
+    REQUIRE(authoring.SetCamera(SceneCamera{}));
+    CHECK_FALSE(authoring.Snapshot()["camera"]["viewHeight"]);
+    CHECK(authoring.Snapshot()["camera"]["fov"].as<double>() == 45.0);
+
+    REQUIRE(authoring.SetCamera(std::nullopt));
+    CHECK(YAML::Dump(authoring.Snapshot()) == before);
+    REQUIRE(authoring.Undo());
+    CHECK(authoring.GetCamera());
+}
