@@ -330,6 +330,10 @@
             color: #e0b15a;
         }
 
+        .status.calm {
+            color: #8b919c;
+        }
+
         .btn-row {
             display: flex;
             flex-wrap: wrap;
@@ -368,6 +372,14 @@
         .btn.danger {
             border-color: #6b3a3a;
             color: #f1a3a3;
+        }
+
+        /* Can't be used now. It keeps its place, so that nothing under it moves when it can. */
+        .btn.off {
+            background: #23262d;
+            border-color: #343943;
+            color: #6f7580;
+            cursor: default;
         }
 
         .btn.block {
@@ -903,7 +915,8 @@
                     <span v-if="data.focusedField ~= 'data.scene.name'">{{ data.scene.name }}</span>
                 </div>
                 <div class="btn-row"><span class="btn" @click="newScene">New</span>
-                    <span v-if="data.scene.dirty" class="btn danger" @click="discardAndNewScene">Discard and New</span></div>
+                    <span v-if="data.scene.dirty" class="btn danger" @click="discardAndNewScene">Discard and New</span>
+                    <span v-if="not data.scene.dirty" class="btn off">Discard and New</span></div>
                 <div class="field-label">Scene path</div>
                 <div class="inspector-input" @click="focusInput('data.scene.path')">
                     <span v-if="data.focusedField == 'data.scene.path'">{{ data.inspectorDisplay:gsub('/', '/\n') }}</span>
@@ -913,12 +926,15 @@
                     <span class="btn primary" @click="saveScene">Save</span>
                     <span class="btn" @click="saveSceneAs">Save As</span>
                     <span v-if="data.scene.canUndo" class="btn" @click="undoScene">Undo</span>
-                    <span v-if="data.scene.canRedo" class="btn" @click="redoScene">Redo</span></div>
-                <div v-if="data.scene.dirty" class="status">Unsaved scene changes
-                    <span class="btn danger" @click="discardAndOpenScene">Discard and Open</span></div>
+                    <span v-if="not data.scene.canUndo" class="btn off">Undo</span>
+                    <span v-if="data.scene.canRedo" class="btn" @click="redoScene">Redo</span>
+                    <span v-if="not data.scene.canRedo" class="btn off">Redo</span>
+                    <span v-if="data.scene.dirty" class="btn danger" @click="discardAndOpenScene">Discard and Open</span>
+                    <span v-if="not data.scene.dirty" class="btn off">Discard and Open</span></div>
+                <div v-bind:class="data.scene.dirty and 'status' or 'status calm'">{{ data.scene.dirty and 'Unsaved scene changes' or 'No unsaved changes' }}</div>
                 <div class="path">{{ data.scene.currentPath:gsub('/', '/\n') }}</div>
                 <div class="ui-editor-error" v-if="data.scene.error">{{ data.scene.error:gsub('/', '/\n') }}</div>
-                <div class="hint">Things that scripts add show here too, if the script has a preview. They are not saved in the scene.</div>
+                <div class="hint">What scripts show here is not saved in the scene.</div>
                 <h3>Scene Hierarchy</h3>
                 <div class="field-label">New object name</div>
                 <div class="inspector-input" @click="focusInput('data.scene.objectName')">
@@ -1104,7 +1120,8 @@
                             </div>
                         </div>
                         <div class="hint">Rotation in degrees: X, then Y, then Z.</div>
-                        <div class="hint">In the scene, drag the object or an arrow to move it, and a ring to turn it.</div>
+                        <div v-if="not data.scene.placedByScript" class="hint">In the scene, drag the object or an arrow to move it, and a ring to turn it.</div>
+                        <div v-if="data.scene.placedByScript" class="hint">This object's script decides where its things go, so these numbers change nothing in the scene view.</div>
                     </div>
                 </div>
             </div>

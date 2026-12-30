@@ -111,7 +111,7 @@ public:
 
     /**
      * @brief Render fullscreen sky (no-op if disabled/uninitialized)
-     * @param camera Active camera (unused for now; kept for future fog/sky coupling)
+     * @param camera Active camera. The sky turns with it if RenderSystem::IsSkyInWorld()
      * @param deltaMs Frame delta in milliseconds
      */
     void Render(Camera *camera, float deltaMs);
@@ -122,6 +122,8 @@ private:
     bool EnsureInitialized();
     void EnsureDrawResources();
     void DrawFullscreen() const;
+    /// Tells the shader how far this camera has turned away from the sky.
+    void SetTurn(const Camera *camera) const;
 
     SkyBackgroundConfig m_config{};
     bool m_initialized = false;

@@ -20,6 +20,16 @@
 #include <map>
 #include <optional>
 
+namespace
+{
+    /// The editor's view turns and the scene's camera doesn't, so the sky stays behind the scene while this lives.
+    struct SkyInWorld
+    {
+        SkyInWorld() { RenderSystem::SetSkyInWorld(true); }
+        ~SkyInWorld() { RenderSystem::SetSkyInWorld(false); }
+    };
+}
+
 SceneViewport::~SceneViewport()
 {
     Shutdown();
@@ -141,6 +151,7 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
         return;
     }
 
+    const SkyInWorld skyInWorld;
     RenderSystem::DrawShadows(*m_camera, TiledBackgroundRenderer::GetInstance().GetShadowGroundHeight());
 
     // Save scissor state before enabling

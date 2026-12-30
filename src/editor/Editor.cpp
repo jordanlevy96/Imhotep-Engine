@@ -1873,6 +1873,7 @@ void Editor::UpdateInspector()
     LOG_INFO("[Editor] UpdateInspector: setting selectedEntityId to {}", static_cast<uint32_t>(m_selectedEntityId));
     luaState->SetValue("data.selectedEntityId", static_cast<uint32_t>(m_selectedEntityId));
     luaState->SetValue("data.selectedEntityName", entityName);
+    luaState->SetValue("data.scene.placedByScript", IsPlacedByScript(m_selectedEntityId));
     luaState->SetValue("data.scene.shaderProblem",
                        m_registry->HasComponent<RenderComponent>(m_selectedEntityId)
                            ? RenderSystem::FindShaderProblem(m_registry->GetComponent<RenderComponent>(m_selectedEntityId))
@@ -2135,7 +2136,7 @@ glm::vec2 Editor::InView(const glm::vec2 &at) const
 std::optional<ObjectPlace> Editor::GetSelectedPlace()
 {
     const auto selected = m_authoredEntities.find(m_selectedEntityId);
-    if (selected == m_authoredEntities.end())
+    if (selected == m_authoredEntities.end() || IsPlacedByScript(m_selectedEntityId))
     {
         return std::nullopt;
     }
@@ -2228,6 +2229,24 @@ void Editor::ShowHandles()
         lines = gizmo.Draw(lit);
     }
     m_viewport->SetLines(std::move(lines));
+}
+
+bool Editor::IsPlacedByScript(EntityID authored) const
+{
+    if (m_registry->HasComponent<RenderComponent>(authored) || m_registry->HasComponent<Sprite>(authored) ||
+        !m_scriptPreview.IsShown(m_registry->GetEntityName(authored)))
+    {
+        return false;
+    }
+    const auto created = m_scriptPreview.GetCreated(m_registry->GetEntityName(authored));
+    return std::none_of(created.begin(), created.end(), [&](EntityID id)
+    {
+        while (m_registry->HasComponent<HierarchyComponent>(id) && id != authored)
+        {
+            id = m_registry->GetComponent<HierarchyComponent>(id).Parent;
+        }
+        return id == authored;
+    });
 }
 
 std::vector<EntityID> Editor::GetShownParts(EntityID authored) const
