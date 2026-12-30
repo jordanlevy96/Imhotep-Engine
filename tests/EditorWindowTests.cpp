@@ -468,7 +468,7 @@ TEST_CASE_FIXTURE(EditorWindow, "A shader that can't place or color its objects 
     };
     const std::string attribute = "layout (location = 4) in mat4 model;\n";
     CHECK(problem("Old", "uniform mat4 model;\n", "uniform vec4 objectColor;\n") ==
-          doctest::Contains("Old.shader draws nothing: it expects the uniform model"));
+          doctest::Contains("Old.shader can't draw its objects, so they are pink: it expects the uniform model"));
     CHECK(problem("OldColor", attribute, "uniform vec4 objectColor;\n") == doctest::Contains("the uniform objectColor"));
     CHECK(problem("OwnColor", attribute, "uniform vec4 objectColor = vec4(1.0);\n").empty());
     for (const std::string shader : {"Basic", "Lighting", "OutlinedCube"})
@@ -476,6 +476,51 @@ TEST_CASE_FIXTURE(EditorWindow, "A shader that can't place or color its objects 
         CHECK(RenderSystem::FindShaderProblem(
                   RenderComponent("../res/shaders/" + shader + ".shader", "../res/models/cube.obj")).empty());
     }
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "An object whose shader can't draw it shows in pink, and is itself again with a good shader")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Old.shader";
+    WriteFile(path, "#shader vertex\n#version 330 core\nlayout (location = 0) in vec3 aPos;\nuniform mat4 model;\n"
+                    "uniform mat4 view;\nuniform mat4 projection;\n"
+                    "void main() { gl_Position = projection * view * model * vec4(aPos, 1.0); }\n"
+                    "#shader fragment\n#version 330 core\nout vec4 FragColor;\nuniform vec4 objectColor;\n"
+                    "void main() { FragColor = objectColor; }\n");
+    OpenCopy(folder.Path() / "Scene.yaml", "../res/scenes/EditorTest.yaml");
+    const auto pictureWith = [&](const std::string &shader)
+    {
+        Registry::GetInstance().ForEach<RenderComponent>([&](EntityID, RenderComponent &object)
+        {
+            object.shader = ResourceManager::GetInstance().GetShader(shader);
+        });
+        return Picture();
+    };
+    const std::string good = pictureWith("../res/shaders/Basic.shader");
+    const std::string pink = pictureWith("../res/shaders/BrokenShader.shader");
+    CHECK(good != pink);
+    CHECK_MESSAGE(pictureWith(path.string()) == pink, "a shader that draws nothing must not leave its object invisible");
+    CHECK(pictureWith("../res/shaders/Basic.shader") == good);
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "A shader that misses what Object.glsl gives says where to get it")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Light.shader";
+    WriteFile(path, "#shader vertex\n#version 330 core\nlayout (location = 0) in vec3 aPos;\nflat out vec4 lightColor;\n"
+                    "void main() { lightColor = vec4(1.0); gl_Position = vec4(aPos, 1.0); }\n"
+                    "#shader fragment\n#version 330 core\nout vec4 FragColor;\nflat in vec3 lightColor;\n"
+                    "void main() { FragColor = vec4(lightColor, 1.0); }\n");
+    std::string error;
+    try
+    {
+        Shader shader(path.string());
+    }
+    catch (const std::exception &failure)
+    {
+        error = failure.what();
+    }
+    CHECK(error == doctest::Contains("gets lightColor from #include \"include/Object.glsl\""));
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "Without changes, the editor closes at once")
