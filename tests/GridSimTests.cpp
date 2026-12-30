@@ -410,6 +410,15 @@ namespace
 
         const GridSim &Sim() const { return m_sim; }
 
+        /// Goes on with a saved and loaded copy of the grid.
+        void SaveAndLoad()
+        {
+            std::string error;
+            auto loaded = GridSim::Load(TestCatalog(), m_sim.Save(), error);
+            REQUIRE_MESSAGE(loaded, error);
+            m_sim = std::move(*loaded);
+        }
+
     private:
         int Pick(int count) { return static_cast<int>(m_random() % static_cast<unsigned>(count)); }
 
@@ -513,4 +522,108 @@ TEST_CASE("GridSim: sleeping changes nothing but the cost")
             REQUIRE(Describe(sleeping.Sim()) == Describe(sleepless.Sim()));
         }
     }
+}
+
+TEST_CASE("GridSim: a loaded grid goes on exactly as the saved one")
+{
+    for (unsigned seed = 1; seed <= 60; ++seed)
+    {
+        CAPTURE(seed);
+        RandomRun original(seed);
+        RandomRun loaded(seed);
+        for (int part = 0; part < 20; ++part)
+        {
+            original.Go(10, false);
+            loaded.Go(10, false);
+            REQUIRE(Describe(original.Sim()) == Describe(loaded.Sim()));
+            REQUIRE_MESSAGE(original.Sim().Save() == loaded.Sim().Save(), "down to the last byte");
+            loaded.SaveAndLoad();
+            REQUIRE(loaded.Sim().Save() == original.Sim().Save());
+        }
+    }
+}
+
+TEST_CASE("GridSim: a damaged save is turned down, never a crash")
+{
+    RandomRun run(5);
+    run.Go(60, false);
+    const std::string saved = run.Sim().Save();
+    std::string error;
+    REQUIRE(GridSim::Load(TestCatalog(), saved, error));
+    std::mt19937 random(1);
+    for (std::size_t size = 0; size < saved.size(); size += 1 + saved.size() / 200)
+    {
+        CHECK_FALSE(GridSim::Load(TestCatalog(), saved.substr(0, size), error));
+    }
+    // With the checksum put right again, so that the checks behind it are tested too.
+    int turnedDown = 0;
+    for (int i = 0; i < 3000; ++i)
+    {
+        std::string damaged = saved.substr(0, saved.size() - 8);
+        for (int changes = 1 + static_cast<int>(random() % 3); changes > 0; --changes)
+        {
+            damaged[5 + random() % (damaged.size() - 5)] = static_cast<char>(random());
+        }
+        std::uint64_t sum = 14695981039346656037ull;
+        for (const char byte : damaged)
+        {
+            sum = (sum ^ static_cast<unsigned char>(byte)) * 1099511628211ull;
+        }
+        for (int byte = 0; byte < 8; ++byte)
+        {
+            damaged.push_back(static_cast<char>(sum >> (8 * byte)));
+        }
+        if (auto loaded = GridSim::Load(TestCatalog(), damaged, error))
+        {
+            for (int step = 0; step < 100; ++step)
+            {
+                loaded->Step(); // A change that still makes sense, such as another amount
+            }
+            CHECK(loaded->FindMistake() == "");
+        }
+        else
+        {
+            ++turnedDown;
+        }
+    }
+    CHECK(turnedDown > 1500);
+}
+
+TEST_CASE("GridSim: a save follows types by name, and says what is missing")
+{
+    World world;
+    world.Ground({4, 10}, Blue, 100);
+    world.Put(Miner, {4, 10});
+    world.Row(Belt, {4, 9}, East, 5);
+    world.Put(Chest, {9, 9});
+    world.Run(500);
+    const std::string saved = world.sim.Save();
+    const std::uint32_t before = world.In({9, 9}, Blue);
+    REQUIRE(before > 0);
+
+    // The same names in another order, with other numbers.
+    Catalog changed;
+    std::string error;
+    changed.AddItem("green", error);
+    changed.AddItem("blue", error);
+    const auto old = TestCatalog();
+    PieceType chest = old->Piece(Chest);
+    chest.capacity = 1;
+    changed.AddPiece(chest, error);
+    changed.AddPiece(old->Piece(Miner), error);
+    PieceType belt = old->Piece(Belt);
+    belt.beltSpeed = 30;
+    changed.AddPiece(belt, error);
+    auto loaded = GridSim::Load(std::make_shared<Catalog>(changed), saved, error);
+    REQUIRE_MESSAGE(loaded, error);
+    REQUIRE(loaded->Contents({9, 9}).size() == 1);
+    CHECK(loaded->Types().ItemName(loaded->Contents({9, 9})[0].item) == "blue");
+    CHECK_MESSAGE(loaded->PutIn({9, 9}, 2, 5) == 0, "fuller than it may be now, so nothing goes in");
+    CHECK(loaded->Types().Piece(loaded->Get(loaded->At({5, 11})).type).name == "miner");
+
+    Catalog less;
+    less.AddItem("blue", error);
+    less.AddPiece(old->Piece(Miner), error);
+    CHECK_FALSE(GridSim::Load(std::make_shared<Catalog>(less), saved, error));
+    CHECK(error == "the saved grid has 'belt', which no longer exists");
 }

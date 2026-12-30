@@ -86,6 +86,8 @@ namespace imhotep::gridsim
     class GridSim
     {
     public:
+        static constexpr int MaxSide = 20000; ///< Tiles from side to side
+
         GridSim(std::shared_ptr<const Catalog> catalog, int width, int height);
 
         const Catalog &Types() const { return *m_catalog; }
@@ -147,6 +149,23 @@ namespace imhotep::gridsim
             std::size_t itemsOnBelts = 0;
         };
         Counts Count() const;
+
+        /**
+         * @brief The whole state as bytes: load it and it goes on exactly as this one would
+         *
+         * The same state gives the same bytes on every machine. Types are saved by name.
+         */
+        std::string Save() const;
+
+        /**
+         * @brief Makes a simulation from what Save() gave
+         * @param catalog Today's types. Their numbers may have changed since; a type that the grid uses must still
+         * exist.
+         * @param error Says why it can't be loaded
+         * @return nullptr if the bytes are damaged or don't fit the catalog
+         */
+        static std::unique_ptr<GridSim> Load(std::shared_ptr<const Catalog> catalog, const std::string &saved,
+                                             std::string &error);
 
         /// Makes everything try again in the next step. That never changes what happens, only what it costs:
         /// a test compares a run that calls this on every step with one that lets things sleep.

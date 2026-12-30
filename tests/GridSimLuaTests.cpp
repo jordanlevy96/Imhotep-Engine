@@ -133,6 +133,29 @@ TEST_CASE("GridSim in Lua: builds and runs a line")
     CHECK_MESSAGE(error == "", error);
 }
 
+TEST_CASE("GridSim in Lua: saves to a string and loads from it")
+{
+    LuaGrid grid;
+    const std::string error = grid.Error(R"(
+        local grid = GridSim.new(machines, 20, 20)
+        grid:SetDeposit(4, 11, "stone")
+        grid:Place("miner", 4, 10)
+        grid:Place("chest", 4, 9)
+        for step = 1, 100 do grid:Step() end
+        local saved = grid:Save()
+        local loaded = assert(GridSim.load(machines, saved))
+        for step = 1, 100 do grid:Step() loaded:Step() end
+        assert(loaded:Contents(4, 9).stone == grid:Contents(4, 9).stone)
+        assert(loaded:Save() == grid:Save() and loaded:Save() ~= saved)
+
+        local none, reason = GridSim.load(machines, "nonsense")
+        assert(none == nil and reason == "this isn't a saved grid")
+        none, reason = GridSim.load({ items = { "stone" } }, saved)
+        assert(none == nil and reason:find("'miner'"))
+    )");
+    CHECK_MESSAGE(error == "", error);
+}
+
 TEST_CASE("GridSim in Lua: types can come from several files, and there can be several grids")
 {
     LuaGrid grid;

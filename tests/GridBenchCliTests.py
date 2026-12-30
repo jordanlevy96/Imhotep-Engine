@@ -24,6 +24,7 @@ assert moving["benchmark"] == "grid"
 assert moving["grid"]["belts"] == 1000 and moving["grid"]["miners"] == 100 and moving["grid"]["chests"] == 100
 assert moving["grid"]["items_on_belts"] > 0 and moving["grid"]["lines_awake"] > 0
 assert moving["step"]["samples"] == 20
+assert moving["save"]["bytes"] > 1000
 
 blocked = report("--lines", "100", "--steps", "20", "--warmup", "4000", "--blocked")
 assert blocked["grid"]["lines_awake"] == 0, "full belts sleep"

@@ -284,8 +284,8 @@ namespace imhotep::gridsim
             return {false, sol::make_object(state, NameOf(result))};
         }
 
-        std::shared_ptr<GridSim> Create(const sol::object &machines, const sol::object &width,
-                                        const sol::object &height)
+        /// Types from the table of a machine file, or from a list of such tables.
+        std::shared_ptr<const Catalog> CatalogFrom(const sol::object &machines)
         {
             if (machines.get_type() != sol::type::table)
             {
@@ -306,8 +306,15 @@ namespace imhotep::gridsim
                 }
                 ReadFile(file.as<sol::table>(), *catalog);
             }
+            return catalog;
+        }
+
+        std::shared_ptr<GridSim> Create(const sol::object &machines, const sol::object &width,
+                                        const sol::object &height)
+        {
+            const auto catalog = CatalogFrom(machines);
             const TilePos size{WholeNumber(width, "the width"), WholeNumber(height, "the height")};
-            constexpr int MaxSide = 20000;
+            constexpr int MaxSide = GridSim::MaxSide;
             if (size.x < 1 || size.y < 1 || size.x > MaxSide || size.y > MaxSide)
             {
                 Fail("the grid must be from 1 to " + std::to_string(MaxSide) + " tiles each way");
@@ -335,6 +342,21 @@ namespace imhotep::gridsim
         using Object = sol::object;
         auto grid = lua.new_usertype<GridSim>("GridSim", sol::no_constructor);
         grid["new"] = sol::factories(&Create);
+
+        grid["load"] = [](Object machines, Object saved, sol::this_state state) -> std::tuple<Object, Object>
+        {
+            std::string error;
+            std::shared_ptr<GridSim> loaded = GridSim::Load(CatalogFrom(machines), Text(saved, "a saved grid"), error);
+            if (!loaded)
+            {
+                return {sol::lua_nil, sol::make_object(state, error)};
+            }
+            return {sol::make_object(state, std::move(loaded)), sol::lua_nil};
+        };
+        grid["Save"] = [](Object self)
+        {
+            return Self(self).Save();
+        };
 
         grid["Step"] = [](Object self)
         {
