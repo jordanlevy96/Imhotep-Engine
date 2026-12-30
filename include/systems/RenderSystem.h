@@ -25,6 +25,7 @@
  * 2. Update(): sort the entities with a RenderComponent into batches (DrawPlan)
  * 3. Send what is the same for every object as uniforms: camera, environment, shadows
  * 4. Draw each batch in one call, with each object's place, color and light from a buffer (InstanceBuffer)
+ * 5. Draw the pictures in the scene (SpriteSystem)
  *
  * **Performance:**
  * - Objects with the same mesh and shader share a draw call, whatever their color or light

@@ -40,8 +40,10 @@ public:
     /// to have its object's name.
     bool RenameObject(const std::string &name, const std::string &newName);
 
-    /// Component types SetComponent can author: RenderComponent, LuaScript, Lighting.
+    /// Component types SetComponent can author: RenderComponent, Sprite, LuaScript, Lighting.
     static const std::vector<std::string> &AuthorableComponentTypes();
+    /// Files a Sprite can show, with their dot
+    static const std::vector<std::string> &PictureExtensions();
     /// Adds a component of this type, or merges fields into the object's existing one. A null field
     /// value removes that field; other values must be scalars. The merged component is validated
     /// (shader/model/script paths exist under resourceRoot, a Lighting light is an earlier object),

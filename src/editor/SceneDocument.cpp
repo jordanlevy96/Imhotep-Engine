@@ -2,6 +2,7 @@
 #include "editor/SceneDocument.h"
 #include "systems/SceneCamera.h"
 #include "systems/SceneEnvironment.h"
+#include "systems/SpriteSettings.h"
 #include "util/YamlText.h"
 #include <cmath>
 #include <filesystem>
@@ -637,8 +638,14 @@ namespace
 
 const std::vector<std::string> &SceneDocument::AuthorableComponentTypes()
 {
-    static const std::vector<std::string> types = {"RenderComponent", "LuaScript", "Lighting"};
+    static const std::vector<std::string> types = {"RenderComponent", "Sprite", "LuaScript", "Lighting"};
     return types;
+}
+
+const std::vector<std::string> &SceneDocument::PictureExtensions()
+{
+    static const std::vector<std::string> extensions = {".png", ".jpg", ".jpeg"};
+    return extensions;
 }
 
 bool SceneDocument::RemoveObject(const std::string &name)
@@ -739,6 +746,24 @@ std::vector<SceneProblem> SceneDocument::ComponentProblems(const std::string &ob
         problems.push_back({where.Mark().line + 1, objectName, message, ""});
     };
     const auto type = component["type"].as<std::string>();
+    if (type == "Sprite")
+    {
+        try
+        {
+            const auto picture = SpriteSettings::Read(component).picture;
+            const auto &kinds = PictureExtensions();
+            if (std::none_of(kinds.begin(), kinds.end(), [&](const auto &kind) { return IsResourceFile(resourceRoot, picture, kind); }))
+            {
+                report(component["picture"], "'picture' must be an existing .png or .jpg file inside the resource directory; '" +
+                                                 picture + "' is not.");
+            }
+        }
+        catch (const YAML::Exception &error)
+        {
+            problems.push_back({error.mark.line + 1, objectName, error.msg + ".", ""});
+        }
+        return problems;
+    }
     std::vector<std::string> required;
     if (type == "RenderComponent")
     {
@@ -906,7 +931,7 @@ bool SceneDocument::SetComponent(const std::string &name, const std::string &res
     }
     if (std::find(types.begin(), types.end(), type) == types.end())
     {
-        m_error = "Component type must be RenderComponent, LuaScript or Lighting.";
+        m_error = "Component type must be RenderComponent, Sprite, LuaScript or Lighting.";
         return false;
     }
     if (fields && !fields.IsNull() && !fields.IsMap())

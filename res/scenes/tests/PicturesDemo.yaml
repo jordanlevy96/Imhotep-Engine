@@ -1,0 +1,219 @@
+# A figure walks around a tower and a 3D block, behind them and in front of a belt with crates. Two more stand behind the
+# block and before a crate. Everything but the block is a picture. Used by res/conf/pictures_demo.yaml and the render.pictures-demo test. The build draws the pictures.
+name: "PicturesDemo"
+
+capabilities:
+  input: true
+
+scripts:
+  - "scripts/tests/GraphicsDemoInput.lua"
+
+camera:
+  position: { x: 0, y: 12, z: 8 }
+  yaw: 90
+  pitch: -57
+  viewHeight: 7
+
+environment:
+  sun:
+    direction: { x: 0.5, y: -0.8, z: -0.3 }
+    intensity: 1.2
+  exposure: 0.8
+
+scene:
+  objects:
+    - name: "Floor"
+      transform:
+        pos: { x: 0, y: 0, z: 0 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/floor.png"
+          facing: "ground"
+          layer: -1
+
+    - name: "Belt1"
+      transform:
+        pos: { x: -5.5, y: 0, z: 1.5 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/belt.png"
+          facing: "ground"
+          columns: 8
+          frames: 8
+          fps: 8
+
+    - name: "Belt2"
+      transform:
+        pos: { x: -4.5, y: 0, z: 1.5 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/belt.png"
+          facing: "ground"
+          columns: 8
+          frames: 8
+          fps: 8
+
+    - name: "Belt3"
+      transform:
+        pos: { x: -3.5, y: 0, z: 1.5 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/belt.png"
+          facing: "ground"
+          columns: 8
+          frames: 8
+          fps: 8
+
+    - name: "Belt4"
+      transform:
+        pos: { x: -2.5, y: 0, z: 1.5 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/belt.png"
+          facing: "ground"
+          columns: 8
+          frames: 8
+          fps: 8
+
+    - name: "Belt5"
+      transform:
+        pos: { x: -1.5, y: 0, z: 1.5 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/belt.png"
+          facing: "ground"
+          columns: 8
+          frames: 8
+          fps: 8
+
+    - name: "Belt6"
+      transform:
+        pos: { x: -0.5, y: 0, z: 1.5 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/belt.png"
+          facing: "ground"
+          columns: 8
+          frames: 8
+          fps: 8
+
+    - name: "Belt7"
+      transform:
+        pos: { x: 0.5, y: 0, z: 1.5 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/belt.png"
+          facing: "ground"
+          columns: 8
+          frames: 8
+          fps: 8
+
+    - name: "Belt8"
+      transform:
+        pos: { x: 1.5, y: 0, z: 1.5 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/belt.png"
+          facing: "ground"
+          columns: 8
+          frames: 8
+          fps: 8
+
+    - name: "Belt9"
+      transform:
+        pos: { x: 2.5, y: 0, z: 1.5 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/belt.png"
+          facing: "ground"
+          columns: 8
+          frames: 8
+          fps: 8
+
+    - name: "Belt10"
+      transform:
+        pos: { x: 3.5, y: 0, z: 1.5 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/belt.png"
+          facing: "ground"
+          columns: 8
+          frames: 8
+          fps: 8
+
+    - name: "Belt11"
+      transform:
+        pos: { x: 4.5, y: 0, z: 1.5 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/belt.png"
+          facing: "ground"
+          columns: 8
+          frames: 8
+          fps: 8
+
+    - name: "Belt12"
+      transform:
+        pos: { x: 5.5, y: 0, z: 1.5 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/belt.png"
+          facing: "ground"
+          columns: 8
+          frames: 8
+          fps: 8
+
+    - name: "Tower"
+      transform:
+        pos: { x: -1.5, y: 0, z: 0 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/tower.png"
+
+    - name: "Block"
+      transform:
+        pos: { x: 2.5, y: 0.6, z: -0.6 }
+        scale: { x: 0.8, y: 0.6, z: 0.6 }
+        color: { r: 0.45, g: 0.60, b: 0.90 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Figure"
+      transform:
+        pos: { x: -4, y: 0, z: -1.6 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/figure.png"
+          columns: 4
+          rows: 3
+          frame: 8
+          frames: 4
+          fps: 8
+
+    - name: "BehindBlock"
+      transform:
+        pos: { x: 2.9, y: 0, z: -1.5 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/figure.png"
+          columns: 4
+          rows: 3
+
+    - name: "BeforeCrate"
+      transform:
+        pos: { x: 1, y: 0, z: 2.1 }
+        color: { r: 0.7, g: 1, b: 0.8 }
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/figure.png"
+          columns: 4
+          rows: 3
+          frame: 4
+
+    - name: "PicturesDemo"
+      components:
+        - type: "LuaScript"
+          script: "scripts/tests/PicturesDemo.lua"
+          speed: 2
