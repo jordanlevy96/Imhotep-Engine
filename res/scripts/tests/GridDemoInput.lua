@@ -20,6 +20,8 @@ function input:handleInput()
         local press = event.type == InputTypes.KEY and PRESSES[event.input]
         if press then
             press()
+        elseif event.type == InputTypes.CLICK then
+            GridDemo:click(event.input, event.input.z)
         end
     end
 end
