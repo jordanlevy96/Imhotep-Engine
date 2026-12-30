@@ -63,6 +63,9 @@ public:
     /// Lines to draw over the scene from now on, such as the selected object's handles
     void SetLines(std::vector<ScreenLine> lines) { m_lines = std::move(lines); }
 
+    /// Whether to draw the selection's outline and the lines
+    void SetMarksShown(bool shown) { m_marksShown = shown; }
+
     /// Samples per pixel for smooth edges, 0 for none (Config::AntiAliasing)
     void SetAntiAliasing(int samples) { m_samples = samples; }
 
@@ -174,6 +177,7 @@ private:
     int m_samples = 0;
     float m_seconds = 0.0f;
     std::optional<size_t> m_effectsShown;
+    bool m_marksShown = true;
 
     // Picking resources
     GLuint m_pickFramebuffer = 0;   ///< Offscreen framebuffer for ID rendering

@@ -14,4 +14,7 @@ flowchart TD
     Bounds --> Viewport[SceneViewport RenderToScreen rectangle]
     Registry --> Viewport
     Viewport --> Composite
-    Editor --> Files[UITemplateManager HTML CSS Lua files]
+    Editor --> Code[CodePanel unsaved text]
+    Code --> Page[UIPage of the game]
+    Page --> PageWorker[second HTMLRendererMT]
+    PageWorker --> Composite

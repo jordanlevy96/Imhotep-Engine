@@ -420,111 +420,10 @@
         }
 
         /* ---- UI template editor ---- */
-        .ui-editor {
-            width: 100%;
-            background: #1f2228;
-            padding: 12px;
-            height: 100%;
-            overflow-y: auto;
-            box-sizing: border-box;
-            flex: 1 1 auto;
-            min-height: 0;
-        }
-
-        .ui-editor-header {
-            margin-bottom: 10px;
-        }
-
-        .ui-editor-tabs {
-            display: flex;
-            margin-bottom: 5px;
-        }
-
-        .ui-editor-tab {
-            padding: 5px 12px;
-            background: #16181d;
-            border: 1px solid #2c3038;
-            border-radius: 5px;
-            cursor: pointer;
-            margin-right: 4px;
-            user-select: none;
-        }
-
-        .ui-editor-tab:hover {
-            background: #2a2e36;
-            border-color: #434957;
-        }
-
-        .ui-editor-tab.active {
-            background: #2f6fd6;
-            color: #ffffff;
-            border-color: #2a5fb8;
-        }
-
-        .ui-editor-tab.active:hover {
-            background: #3b7ce3;
-        }
-
-        .ui-editor-code {
-            width: 100%;
-            min-height: 300px;
-            white-space: pre-wrap;
-            padding: 8px;
-            background: #16181d;
-            color: #d4d7dd;
-            border: 1px solid #2c3038;
-            border-radius: 5px;
-            font-family: monospace;
-            font-size: 0.85em;
-            resize: vertical;
-            box-sizing: border-box;
-        }
-
-        .ui-editor-button {
-            padding: 5px 14px;
-            margin-right: 6px;
-            background: linear-gradient(180deg, #3b7ce3 0%, #2f6fd6 100%);
-            color: #ffffff;
-            border: 1px solid #2a5fb8;
-            border-radius: 5px;
-            cursor: pointer;
-            position: relative;
-        }
-
-        .ui-editor-button:hover {
-            background: linear-gradient(180deg, #4a89ea 0%, #3b7ce3 100%);
-        }
-
-        .ui-editor-button.pressing {
-            background: #25579f;
-        }
-
-        .ui-editor-preview {
-            position: relative;
-            padding: 10px;
-            background: #16181d;
-            border: 1px solid #2c3038;
-            border-radius: 5px;
-            min-height: 400px;
-        }
-
         .ui-editor-error {
             color: #f28b82;
             margin: 6px 0;
             font-size: 0.8em;
-        }
-
-        .ui-editor-new-template {
-            margin-top: 10px;
-            padding: 10px;
-            background: #16181d;
-            border: 1px solid #2c3038;
-            border-radius: 5px;
-        }
-
-        .ui-editor-new-template .inspector-input {
-            width: 220px;
-            margin: 6px 0;
         }
 
         /* ---- Inspector ---- */
@@ -847,7 +746,7 @@
             color: #c3d5f5;
         }
 
-        /* ---- Code of an effect ---- */
+        /* ---- Code under the view ---- */
         .code-splitter {
             height: 4px;
             background: #15171b;
@@ -869,6 +768,10 @@
         .code-button {
             float: right;
             margin: 0 0 0 6px;
+        }
+
+        .code-tab {
+            margin: 0 6px 0 0;
         }
 
         .code-file {
@@ -899,7 +802,7 @@
             cursor: text;
         }
 
-        /* As wide as 50 letters, whatever the font: EffectCodePanel finds the column under the mouse with it. */
+        /* As wide as 50 letters, whatever the font: CodePanel finds the column under the mouse with it. */
         .code-ruler {
             position: absolute;
             left: 0;
@@ -1012,8 +915,34 @@
         </div>
 
 	        <div class="content">
-	            <div v-if="data.activeView == 'scene'" class="main-row">
-	            <div class="scene-tree" style="width: {{ data.layout.leftWidth < data.layout.maxPanelWidth and data.layout.leftWidth or data.layout.maxPanelWidth }}px;">
+	            <div class="main-row">
+	            <div v-if="data.activeView == 'ui'" class="scene-tree" style="width: {{ data.layout.leftWidth < data.layout.maxPanelWidth and data.layout.leftWidth or data.layout.maxPanelWidth }}px;">
+                <h3>Pages</h3>
+                <div v-for="page in data.ui.pages" class="entity-item" v-bind:class="page.path == data.ui.page and 'selected' or ''" @click="openPage(page.name)">{{ page.name }}</div>
+                <div class="path">{{ data.ui.folder:gsub('/', '/\n') }}</div>
+                <div class="hint">These are the pages of the game chosen under Tools > Game configuration.</div>
+                <div v-if="data.ui.error ~= ''" class="ui-editor-error">{{ data.ui.error:gsub('/', '/\n') }}</div>
+                <h3 v-if="#data.ui.screens > 0">Screens</h3>
+                <div v-for="screen in data.ui.screens" class="entity-item" v-bind:class="screen.shown and 'selected' or ''" @click="showScreen(screen.index)">{{ screen.name }}</div>
+                <div v-if="#data.ui.screens > 0" class="hint">Parts of the page with a v-if of their own. Those that show are lit. Click one to see it and to go to its code.</div>
+                <h3>Behind the page</h3>
+                <div class="btn-row"><span class="btn" v-bind:class="data.ui.behind == 'scene' and 'primary' or ''" @click="setBehind('scene')">The game's scene</span>
+                    <span class="btn" v-bind:class="data.ui.behind == 'nothing' and 'primary' or ''" @click="setBehind('nothing')">Nothing</span></div>
+                <div v-if="data.ui.behind == 'scene' and not data.ui.sceneOpen" class="hint">Another scene is open.</div>
+                <div v-if="data.ui.behind == 'scene' and not data.ui.sceneOpen" class="btn-row"><span class="btn" @click="openGameScene">Open the game's scene</span></div>
+                <div v-if="data.ui.behind == 'scene' and data.scene.error ~= ''" class="ui-editor-error">{{ data.scene.error:gsub('/', '/\n') }}</div>
+                <h3 v-if="data.ui.sharpDisplay">Size on this display</h3>
+                <div v-if="data.ui.sharpDisplay" class="btn-row"><span class="btn" v-bind:class="data.ui.normalSize and 'primary' or ''" @click="setPageSize(true)">Normal</span>
+                    <span class="btn" v-bind:class="data.ui.normalSize and '' or 'primary'" @click="setPageSize(false)">Half</span></div>
+                <div v-if="data.ui.sharpDisplay" class="hint">Half is how the engine draws a page here, unless the game calls SetPixelRatio.</div>
+                <h3>New page</h3>
+                <div class="inspector-input" @click="focusInput('data.ui.newName')">
+                    <span v-if="data.focusedField == 'data.ui.newName'">{{ data.inspectorDisplay }}</span>
+                    <span v-if="data.focusedField ~= 'data.ui.newName'">{{ data.ui.newName }}</span>
+                </div>
+                <div class="btn-row"><span class="btn" @click="createPage">Create</span></div>
+                </div>
+	            <div v-if="data.activeView == 'scene'" class="scene-tree" style="width: {{ data.layout.leftWidth < data.layout.maxPanelWidth and data.layout.leftWidth or data.layout.maxPanelWidth }}px;">
                 <div class="tabs"><span class="tab" v-bind:class="data.scene.sidebarTab == 'scene' and 'active' or ''" @click="setSceneSidebarTab('scene')">Scene</span>
                     <span class="tab" v-bind:class="data.scene.sidebarTab == 'game' and 'active' or ''" @click="setSceneSidebarTab('game')">Game</span>
                     <span class="tab" v-bind:class="data.scene.sidebarTab == 'modules' and 'active' or ''" @click="setSceneSidebarTab('modules')">Modules</span></div>
@@ -1108,13 +1037,14 @@
             <div class="viewport">
                 <div class="viewport-host" @click="onViewportClick($event)"></div>
             </div>
-            <div v-if="data.code.open and data.code.effect ~= '' and data.inspectorTab == 'effects'" class="code-splitter" @mousedown="beginResizeCode($event)" @mouseup="endResize"></div>
-            <div v-if="data.code.open and data.code.effect ~= '' and data.inspectorTab == 'effects'" class="code-panel" style="height: {{ data.layout.codeHeight < data.layout.maxCodeHeight and data.layout.codeHeight or data.layout.maxCodeHeight }}px;">
+            <div v-if="data.code.shown" class="code-splitter" @mousedown="beginResizeCode($event)" @mouseup="endResize"></div>
+            <div v-if="data.code.shown" class="code-panel" style="height: {{ data.layout.codeHeight < data.layout.maxCodeHeight and data.layout.codeHeight or data.layout.maxCodeHeight }}px;">
                 <div class="code-head" style="height: {{ data.code.barHeight }}px;">
-                    <span class="btn code-button" @click="toggleCode">Hide</span>
+                    <span v-if="data.activeView == 'scene'" class="btn code-button" @click="toggleCode">Hide</span>
                     <span class="btn code-button" @click="openCodeOutside">{{ data.code.unsaved and 'Save and open in my code editor' or 'Open in my code editor' }}</span>
-                    <span v-if="data.code.unsaved" class="btn code-button" @click="discardCode">Discard changes</span>
+                    <span v-if="data.code.changed" class="btn code-button" @click="discardCode">Discard changes</span>
                     <span v-if="data.code.unsaved" class="btn code-button primary" @click="saveCode">Save</span>
+                    <span v-if="#data.code.tabs > 1"><span v-for="tab in data.code.tabs" class="btn code-tab" v-bind:class="tab.on and 'primary' or ''" @click="showCodeTab(tab.path)">{{ tab.label }}{{ tab.wrong and ' !' or tab.unsaved and ' *' or '' }}</span></span>
                     <span class="code-file">{{ data.code.file }}</span>
                     <span class="code-state">{{ data.code.unsaved and 'Not saved' or data.code.message }}</span>
                 </div>
@@ -1126,8 +1056,8 @@
                 <div class="code-notes">
                     <div v-for="mistake in data.code.mistakes" class="code-note code-problem" @click="goToCodeLine(mistake.line)"><span class="code-word">{{ mistake.line > 0 and 'Line ' .. mistake.line or 'Problem' }}</span>{{ mistake.text }}</div>
                     <div v-if="#data.code.mistakes == 0"><div v-for="note in data.code.notes" class="code-note"><span class="code-word">{{ note.word }}</span>{{ note.meaning }}</div></div>
-                    <div v-if="#data.code.mistakes == 0 and #data.code.notes < 3 and data.code.unsaved" class="code-note code-warning">Not saved yet. Saving changes {{ data.code.effect }} in every scene that has it.</div>
-                    <div v-if="#data.code.mistakes == 0 and #data.code.notes < 2 and not data.code.unsaved" class="code-note">Click a line to see what its words mean. Type to change the picture. {{ data.commandKey }}+S saves, {{ data.commandKey }}+Z takes back, {{ data.commandKey }}+/ switches a line off.</div>
+                    <div v-if="#data.code.mistakes == 0 and #data.code.notes < 3 and data.code.unsaved" class="code-note code-warning">Not saved yet. {{ data.code.saveNote }}</div>
+                    <div v-if="#data.code.mistakes == 0 and #data.code.notes < 2 and not data.code.unsaved" class="code-note">{{ data.code.hasNotes and 'Click a line to see what its words mean. ' or '' }}Type to change the picture. {{ data.commandKey }}+S saves, {{ data.commandKey }}+Z takes back, {{ data.commandKey }}+/ switches a line off.</div>
                 </div>
             </div>
         </div>
@@ -1137,11 +1067,15 @@
              @mouseup="endResize"></div>
 
         <div class="inspector" style="width: {{ data.layout.inspectorWidth < data.layout.maxPanelWidth and data.layout.inspectorWidth or data.layout.maxPanelWidth }}px;">
-            <div class="tabs"><span class="tab" v-bind:class="data.inspectorTab == 'object' and 'active' or ''" @click="showInspectorTab('object')">Object</span>
+            <div v-if="data.activeView == 'ui'">
+                <h3>Values</h3>
+                <div class="hint">What the page shows while no game runs. Changes here are only for this view.</div>
+            </div>
+            <div v-if="data.activeView == 'scene'" class="tabs"><span class="tab" v-bind:class="data.inspectorTab == 'object' and 'active' or ''" @click="showInspectorTab('object')">Object</span>
                 <span class="tab" v-bind:class="data.inspectorTab == 'light' and 'active' or ''" @click="showInspectorTab('light')">Light</span>
                 <span class="tab" v-bind:class="data.inspectorTab == 'effects' and 'active' or ''" @click="showInspectorTab('effects')">Effects</span></div>
-            <div v-if="data.inspectorTab == 'light'" class="hint">Lights every object with a lit shader.</div>
-            <div v-if="data.inspectorTab == 'effects'">
+            <div v-if="data.activeView == 'scene' and data.inspectorTab == 'light'" class="hint">Lights every object with a lit shader.</div>
+            <div v-if="data.activeView == 'scene' and data.inspectorTab == 'effects'">
                 <div class="hint">Effects change the finished 3D picture, one after the other from the top. The UI has none.</div>
                 <div v-if="#data.effects.list > 0" class="effect">
                     <span class="btn effect-step" v-bind:class="data.effects.upTo == 0 and 'primary' or ''" @click="showEffectsUpTo(0)">Up to here</span>
@@ -1172,7 +1106,7 @@
                 <h3 v-if="#data.effects.list > 0 and data.effects.adding == ''">{{ data.effects.list[data.effects.selected + 1].name }}</h3>
                 <div v-if="#data.effects.list > 0 and data.effects.adding == ''" class="btn-row"><span class="btn" v-bind:class="data.code.open and 'primary' or ''" @click="toggleCode">{{ data.code.open and 'Hide code' or 'Show code' }}</span></div>
             </div>
-            <div v-if="data.inspectorTab == 'object' and data.selectedEntityId ~= nil">
+            <div v-if="data.activeView == 'scene' and data.inspectorTab == 'object' and data.selectedEntityId ~= nil">
                 <div class="inspector-header">
                     <span class="inspector-header-name">{{ data.selectedEntityName }}</span>
                     <span class="inspector-header-id">#{{ data.selectedEntityId }}</span>
@@ -1303,8 +1237,8 @@
                     </div>
                 </div>
             </div>
-            <!-- The same controls for an object's script, the light and an effect. -->
-            <div v-if="data.inspectorTab == 'light' or data.inspectorTab == 'effects' and data.effects.adding == '' or data.inspectorTab == 'object' and data.selectedEntityId ~= nil and data.scene.assignmentMode == 'settings'">
+            <!-- The same controls for an object's script, the light, an effect and the values of a UI page. -->
+            <div v-if="data.activeView == 'ui' or data.inspectorTab == 'light' or data.inspectorTab == 'effects' and data.effects.adding == '' or data.inspectorTab == 'object' and data.selectedEntityId ~= nil and data.scene.assignmentMode == 'settings'">
                 <div v-if="#data.controls.groups > 1" class="btn-row"><span v-for="group in data.controls.groups" class="btn" v-bind:class="group == data.controls.group and 'primary' or ''" @click="showControlGroup(group)">{{ group }}</span></div>
                 <div v-if="data.controls.error ~= ''" class="ui-editor-error">{{ data.controls.error }}</div>
                 <div v-if="data.controls.first > 0" class="hint control-more" @click="scrollControls(-1)">{{ data.controls.first }} more above</div>
@@ -1322,65 +1256,13 @@
                     <div v-if="data.focusedField == 'data.controls.text' and data.controls.editing == control.key" class="hint">Press Enter to use it.</div>
                 </div>
             </div>
-            <div v-if="data.inspectorTab == 'object' and data.selectedEntityId == nil" class="inspector-empty">
+            <div v-if="data.activeView == 'scene' and data.inspectorTab == 'object' and data.selectedEntityId == nil" class="inspector-empty">
                 Select an entity to inspect
             </div>
-            <div v-if="data.inspectorTab == 'object' and data.selectedEntityId == nil" class="hint">Drag in the scene to turn the view. Drag with the right button, or with Shift, to slide it. Scroll to zoom.</div>
+            <div v-if="data.activeView == 'scene' and data.inspectorTab == 'object' and data.selectedEntityId == nil" class="hint">Drag in the scene to turn the view. Drag with the right button, or with Shift, to slide it. Scroll to zoom.</div>
         </div>
             </div>
 
-        <div v-if="data.activeView == 'ui'" class="ui-editor">
-            <div class="ui-editor-header">
-                <h3>UI Editor</h3>
-                <div class="btn-row"><span v-for="tpl in data.uiEditor.templates" class="btn" v-bind:class="data.uiEditor.currentTemplate == tpl.name and 'primary' or ''" @click="selectTemplate(tpl.name)">{{ tpl.name }}</span>
-                    <span class="btn" v-bind:class="data.uiEditor.currentTemplate == '' and 'primary' or ''" @click="selectTemplate('')">New template</span></div>
-                <div v-if="data.uiEditor.errorMessage" class="ui-editor-error">{{ data.uiEditor.errorMessage }}</div>
-            </div>
-
-            <div v-if="data.uiEditor.currentTemplate ~= ''">
-                <div class="ui-editor-tabs">
-                    <div class="ui-editor-tab"
-                         :class="{active: data.uiEditor.activeTab == 'html'}"
-                         @click="switchTab('html')">HTML</div>
-                    <div class="ui-editor-tab"
-                         :class="{active: data.uiEditor.activeTab == 'css'}"
-                         @click="switchTab('css')">CSS</div>
-                    <div class="ui-editor-tab"
-                         :class="{active: data.uiEditor.activeTab == 'lua'}"
-                         @click="switchTab('lua')">Lua</div>
-                    <div class="ui-editor-tab"
-                         :class="{active: data.uiEditor.activeTab == 'preview'}"
-                         @click="previewTemplate">Preview</div>
-                    <button class="ui-editor-button"
-                            :class="{pressing: data.pressedButton == 'save'}"
-                            @click="saveTemplate"
-                            @mousedown="onButtonPress('save')"
-                            @mouseup="onButtonRelease">Save</button>
-                </div>
-
-                <textarea v-if="data.uiEditor.activeTab == 'html'" class="ui-editor-code" v-model="data.uiEditor.htmlCode" @input="onCodeChange"></textarea>
-                <textarea v-if="data.uiEditor.activeTab == 'css'" class="ui-editor-code" v-model="data.uiEditor.cssCode" @input="onCodeChange"></textarea>
-                <textarea v-if="data.uiEditor.activeTab == 'lua'" class="ui-editor-code" v-model="data.uiEditor.luaCode" @input="onCodeChange"></textarea>
-
-                <!-- The template's CSS applies to the whole page, so it is in the page only while its preview shows. -->
-                <div v-if="data.uiEditor.activeTab == 'preview'" class="ui-editor-preview" v-html="data.uiEditor.previewHTML"></div>
-            </div>
-            <div v-if="data.uiEditor.currentTemplate == ''">
-                <div class="ui-editor-new-template">
-                    <h4>Create New Template</h4>
-                    <div class="field-label">Template name</div>
-                    <div class="inspector-input" @click="focusInput('data.uiEditor.newTemplateName')">
-                        <span v-if="data.focusedField == 'data.uiEditor.newTemplateName'">{{ data.inspectorDisplay }}</span>
-                        <span v-if="data.focusedField ~= 'data.uiEditor.newTemplateName'">{{ data.uiEditor.newTemplateName }}</span>
-                    </div>
-                    <button class="ui-editor-button"
-                            :class="{pressing: data.pressedButton == 'create'}"
-                            @click="createTemplate"
-                            @mousedown="onButtonPress('create')"
-                            @mouseup="onButtonRelease">Create</button>
-                </div>
-            </div>
-        </div>
         </div>
     </div>
 

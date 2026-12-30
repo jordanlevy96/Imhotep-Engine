@@ -21,6 +21,8 @@ Paths in the game's files are relative to its folder: `scripts/Spinner.lua`, `mo
 
 ## Change the UI
 
+The editor shows a game's pages while you write them, with their HTML, CSS and state under the picture: **View > UI pages** ([how](../architecture/EDITOR.md#ui-pages)).
+
 VaporQube's UI lives in `res/games/vaporqube/ui/`: `templates/game.html`, `styles/game.css`, and `state/game.lua`. Add state under `data`, reference it with `{{ data.name }}` or a directive, and add handlers under `methods`. Handlers can call:
 
 ```lua

@@ -6,8 +6,8 @@
 /**
  * @brief Reads a source file, or the unsaved text that the editor has for it
  *
- * Shader, ShaderSetting and SceneEffect read through this, so typing in the editor changes the picture and the sliders
- * before the file is saved. Nothing sets a draft in the game. Main thread only.
+ * Shader, ShaderSetting, SceneEffect, ReactiveUI and LuaUIState read through this, so typing in the editor changes the
+ * picture and the controls before the file is saved. Nothing sets a draft in the game. Main thread only.
  */
 namespace SourceText
 {

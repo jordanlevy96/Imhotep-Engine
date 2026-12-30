@@ -1,0 +1,16 @@
+# What the words of a UI page mean, for the notes under the code in the editor (CodePanel).
+# The most telling words come first: a line shows its first few. docs/architecture/UI_SYSTEM.md has the whole list.
+v-if: Shows this part only while its Lua is true.
+v-for: Repeats this part for each item of a list.
+v-model: Shows a value of the state in this input.
+v-html: Puts a text of the state here as HTML, not as plain text.
+v-table: Makes a table from columns and rows in the state.
+click: Runs this method of the state file when it is clicked.
+mouseenter: Runs this method when the mouse comes over it.
+mouseleave: Runs this method when the mouse leaves it.
+mousedown: Runs this method when a mouse button goes down on it.
+"{{": What stands between the double braces is Lua. Its result shows here.
+CSS_PLACEHOLDER: The engine puts the style file here.
+style: Style for only this element. It goes before the style file.
+class: Names of the rules in the style file that this element gets, each after a dot there.
+id: A name for only this element.

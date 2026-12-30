@@ -2,6 +2,8 @@
 
 The UI uses HTML and CSS templates with a Lua state table. It is rendered with litehtml, not a web browser.
 
+The editor's [UI pages view](EDITOR.md#ui-pages) shows a page while you write it.
+
 ## Rendering
 
 `TemplateParser` evaluates template expressions and directives into a complete HTML string. A worker thread lays out and draws that string into pixels. The main/OpenGL thread uploads the pixels and composites the UI over the scene. The worker does not call OpenGL.

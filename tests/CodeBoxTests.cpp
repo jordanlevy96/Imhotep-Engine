@@ -198,3 +198,18 @@ TEST_CASE("The page gets rows with numbers, colors, the cursor, the selection an
     wide.Keys("LEFT LEFT BACKSPACE");
     CHECK(wide.Text() == "\tx  y");
 }
+
+TEST_CASE("HTML has comments with an end, two spaces for each step in, and ends that go back out")
+{
+    Box page("<ul>\n</ul>");
+    page.box.SetHabits("<!--", "-->", 2);
+    page.Keys("END ENTER");
+    page.Type("<li>\nx\n</li>\n<br>\ny");
+    CHECK(page.Text() == "<ul>\n  <li>\n    x\n  </li>\n  <br>\n  y\n</ul>");
+    page.Keys("SLASH", InputMods::Control);
+    CHECK(page.Text() == "<ul>\n  <li>\n    x\n  </li>\n  <br>\n  <!-- y -->\n</ul>");
+    page.Keys("SLASH", InputMods::Control);
+    CHECK(page.Text() == "<ul>\n  <li>\n    x\n  </li>\n  <br>\n  y\n</ul>");
+    CHECK(page.box.CanUndo());
+    CHECK_FALSE(page.box.CanRedo());
+}

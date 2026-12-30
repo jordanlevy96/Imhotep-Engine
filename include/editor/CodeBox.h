@@ -31,7 +31,15 @@ public:
 
     explicit CodeBox(std::string text = "", Colors colors = nullptr);
 
+    /**
+     * @brief How a language writes comments, and how far in it writes what is inside of something
+     * @param commentEnd Empty where a comment ends with its line
+     */
+    void SetHabits(const std::string &comment, const std::string &commentEnd, int indent);
+
     const std::string &GetText() const { return m_now.text; }
+    bool CanUndo() const { return !m_undo.empty(); }
+    bool CanRedo() const { return !m_redo.empty(); }
 
     /// Puts another text in its place, as one undo step. The cursor stays on its line.
     void Replace(const std::string &text);
@@ -94,6 +102,8 @@ private:
     void Step(std::vector<State> &from, std::vector<State> &to);
     void ShowCursor();
     void NewLine();
+    /// Whether what ends here holds the next line: a { or the start of an HTML element
+    bool OpensAt(size_t at) const;
     void EraseSelected();
     /// Changes the start of every line that is at least partly selected.
     void EditLines(const std::function<std::string(const std::string &line)> &edit);
@@ -121,6 +131,10 @@ private:
     int m_firstColumn = 0;
     int m_rows = 20;
     int m_columns = 100;
+
+    std::string m_comment = "//";
+    std::string m_commentEnd;
+    int m_indent = 4;
 
     Colors m_colors;
     std::string m_colored; ///< Text that m_letters are for

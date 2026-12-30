@@ -20,7 +20,7 @@ While such a scene is open:
 
 - Files are looked up in the game's folder first, then in the engine's `res/` ([details](API_CONTRACTS.md#where-files-are-looked-up)).
 - The Game tab shows the folder, and plays with the game's own `conf/settings.yaml`.
-- **New** suggests the game's `scenes/`, and the UI templates view has the game's `ui/`.
+- **New** suggests the game's `scenes/`, and the [UI pages view](#ui-pages) has the game's own pages.
 
 Opening one of the engine's scenes leaves the game again.
 
@@ -140,6 +140,22 @@ The inspector's Effects tab (also Tools > Screen effects) lists what happens to 
 - In a [game with its own folder](#games-in-their-own-folder), the panel shows and saves the game's version of an effect if it has one.
 - What any program saves in `shaders/effects/` or `shaders/include/`, of the game or the engine, shows within a second, also while the panel is closed. If the same file has unsaved changes here, you choose which version stays.
 
+## UI pages
+
+View > UI pages shows the pages of the game: menus, score panels, everything made of HTML. The page is drawn by the engine, in the shape of the game's window, with its code under it.
+
+- **Pages** lists the HTML files in the folder of the game's page (`htmlPath` in its configuration, which the Game tab names). A page without a style or state file of its own uses the game's.
+- **Screens** lists the parts of the page that have a `v-if` of their own, such as a start menu or a pause menu. Click one to see it and to go to its code. The editor finds values for the page's state that show it.
+- **Behind the page** is the game's scene, seen from where the game looks, or nothing. When another scene is open, a button opens the game's.
+- **Size on this display** shows on a Retina display only. A page is half as big there unless its game [sets the size](API_CONTRACTS.md#window-and-ui-size). The editor starts with Normal when it finds that call in the game's scripts.
+- On the right are the page's values. **What shows** has those that decide which parts are there, **Values** has the others. They change only the picture, never a file.
+- Under the page is the same code panel as for [effects](#shader-panel), with the tabs **HTML**, **CSS** and **State** (the Lua file). Type, and the page follows a moment later.
+- While the code is unfinished, such as with a missing end tag, the page stays as it last was, and the mistake shows at its line.
+- **Save** (Ctrl/Cmd+S) writes all of the page's changed files. Undo and redo work on the code. Until you save, the files stay as they are. Play and closing the editor ask you to save first.
+- **New page** makes a page with a style and a state file. To show it in a game, name it in the game's configuration.
+
+Buttons in the picture don't run. The state file is loaded for its values, and its `computed` functions run; what needs a running game is empty here.
+
 ## Menus and closing
 
 The menu bar is data: `menus` at the top of `res/ui/state/editor.lua`. Most items run the same method as a button. Shortcut keys are in `Editor::HandleEditorInput`.
@@ -154,6 +170,7 @@ Side panels take at most 38% of the window's width each. The mouse wheel over th
 
 - Undo: Ctrl/Cmd+Z. Redo: Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y. The Scene view also has Undo/Redo.
 - One run of typing in a field is one step, and so is one drag of a slider or an object.
+- In the UI pages view, undo and redo work on the code.
 - Open and New clear the history. Undoing past a save marks the scene unsaved.
 - Edits an MCP client makes in the open editor (see [MCP server](../guides/MCP_SERVER.md#live-editor)) are steps here too.
 
@@ -165,7 +182,7 @@ The editor reads the viewport rectangle from the laid-out UI bounds. It renders 
 
 The selected entity gets a 3-point orange outline (`SelectionOutline`): its silhouette goes into an offscreen mask, and a full-screen pass draws the outline around it. It shows through other objects and never shows triangle edges. `Begin`/`AddMesh`/`AddShape`/`End` takes several meshes and pictures, ready for multi-select.
 
-The viewport is hidden when the active view is not `scene`. Its size follows the UI layout and framebuffer size, including high-resolution displays.
+The UI pages view draws the scene there too, behind the page, without the outline and the handles. Its size follows the UI layout and framebuffer size, including high-resolution displays.
 
 ## Main implementation files
 
@@ -176,7 +193,8 @@ The viewport is hidden when the active view is not `scene`. Its size follows the
 - `src/editor/ScreenLines.cpp` and `res/shaders/ScreenLines.shader` — lines over the scene view.
 - `src/editor/ScriptPreview.cpp` — reads scripts' settings and runs the previews.
 - `src/editor/LightSettings.cpp` — turns the scene's light into controls and back.
-- `src/editor/EffectCodePanel.cpp` — the shader panel: open files, unsaved code, changes from other programs. `CodeBox.cpp` is the box to type in, which knows nothing of effects, so other pages can use it. Unsaved code reaches the shaders through `SourceText`, and `ShaderMistakes` finds the lines in what graphics drivers say.
+- `src/editor/CodePanel.cpp` — the code under the picture, for effects and UI pages: open files, unsaved code, changes from other programs. `CodeBox.cpp` is the box to type in, and `CodeLanguage.cpp` has the colors, comments and notes of each kind of file. Unsaved code reaches the engine through `SourceText`, and `ShaderMistakes` finds the lines in what graphics drivers say.
+- `src/editor/EditorUIView.cpp` — the UI pages view. `UIPage.cpp` is the page without a window: its HTML, screens and values. `PageSource.cpp` reads the code for its parts and its mistakes.
 - `src/editor/PictureSettings.cpp` — turns an object's picture into controls and back.
 - `src/editor/EffectSettings.cpp` — reads effect shaders' settings. `SettingControl.cpp` has what it shares with scripts.
 - `src/editor/SelectionOutline.cpp` and `res/shaders/SelectionMask.shader`, `SelectionOutline.shader` — selection outline.
@@ -184,4 +202,4 @@ The viewport is hidden when the active view is not `scene`. Its size follows the
 - `res/ui/editor.html`, `res/ui/styles/editor.css`, and `res/ui/state/editor.lua` — editor interface.
 - `res/conf/editor_settings.yaml` — editor configuration.
 
-The editor and viewport use the main thread's OpenGL context. Keep their OpenGL work on that thread. The UI Template view shows, previews and creates templates, but their code can't be edited there yet. A template's CSS also restyles the editor while its preview shows.
+The editor and viewport use the main thread's OpenGL context. Keep their OpenGL work on that thread.

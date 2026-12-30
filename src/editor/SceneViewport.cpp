@@ -216,6 +216,10 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
     m_sceneTarget.End();
     glViewport(fbX, fbY, fbWidth, fbHeight);
 
+    if (!m_marksShown)
+    {
+        return;
+    }
     RenderSelectionOutline(fbX, fbY, fbWidth, fbHeight);
     m_screenLines.Draw(m_lines, glm::vec2(fbWidth, fbHeight) / m_pixelScale, m_pixelScale);
 }

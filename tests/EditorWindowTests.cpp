@@ -466,24 +466,6 @@ TEST_CASE_FIXTURE(EditorWindow, "Every handler on every page exists")
     checkPage();
 }
 
-TEST_CASE_FIXTURE(EditorWindow, "The UI templates view lists templates and opens one")
-{
-    Click("toggleMenu(\"view\")");
-    Click("runMenuItem(\"viewUI\")");
-    CHECK(Has("createTemplate"));
-    Click("createTemplate");
-    CHECK(Get<std::string>("data.uiEditor.errorMessage") == "Template name is empty");
-
-    Click("selectTemplate(\"clock_demo\")");
-    CHECK(Get<std::string>("data.uiEditor.currentTemplate") == "clock_demo");
-    CHECK(Get<std::string>("data.uiEditor.htmlCode") == doctest::Contains("togglePause"));
-    CHECK(Has("saveTemplate"));
-    Click("previewTemplate");
-    CHECK(ReactiveUI::GetInstance().GetRenderedHTML() == doctest::Contains("data-preview-id"));
-    Click("switchTab('css')");
-    CHECK(ReactiveUI::GetInstance().GetRenderedHTML() != doctest::Contains("data-preview-id"));
-}
-
 TEST_CASE_FIXTURE(EditorWindow, "Side panels leave room for the scene in a narrow window")
 {
     window.SetSimulatedPixelRatio(2.5f); // 640 units wide
@@ -609,13 +591,25 @@ TEST_CASE_FIXTURE(EditorWindow, "A game in its own folder opens, changes, saves 
     CHECK(Setting("picture/picture") == "box.png");
     CHECK(Picture() != without);
 
-    // Its templates are its own.
-    std::string templates;
-    for (const auto &[index, entry] : Get<sol::table>("data.uiEditor.templates"))
+    // Its pages are its own.
+    Click("toggleMenu(\"view\")");
+    Click("runMenuItem(\"viewUI\")");
+    CHECK(Get<std::string>("data.ui.error") == "");
+    CHECK(Get<std::string>("data.ui.page") == (game / "ui/templates/hud.html").generic_string());
+    CHECK(Get<bool>("data.ui.sceneOpen"));
+    std::string pages;
+    for (const auto &[index, entry] : Get<sol::table>("data.ui.pages"))
     {
-        templates += entry.as<sol::table>()["name"].get<std::string>() + " ";
+        pages += entry.as<sol::table>()["name"].get<std::string>() + " ";
     }
-    CHECK(templates == "hud ");
+    CHECK(pages == "hud ");
+    ClickCode("body");
+    Type("<!-- lorem -->");
+    Key("S", InputMods::Super);
+    CHECK(ReadFile(game / "ui/templates/hud.html") == doctest::Contains("<!-- lorem -->"));
+    CHECK_FALSE(Get<bool>("data.code.unsaved"));
+    Click("toggleMenu(\"view\")");
+    Click("runMenuItem(\"viewScene\")");
 
     Click("saveScene");
     CHECK(ReadFile(game / "scenes/Main.yaml") == doctest::Contains("effect: Dim"));
@@ -1924,7 +1918,7 @@ TEST_CASE_FIXTURE(EditorWindow, "Code is saved by its own shortcut, and the edit
     Type(" two");
     Click("setSceneSidebarTab('game')");
     Click("startScenePlay");
-    CHECK(Get<std::string>("data.play.status") == doctest::Contains("Save the code of WindowTest"));
+    CHECK(Get<std::string>("data.play.status") == doctest::Contains("Save WindowTest.shader before Play"));
     Key("Q", InputMods::Super);
     REQUIRE(open);
     CHECK(Get<bool>("data.quitDialog"));
@@ -2068,7 +2062,7 @@ TEST_CASE_FIXTURE(EditorWindow, "A game's own effect shows its own code, beside 
     const std::string red = Picture();
     Click("setSceneSidebarTab('game')");
     Click("startScenePlay");
-    CHECK_FALSE(Get<std::string>("data.play.status") == doctest::Contains("Save the code of"));
+    CHECK_FALSE(Get<std::string>("data.play.status") == doctest::Contains("WindowTest.shader before Play"));
     Click("setSceneSidebarTab('scene')");
 
     // A file that it includes is watched in the game's folder too.
@@ -2087,6 +2081,275 @@ TEST_CASE_FIXTURE(EditorWindow, "A game's own effect shows its own code, beside 
     open("../res/scenes/EditorTest.yaml");
     CHECK(Get<bool>("data.code.unsaved"));
     CHECK(Get<std::string>("data.code.html") == doctest::Contains("engine"));
+}
+
+TEST_SUITE_END();
+
+TEST_SUITE_BEGIN("UI pages");
+
+namespace
+{
+    /// A small game with a menu, in the build folder, and the editor's UI view open on it
+    struct UIView : EditorWindow
+    {
+        const std::filesystem::path folder = "ui-view-test";
+        const std::string html = "<html>\n<head></head>\n<body>\n  <div v-if=\"data.open\" class=\"menu\">{{ data.title }}</div>\n"
+                                 "  <div v-if=\"not data.open\" class=\"play\">ipsum</div>\n</body>\n</html>\n";
+        const std::string css = ".menu {\n    background: #ff0000;\n    height: 200px;\n}\n.play {\n    background: #00ff00;\n    height: 100px;\n}\n";
+        const std::string lua = "return { data = { open = true, title = \"lorem\" }, methods = {} }\n";
+
+        UIView()
+        {
+            std::filesystem::remove_all(folder);
+            for (const char *kind : {"templates", "styles", "state"}) std::filesystem::create_directories(folder / kind);
+            WriteFile(Path("html"), html);
+            WriteFile(Path("css"), css);
+            WriteFile(Path("lua"), lua);
+            SetScene("Other.yaml");
+        }
+        ~UIView() { std::filesystem::remove_all(folder); }
+
+        /// The scene that the game starts with
+        void SetScene(const std::string &scene)
+        {
+            WriteFile(folder / "settings.yaml", "game:\n  scenePath: scenes/" + scene + "\n  htmlPath: ../build/ui-view-test/templates/menu.html\n"
+                                                "  cssPath: ../build/ui-view-test/styles/menu.css\n  luaStatePath: ../build/ui-view-test/state/menu.lua\n"
+                                                "window:\n  windowWidth: 1000\n  windowHeight: 500\n");
+        }
+
+        std::filesystem::path Path(const std::string &kind) const
+        {
+            return folder / (kind == "html" ? "templates" : kind == "css" ? "styles" : "state") / ("menu." + kind);
+        }
+
+        void OpenView()
+        {
+            State()->SetValue("data.play.configPath", std::string("../build/ui-view-test/settings.yaml"));
+            Click("toggleMenu(\"view\")");
+            Click("runMenuItem(\"viewUI\")");
+        }
+
+        void ShowTab(const std::string &label)
+        {
+            for (const auto &[index, tab] : Get<sol::table>("data.code.tabs"))
+            {
+                if (tab.as<sol::table>()["label"].get<std::string>() == label)
+                {
+                    Click("showCodeTab(\"" + tab.as<sol::table>()["path"].get<std::string>() + "\")");
+                    return;
+                }
+            }
+            FAIL("no tab named ", label);
+        }
+
+        /// Color of the page at a place on it, from 0 to 1 across and down, once it is @p wanted or has had time to be
+        std::string ColorAt(float across, float down, const std::string &wanted)
+        {
+            std::string color;
+            Await([&]
+            {
+                std::string png, error;
+                REQUIRE_MESSAGE(editor.CaptureFramePNG(true, png, error), error);
+                int width = 0, height = 0, channels = 0;
+                stbi_set_flip_vertically_on_load(0);
+                auto *pixels = stbi_load_from_memory(reinterpret_cast<const stbi_uc *>(png.data()), static_cast<int>(png.size()),
+                                                     &width, &height, &channels, 3);
+                stbi_set_flip_vertically_on_load(1); // As the engine sets it for textures
+                REQUIRE(pixels);
+                CHECK_MESSAGE(static_cast<float>(width) / height == doctest::Approx(2.0f).epsilon(0.02), "the shape of the game's window");
+                const auto *pixel = pixels + 3 * (static_cast<int>(down * height) * width + static_cast<int>(across * width));
+                char text[8];
+                std::snprintf(text, sizeof(text), "#%02x%02x%02x", pixel[0], pixel[1], pixel[2]);
+                color = text;
+                stbi_image_free(pixels);
+                return color == wanted;
+            });
+            return color;
+        }
+
+        std::string Shown() const
+        {
+            std::string names;
+            for (const auto &[index, screen] : Get<sol::table>("data.ui.screens"))
+            {
+                names += screen.as<sol::table>()["shown"].get<bool>() ? screen.as<sol::table>()["name"].get<std::string>() + " " : "";
+            }
+            return names;
+        }
+    };
+}
+
+TEST_CASE_FIXTURE(UIView, "A game's page is typed next to its picture, which follows, at 1x and 2x")
+{
+    SUBCASE("1x") { window.SetSimulatedPixelRatio(1.0f); }
+    SUBCASE("2x") { window.SetSimulatedPixelRatio(2.0f); }
+    Settle();
+    OpenView();
+    CHECK(Get<std::string>("data.code.file") == "menu.html");
+    // On a Retina display the game's window has twice the pixels, and its page takes each for one of its own.
+    const float below = window.GetPixelRatio() > 1.5f ? 0.3f : 0.6f;
+    const std::string empty = "#141417";
+    CHECK(ColorAt(0.9f, 0.1f, "#ff0000") == "#ff0000");
+    CHECK(ColorAt(0.9f, below, empty) == empty);
+
+    ShowTab("CSS");
+    ClickCode("200px");
+    for (int i = 0; i < 6; ++i) Key("BACKSPACE");
+    Type("400px;");
+    CHECK(ColorAt(0.9f, below, "#ff0000") == "#ff0000");
+    CHECK(Get<bool>("data.code.unsaved"));
+    CHECK_MESSAGE(ReadFile(Path("css")) == css, "typing changes no file");
+    for (int i = 0; i < 20 && Get<bool>("data.code.unsaved"); ++i) Key("Z", InputMods::Super);
+    CHECK(ColorAt(0.9f, below, empty) == empty);
+}
+
+TEST_CASE_FIXTURE(UIView, "On a Retina display, a page has the size that its game gives it")
+{
+    window.SetSimulatedPixelRatio(2.0f);
+    Settle();
+    OpenView();
+    CHECK_FALSE(Get<bool>("data.ui.normalSize"));
+    CHECK(ColorAt(0.9f, 0.3f, "#141417") == "#141417");
+    Click("setPageSize(true)");
+    CHECK(ColorAt(0.9f, 0.3f, "#ff0000") == "#ff0000");
+
+    WriteFile(Path("lua"), "-- GameManager.htmlRenderer:SetPixelRatio(2)\n" + lua);
+    Click("toggleMenu(\"view\")");
+    Click("runMenuItem(\"viewScene\")");
+    OpenView();
+    CHECK(Get<bool>("data.ui.normalSize"));
+}
+
+TEST_CASE_FIXTURE(UIView, "A page keeps its own style, and the editor keeps its own")
+{
+    const Box menu = Find("toggleMenu(\"file\")"); // Both have a class named menu.
+    OpenView();
+    CHECK(ColorAt(0.9f, 0.1f, "#ff0000") == "#ff0000");
+    CHECK(Find("toggleMenu(\"file\")").height == menu.height);
+}
+
+TEST_CASE_FIXTURE(UIView, "The picture stays while the code is unfinished, and the mistake shows at its line")
+{
+    OpenView();
+    ClickCode("ipsum");
+    Key("ENTER");
+    Type("<b class=\"x\"");
+    REQUIRE(Await([&] { return Get<sol::table>("data.code.mistakes").size() > 0; }));
+    CHECK(Get<sol::table>("data.code.mistakes")[1]["line"].get<int>() == 6);
+    CHECK(ColorAt(0.9f, 0.1f, "#ff0000") == "#ff0000");
+    ShowTab("CSS");
+    CHECK_MESSAGE(Get<sol::table>("data.code.tabs")[1]["wrong"].get<bool>(), "the other tab still says so");
+    ShowTab("HTML");
+    ClickCode("class");
+    Type("></b>");
+    CHECK(Await([&] { return Get<sol::table>("data.code.mistakes").size() == 0; }));
+}
+
+TEST_CASE_FIXTURE(UIView, "Another screen shows with a click, which also goes to its code")
+{
+    OpenView();
+    REQUIRE(Shown() == "menu ");
+    Click("showScreen(1)");
+    CHECK(Shown() == "play ");
+    CHECK(Get<int>("data.code.line") == 5);
+    CHECK(ColorAt(0.9f, 0.1f, "#00ff00") == "#00ff00");
+    CHECK(Setting("open") == "false");
+
+    // The same by its value, and back
+    Click("resetControl(\"open\")");
+    CHECK(Shown() == "menu ");
+    Click("showControlGroup(\"Values\")");
+    Click("editControl(\"title\")");
+    Type(" dolor");
+    Key("ENTER");
+    CHECK(Setting("title") == "lorem dolor");
+    CHECK_FALSE(Get<bool>("data.code.unsaved"));
+}
+
+TEST_CASE_FIXTURE(UIView, "Save writes all files of the page, and the editor asks before unsaved ones are lost")
+{
+    OpenView();
+    ClickCode("ipsum");
+    Type("<!-- one -->");
+    ShowTab("CSS");
+    ClickCode("200px");
+    Type(" /* two */");
+    Key("Q", InputMods::Super);
+    REQUIRE(open);
+    CHECK(Get<std::string>("data.code.allUnsaved") == "menu.css, menu.html");
+    Click("cancelQuit");
+
+    Click("toggleMenu(\"file\")");
+    Click("runMenuItem(\"save\")");
+    CHECK_FALSE(Get<bool>("data.code.unsaved"));
+    CHECK(ReadFile(Path("html")) == doctest::Contains("ipsum</div><!-- one -->\n"));
+    CHECK(ReadFile(Path("css")) == doctest::Contains("200px; /* two */\n"));
+    CHECK(ReadFile(Path("lua")) == lua);
+
+    // Undo in the menu is for the code here, and never for the scene behind it.
+    CHECK(Get<bool>("data.edit.canUndo"));
+    Click("toggleMenu(\"edit\")");
+    Click("runMenuItem(\"undo\")");
+    CHECK(Get<bool>("data.code.unsaved"));
+    CHECK_FALSE(Get<bool>("data.scene.dirty"));
+    Key("Y", InputMods::Super);
+    CHECK_FALSE(Get<bool>("data.code.unsaved"));
+}
+
+TEST_CASE_FIXTURE(UIView, "What another program saves in a page shows at once")
+{
+    OpenView();
+    CHECK(ColorAt(0.9f, 0.1f, "#ff0000") == "#ff0000");
+    REQUIRE(Await([start = std::chrono::steady_clock::now()] { return std::chrono::steady_clock::now() - start > std::chrono::milliseconds(600); }));
+    std::string blue = css;
+    WriteFile(Path("css"), blue.replace(blue.find("#ff0000"), 7, "#0000ff"));
+    CHECK(ColorAt(0.9f, 0.1f, "#0000ff") == "#0000ff");
+}
+
+TEST_CASE_FIXTURE(UIView, "A new page can be made, and a game without pages says so")
+{
+    OpenView();
+    Click("createPage");
+    CHECK_FALSE(Get<std::string>("data.ui.error").empty());
+    Click("focusInput('data.ui.newName')");
+    Type("bag");
+    Click("createPage");
+    CHECK(Get<std::string>("data.ui.error").empty());
+    CHECK(Get<sol::table>("data.ui.pages").size() == 2);
+    CHECK(Get<std::string>("data.code.file") == "bag.html");
+    CHECK(Get<sol::table>("data.code.mistakes").size() == 0);
+    CHECK(ColorAt(0.9f, 0.9f, "#1e1e1e") == "#1e1e1e");
+    Click("openPage(\"menu\")");
+    CHECK(ColorAt(0.9f, 0.1f, "#ff0000") == "#ff0000");
+
+    Click("toggleMenu(\"view\")");
+    Click("runMenuItem(\"viewScene\")");
+    CHECK_FALSE(Get<bool>("data.code.shown"));
+    CHECK(Has("saveScene"));
+    State()->SetValue("data.play.configPath", std::string("missing.yaml"));
+    Click("toggleMenu(\"view\")");
+    Click("runMenuItem(\"viewUI\")");
+    CHECK(Get<std::string>("data.ui.error") == doctest::Contains("missing.yaml"));
+    CHECK_FALSE(Get<bool>("data.code.shown"));
+}
+
+TEST_CASE_FIXTURE(UIView, "The game's scene shows behind its page, from where the game looks, and the scene view stays as it was")
+{
+    State()->SetValue("data.scene.path", std::string("../res/scenes/EditorTest.yaml"));
+    Click("openScene");
+    const glm::vec2 view = Center(Find("onViewportClick($event)"));
+    DragMouse(view, view + glm::vec2(80.0f, 20.0f), 1);
+    const glm::vec3 moved = editor.GetCamera()->transform.Pos;
+    SetScene("EditorTest.yaml");
+    OpenView();
+    CHECK(Get<bool>("data.ui.sceneOpen"));
+    CHECK(editor.GetCamera()->transform.Pos != moved);
+    const std::string behind = Picture();
+    Click("setBehind('nothing')");
+    CHECK(Picture() != behind);
+    Click("toggleMenu(\"view\")");
+    Click("runMenuItem(\"viewScene\")");
+    CHECK(editor.GetCamera()->transform.Pos == moved);
 }
 
 TEST_SUITE_END();

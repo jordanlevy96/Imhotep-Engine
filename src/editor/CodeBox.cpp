@@ -52,6 +52,13 @@ CodeBox::CodeBox(std::string text, Colors colors) : m_colors(std::move(colors))
     m_now.text = std::move(text);
 }
 
+void CodeBox::SetHabits(const std::string &comment, const std::string &commentEnd, int indent)
+{
+    m_comment = comment;
+    m_commentEnd = commentEnd;
+    m_indent = std::max(indent, 1);
+}
+
 void CodeBox::Begin(Change change)
 {
     if (change == Change::Other || change != m_lastChange || m_now.cursor != m_lastPlace)
@@ -107,17 +114,37 @@ void CodeBox::Insert(const std::string &text)
     const bool goesOn = clean.size() == 1 && clean != " " && from == to;
     Begin(goesOn ? Change::Typing : Change::Other);
     size_t start = from;
-    if (clean == "}" && from == to)
+    std::string before;
+    if (from == to && (clean == "}" || (clean == "/" && from > 0 && m_now.text[from - 1] == '<')))
     {
-        // It belongs one level further out than the lines inside.
+        // It belongs one level further out than the lines inside, and so does the </ of an HTML element.
         const size_t line = LineStart(from);
-        if (from - line >= kTab && m_now.text.find_first_not_of(' ', line) >= from)
+        const size_t end = clean == "/" ? from - 1 : from;
+        if (end - line >= static_cast<size_t>(m_indent) && m_now.text.find_first_not_of(' ', line) >= end)
         {
-            start -= kTab;
+            start = end - static_cast<size_t>(m_indent);
+            before = m_now.text.substr(end, from - end);
         }
     }
-    Splice(start, to, clean);
+    Splice(start, to, before + clean);
     m_lastChange = clean == " " ? Change::Typing : m_lastChange;
+}
+
+bool CodeBox::OpensAt(size_t at) const
+{
+    const std::string &text = m_now.text;
+    if (at == 0 || text[at - 1] == '{')
+    {
+        return at > 0;
+    }
+    if (text[at - 1] != '>' || (at > 1 && text[at - 2] == '/'))
+    {
+        return false;
+    }
+    const size_t tag = text.rfind('<', at - 1);
+    return tag != std::string::npos && std::isalpha(static_cast<unsigned char>(text[tag + 1])) &&
+           text.find('>', tag) == at - 1 && text.compare(tag, 3, "<br") != 0 && text.compare(tag, 4, "<img") != 0 &&
+           text.compare(tag, 6, "<input") != 0;
 }
 
 void CodeBox::NewLine()
@@ -126,9 +153,9 @@ void CodeBox::NewLine()
     const size_t line = LineStart(from);
     std::string indent = m_now.text.substr(line, from - line);
     indent.resize(Indent(indent));
-    if (from > line && m_now.text[from - 1] == '{')
+    if (from > line && OpensAt(from))
     {
-        indent += std::string(kTab, ' ');
+        indent += std::string(static_cast<size_t>(m_indent), ' ');
     }
     Begin(Change::Other);
     Splice(from, to, "\n" + indent);
@@ -181,8 +208,12 @@ void CodeBox::ToggleComment()
 {
     const auto [from, to] = GetSelection();
     const std::string lines = m_now.text.substr(LineStart(from), LineEnd(to) - LineStart(from));
-    const bool commented = lines.compare(Indent(lines), 2, "//") == 0;
-    EditLines([commented](std::string line)
+    const auto isComment = [this](const std::string &line)
+    {
+        return line.compare(Indent(line), m_comment.size(), m_comment) == 0;
+    };
+    const bool commented = isComment(lines);
+    EditLines([&](std::string line)
     {
         const size_t indent = Indent(line);
         if (indent == line.size())
@@ -191,9 +222,19 @@ void CodeBox::ToggleComment()
         }
         if (!commented)
         {
-            return line.insert(indent, "// ");
+            return line.insert(indent, m_comment + " ") + (m_commentEnd.empty() ? "" : " " + m_commentEnd);
         }
-        return line.compare(indent, 2, "//") == 0 ? line.erase(indent, line.compare(indent, 3, "// ") == 0 ? 3 : 2) : line;
+        if (!isComment(line))
+        {
+            return line;
+        }
+        const size_t end = m_commentEnd.empty() ? std::string::npos : line.rfind(m_commentEnd);
+        if (end != std::string::npos && end + m_commentEnd.size() == line.size())
+        {
+            line.erase(end > 0 && line[end - 1] == ' ' ? end - 1 : end);
+        }
+        const size_t after = indent + m_comment.size();
+        return line.erase(indent, m_comment.size() + (after < line.size() && line[after] == ' ' ? 1 : 0));
     });
 }
 
@@ -280,10 +321,11 @@ bool CodeBox::Key(const std::string &key, int mods, const Clipboard &clipboard)
         size_t other = byWord ? WordEdge(cursor, forward) : allTheWay ? (forward ? LineEnd(cursor) : LineStart(cursor))
                        : forward ? Next(cursor) : Previous(cursor);
         const size_t line = LineStart(cursor);
-        if (!forward && other == cursor - 1 && cursor > line && (cursor - line) % kTab == 0 &&
+        const auto step = static_cast<size_t>(m_indent);
+        if (!forward && other == cursor - 1 && cursor > line && (cursor - line) % step == 0 &&
             m_now.text.find_first_not_of(' ', line) >= cursor)
         {
-            other = cursor - kTab; // Takes back a whole step of the indent.
+            other = cursor - step; // Takes back a whole step of the indent.
         }
         if (other != cursor)
         {
@@ -301,18 +343,18 @@ bool CodeBox::Key(const std::string &key, int mods, const Clipboard &clipboard)
     {
         if (shift)
         {
-            EditLines([](std::string line)
+            EditLines([this](std::string line)
             {
-                return line.erase(0, line[0] == '\t' ? 1 : std::min<size_t>(Indent(line), kTab));
+                return line.erase(0, line[0] == '\t' ? 1 : std::min(Indent(line), static_cast<size_t>(m_indent)));
             });
         }
         else if (RowOf(from) != RowOf(to))
         {
-            EditLines([](const std::string &line) { return line.empty() ? line : std::string(kTab, ' ') + line; });
+            EditLines([this](const std::string &line) { return line.empty() ? line : std::string(static_cast<size_t>(m_indent), ' ') + line; });
         }
         else
         {
-            Insert(std::string(static_cast<size_t>(kTab - ColumnOf(from) % kTab), ' '));
+            Insert(std::string(static_cast<size_t>(m_indent - ColumnOf(from) % m_indent), ' '));
         }
         return true;
     }

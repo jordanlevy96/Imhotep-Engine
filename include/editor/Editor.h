@@ -9,9 +9,10 @@
 #include "editor/EditorCamera.h"
 #include "editor/SceneViewport.h"
 #include "editor/TransformGizmo.h"
-#include "editor/EffectCodePanel.h"
+#include "editor/CodePanel.h"
 #include "editor/EffectSettings.h"
 #include "editor/ScriptPreview.h"
+#include "editor/UIPage.h"
 #include "editor/UITemplateManager.h"
 #include "editor/SceneSession.h"
 #include "editor/PlaySession.h"
@@ -150,12 +151,26 @@ private:
     void PickEntity(EntityID entityId);
     void UpdateInspector();
     void ApplyInspectorEdits();
-    void InitializeUIEditor();
-    void UpdateUIEditor(double deltaTime);
-    void LoadUITemplate(const std::string &templateName);
-    void SaveUITemplate();
-    void CreateUITemplate(const std::string &templateName);
-    void UpdatePreview();
+
+    // --- The UI view (EditorUIView.cpp): a game's pages, with their code, values and screens ---
+    bool IsUIViewOpen() const;
+    void AddUIPageMethods(sol::table methods);
+    /// Runs every frame: notices that the view was opened or left.
+    void UpdateUIView();
+    /// Lists the pages of the game that the Game tab has, and opens one: that one, or the one the game starts with.
+    void OpenUIPages(const std::string &name = "");
+    void OpenUIPage(const std::string &name);
+    /// Shows the open page as it is now, with its screens and values.
+    void ShowUIPage();
+    /// Places a picture with the shape of the game's window in the middle of a rectangle (framebuffer pixels).
+    void FitUIPage(int &x, int &y, int &width, int &height) const;
+    void DrawUIPage(int fbX, int fbY, int fbWidth, int fbHeight, bool overScene);
+    /// The game's window in framebuffer pixels, which a game's page takes for CSS pixels
+    glm::ivec2 GetUIPageSize() const;
+    bool IsGameSceneOpen() const;
+    /// The game's scene shows behind the page.
+    bool IsGameSceneShown() const;
+
     /// Opens the scene at the path in the page. The path of a game's folder opens the scene the game starts with.
     void OpenSceneDocument(bool discardEdits = false);
     /// Looks files up in this game's folder first from now on. Empty: only in the engine's res/.
@@ -191,9 +206,19 @@ private:
     /// Lists what can be added: every effect ("effect"), every preset ("preset"), or nothing ("").
     void ShowEffectChoices(const std::string &kind);
     /// The cursor is in the shader panel's code, so keys go there.
-    bool IsInCode() const { return m_focusedInputField == EffectCodePanel::Field; }
-    /// The code of an effect, or without a name of any effect, changed: draws it and lists its settings again.
-    void OnEffectCodeChanged(const std::string &name);
+    bool IsInCode() const { return m_focusedInputField == CodePanel::Field; }
+    /// Offers the code of what shows: the selected effect's, or the UI page's.
+    void ShowCode();
+    std::vector<std::string> GetWatchedCode() const;
+    std::vector<CodeMistake> GetCodeMistakes(const std::string &path);
+    /// Draws what a file is for again, and lists its settings.
+    void OnCodeChanged(const std::string &path);
+    /// The effects that use a file, or all of them.
+    void ReloadEffects(const std::string &path = "");
+    /// Runs every frame, before drawing.
+    void UpdateCode();
+    /// Undo and Redo for what the open view edits
+    void StepHistory(bool redo);
     bool HasUnsavedChanges() const { return m_sceneSession.IsDirty() || !m_codePanel.GetUnsaved().empty(); }
     /// Runs one change to the scene's effects, selects the effect at @p selected and shows the result.
     void EditEffects(bool changed, size_t selected);
@@ -236,7 +261,7 @@ private:
     SceneSession m_sceneSession;
     ScriptPreview m_scriptPreview;
     EffectSettings m_effectSettings;
-    EffectCodePanel m_codePanel;
+    CodePanel m_codePanel;
     bool m_codeHeld = false;             ///< The mouse button went down in the code and is still held
     std::map<std::string, std::string> m_knownEffectErrors; ///< Those the inspector knows; drawing finds them
     std::string m_controlsOwner;         ///< Object or effect whose settings the inspector last showed
@@ -307,15 +332,19 @@ private:
     std::pair<EntityID, uint64_t> m_selectedPlaceOf{ENTITY_NULL, 0};
     std::optional<ViewDrag> m_viewDrag;
 
-    // UI Editor state
-    std::chrono::steady_clock::time_point m_lastCodeChange;
-    bool m_previewNeedsUpdate = false;
-    static constexpr double PREVIEW_DEBOUNCE_MS = 500.0; // 500ms debounce for preview updates
-    
+    // The UI view
+    UIPage m_uiPage;
+    std::map<std::string, UIPage::Files> m_uiPages; ///< Of the game, by name
+    Config m_pageGame;                              ///< Its window and first scene
+    std::unique_ptr<HTMLRendererMT> m_pageRenderer; ///< Apart from the editor's own page, whose style it must not get
+    bool m_uiViewShown = false;
+    std::optional<Camera> m_cameraBefore;           ///< The scene view's, while the UI view looks as the game does
+    std::optional<EditorCamera> m_viewBefore;
+
     std::optional<std::string> m_pictureFilter; ///< What the Picture tab lists files for, or nothing while it is closed
 
     // Text input state
-    std::string m_focusedInputField; // Lua path to focused input field (e.g., "uiEditor.newTemplateName")
+    std::string m_focusedInputField; // Lua path to focused input field (e.g., "data.ui.newName")
     size_t m_cursorPos = 0;          // Cursor position within focused field
     size_t m_selectionStart = 0;     // Selection start (or same as cursorPos if no selection)
     size_t m_selectionEnd = 0;       // Selection end

@@ -1,4 +1,4 @@
-# What the words of shader code mean, for the notes under the code in the editor (EffectCodePanel).
+# What the words of shader code mean, for the notes under the code in the editor (CodePanel).
 # The most telling words come first: a line shows its first few. A word that starts with # is a whole kind of line.
 "#shader": What follows is one of the two halves of a shader. The vertex half says where to draw, the fragment half gives every pixel its color.
 "#version": Which version of the shader language this is. Every half starts with it.
