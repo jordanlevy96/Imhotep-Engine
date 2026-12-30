@@ -398,6 +398,22 @@ add_executable(imhotep-stress-bench
 )
 target_link_libraries(imhotep-stress-bench PRIVATE core)
 
+# Belts, miners and chests on a grid (include/gridsim). Uses no other part of the engine, and none needs it.
+option(IMHOTEP_BUILD_GRIDSIM "Build the grid simulation" ON)
+if(IMHOTEP_BUILD_GRIDSIM)
+    add_library(imhotep_gridsim STATIC
+        "src/gridsim/BeltLine.cpp"
+        "src/gridsim/Catalog.cpp"
+        "src/gridsim/GridSim.cpp"
+        "src/gridsim/GridSimEdit.cpp"
+    )
+    target_include_directories(imhotep_gridsim PUBLIC include)
+
+    # Builds a large grid and prints how long its steps take, as JSON.
+    add_executable(imhotep-grid-bench "src/perf/GridBench.cpp" "src/perf/SystemTimings.cpp")
+    target_link_libraries(imhotep-grid-bench PRIVATE imhotep_gridsim)
+endif()
+
 # ============================================================================
 # Automated Tests
 # ============================================================================
@@ -540,6 +556,16 @@ if(IMHOTEP_BUILD_TESTS)
     target_include_directories(imhotep-sparse-set-tests PRIVATE include)
     target_link_libraries(imhotep-sparse-set-tests PRIVATE imhotep_test_support)
     add_test(NAME engine.sparse-set COMMAND imhotep-sparse-set-tests)
+
+    if(IMHOTEP_BUILD_GRIDSIM)
+        add_executable(imhotep-gridsim-tests "tests/BeltLineTests.cpp" "tests/GridSimTests.cpp")
+        target_link_libraries(imhotep-gridsim-tests PRIVATE imhotep_test_support imhotep_gridsim)
+        add_test(NAME engine.gridsim COMMAND imhotep-gridsim-tests)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME perf.grid-bench-cli
+                COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/GridBenchCliTests.py" "$<TARGET_FILE:imhotep-grid-bench>")
+        endif()
+    endif()
 
     if(IMHOTEP_ENABLE_PYTHON)
         add_executable(imhotep-python-bindings-tests "tests/PythonBindingsTests.cpp")

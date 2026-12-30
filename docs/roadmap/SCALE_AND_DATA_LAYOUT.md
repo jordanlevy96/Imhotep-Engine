@@ -33,8 +33,8 @@ None of these are bugs; they are per-entity costs that grow with entity count.
 Lessons from large simulation games (Factorio, Satisfactory), not yet checked against measurements here.
 
 - **Measure first.** Done: see [Baseline](#baseline).
-- **Sleeping entities.** Give the ECS an active flag or active set so systems skip idle entities.
-- **Hot loops in C++.** Calling Lua `process` per entity per tick will be the first limit. Move bulk updates into C++ systems over packed arrays, with Lua setting rules and reacting to events.
+- **Sleeping entities.** Give the ECS an active flag or active set so systems skip idle entities. Done for machines, outside the ECS: see [Grid simulation](../architecture/GRID_SIMULATION.md).
+- **Hot loops in C++.** Calling Lua `process` per entity per tick will be the first limit. Move bulk updates into C++ systems over packed arrays, with Lua setting rules and reacting to events. The grid simulation works that way.
 - **Batching.** Done, see [With rendering](#with-rendering) and [Rendering and timing](RENDERING_AND_TIMING.md).
 
 ## Baseline

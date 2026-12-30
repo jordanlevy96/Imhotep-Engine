@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Grid simulation**: belts, miners and chests on a grid, in C++, for games with many machines ([how it works](docs/architecture/GRID_SIMULATION.md)). An optional library that nothing in the engine uses yet. `imhotep-grid-bench` times it
 - **Sun, ambient light and exposure**: a scene's optional `environment` block lights every lit object, in the game and the editor ([fields](docs/architecture/API_CONTRACTS.md#light-and-color)). VaporQube and the editor test scene use it
 - **Light sliders**: the editor's new Light tab sets the sun, the surrounding light and the brightness of any scene, with undo
 - **Light that follows the sky**: with `sun.followSky`, a scene's light and shadows come from the sun its sky shows ([how](docs/architecture/API_CONTRACTS.md#light-and-color)). Any script that draws a sun can say where it is (`SkySun`). VaporQube uses it and looks the same
