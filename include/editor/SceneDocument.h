@@ -1,6 +1,8 @@
 /** @file SceneDocument.h Authored YAML scene data and persistence. */
 #pragma once
 
+#include "util/ResourceFolders.h"
+
 #include <yaml-cpp/yaml.h>
 #include <functional>
 #include <map>
@@ -43,36 +45,36 @@ public:
     static const std::vector<std::string> &AuthorableComponentTypes();
     /// Adds a component of this type, or merges fields into the object's existing one. A null field
     /// value removes that field; other values must be scalars. The merged component is validated
-    /// (shader/model/script paths exist under resourceRoot, a Lighting light is an earlier object),
+    /// (shader/model/script name files in resources, a Lighting light is an earlier object),
     /// and unknown authored fields are preserved.
-    bool SetComponent(const std::string &name, const std::string &resourceRoot,
+    bool SetComponent(const std::string &name, const ResourceFolders &resources,
                       const std::string &type, const YAML::Node &fields);
     /// Removes the object's single component of this type.
     bool RemoveComponent(const std::string &name, const std::string &type);
 
-    /// shader/model are relative to resourceRoot/shaders and /models; other component fields are preserved.
-    bool AssignRenderComponent(const std::string &name, const std::string &resourceRoot,
+    /// shader/model are names in shaders/ and models/ of resources; other component fields are preserved.
+    bool AssignRenderComponent(const std::string &name, const ResourceFolders &resources,
                                const std::string &shader, const std::string &model);
-    /// script is relative to resourceRoot; optional shader/model use its subdirectories.
-    bool AssignLuaScript(const std::string &name, const std::string &resourceRoot,
+    /// script is a name in resources; optional shader/model are names in its shaders/ and models/.
+    bool AssignLuaScript(const std::string &name, const ResourceFolders &resources,
                          const std::string &script, const std::string &shader, const std::string &model);
 
-    /// Resolves script paths from resourceRoot; validates without executing them.
-    bool SetModules(const std::string &resourceRoot, const std::vector<std::string> &scripts);
+    /// Looks scripts up in resources; validates without executing them.
+    bool SetModules(const ResourceFolders &resources, const std::vector<std::string> &scripts);
     bool SetCapability(const std::string &name, bool enabled);
     bool SetStrictMode(bool enabled);
 
     // Screen effects, by their place in SceneEffect::ListFromScene(). The first change also turns environment.glow,
     // the older way to write a Bloom, into an entry of the list.
-    /// Puts an effect at the end of the list. It must be a file in resourceRoot/shaders/effects.
-    bool AddEffect(const std::string &resourceRoot, const std::string &name);
+    /// Puts an effect at the end of the list. It must be a file in shaders/effects of resources.
+    bool AddEffect(const ResourceFolders &resources, const std::string &name);
     /// Copies the effects of an EffectPreset to the end of the list, or in place of what is there.
-    bool UseEffectPreset(const std::string &resourceRoot, const std::string &id, bool replace);
+    bool UseEffectPreset(const ResourceFolders &resources, const std::string &id, bool replace);
     bool RemoveEffect(size_t index);
     /// Takes an effect out of the list and puts it back so that it ends up at place @p to.
     bool MoveEffect(size_t index, size_t to);
     /// Changes `enabled` or settings of an effect. A null value removes the field, so the shader's own counts again.
-    bool SetEffect(const std::string &resourceRoot, size_t index, const YAML::Node &fields);
+    bool SetEffect(const ResourceFolders &resources, size_t index, const YAML::Node &fields);
 
     /// Sets fields of the scene's `environment` by path, such as "sun.color.r". No value takes a field out, and a map
     /// that is left empty with it. Keeps the scene as it was if the light could then not be read.
@@ -86,7 +88,7 @@ public:
 
     /// Every missing file, bad light reference, unknown component type and missing field, not only the first.
     /// Lines are those of the loaded file. Runs no scripts.
-    std::vector<SceneProblem> FindProblems(const std::string &resourceRoot) const;
+    std::vector<SceneProblem> FindProblems(const ResourceFolders &resources) const;
     bool SetPosition(const std::string &objectName, double x, double y, double z);
     bool SetScale(const std::string &objectName, double x, double y, double z);
     /// Degrees; see SceneTransform::FromDegrees for the order.
@@ -94,9 +96,6 @@ public:
 
     /// A field the scene gives an object's Lua script, or empty when it leaves the script's own value.
     std::optional<std::string> GetScriptField(const std::string &objectName, const std::string &key) const;
-
-    /// Whether relative names an existing file with this extension inside root.
-    static bool IsResourceFile(const std::string &root, const std::string &relative, const std::string &extension);
 
     /// Writes through a sibling temporary file; failure retains dirty state. Rewrites only the lines of the opened
     /// file that edits changed, so comments, order and layout stay (YamlText::Update says what goes with what).
@@ -118,9 +117,9 @@ private:
     /// Runs edit on a copy of the effects list and keeps the result if the scene can still be read.
     bool EditEffects(const std::function<bool(std::vector<YAML::Node> &)> &edit);
     bool FailLoad(const YAML::Node &where, const std::string &message);
-    std::vector<SceneProblem> ComponentProblems(const std::string &objectName, const std::string &resourceRoot,
+    std::vector<SceneProblem> ComponentProblems(const std::string &objectName, const ResourceFolders &resources,
                                                 const YAML::Node &component) const;
-    bool ValidateComponent(const std::string &objectName, const std::string &resourceRoot,
+    bool ValidateComponent(const std::string &objectName, const ResourceFolders &resources,
                            const YAML::Node &component);
     YAML::Node m_scene;
     /// The file as it was opened, shared by the copies in the undo history. Every save starts from it, so undoing

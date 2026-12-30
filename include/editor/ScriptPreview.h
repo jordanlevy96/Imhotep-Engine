@@ -37,7 +37,7 @@ public:
     };
 
     /// Loads what changed since the last call and shows it.
-    void Show(const YAML::Node &scene, const std::string &resourceRoot, const Surroundings &surroundings);
+    void Show(const YAML::Node &scene, const ResourceFolders &resources, const Surroundings &surroundings);
 
     /// Forgets every script, so the next Show() reads all files again, and takes away what they showed.
     void Clear();
@@ -66,10 +66,10 @@ private:
         std::string error;
     };
 
-    static Script Load(const std::string &object, const YAML::Node &component, const std::string &resourceRoot);
+    static Script Load(const std::string &object, const YAML::Node &component, const ResourceFolders &resources);
     /// Loads the scene's `scripts` for one preview, connected as in the game, and lets it see them as SceneModules.
-    void AddModules(Script &script, const YAML::Node &scene, const std::string &resourceRoot);
-    void Run(const std::string &object, Script &script, const YAML::Node &scene, const std::string &resourceRoot,
+    void AddModules(Script &script, const YAML::Node &scene, const ResourceFolders &resources);
+    void Run(const std::string &object, Script &script, const YAML::Node &scene, const ResourceFolders &resources,
              const Surroundings &surroundings);
     static void DestroyCreated(Script &script);
     static void HideBackgrounds();

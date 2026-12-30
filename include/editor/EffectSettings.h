@@ -14,16 +14,16 @@ class EffectSettings
 {
 public:
     /// Names of the files in shaders/effects, sorted.
-    static std::vector<std::string> ListEffects(const std::string &resourceRoot);
+    static std::vector<std::string> ListEffects(const ResourceFolders &resources);
 
     /// What its shader file says on the first line, after "// Name: ".
-    static std::string Describe(const std::string &resourceRoot, const std::string &name);
+    static std::string Describe(const ResourceFolders &resources, const std::string &name);
 
     /// An effect's settings with the values it has in the scene. Empty when its file has none or can't be read.
-    std::vector<EditorSetting> Get(const SceneEffect &effect, const std::string &resourceRoot);
+    std::vector<EditorSetting> Get(const SceneEffect &effect, const ResourceFolders &resources);
 
     /// What is wrong with an effect, short of compiling it, or empty.
-    std::string GetError(const SceneEffect &effect, const std::string &resourceRoot);
+    std::string GetError(const SceneEffect &effect, const ResourceFolders &resources);
 
     void Clear() { m_files.clear(); }
 
@@ -35,7 +35,7 @@ private:
         std::string error;                  ///< About the braces, which only the editor reads
     };
 
-    const File &Read(const std::string &name, const std::string &resourceRoot);
+    const File &Read(const std::string &name, const ResourceFolders &resources);
 
     std::map<std::string, File> m_files; ///< By effect name
 };

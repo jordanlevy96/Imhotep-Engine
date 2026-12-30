@@ -38,7 +38,7 @@ namespace
 }
 
 ScriptPreview::Script ScriptPreview::Load(const std::string &object, const YAML::Node &component,
-                                          const std::string &resourceRoot)
+                                          const ResourceFolders &resources)
 {
     Script script;
     sol::state &lua = ScriptManager::GetInstance().GetLuaState();
@@ -48,7 +48,7 @@ ScriptPreview::Script ScriptPreview::Load(const std::string &object, const YAML:
     {
         script.environment[name] = lua[name];
     }
-    const std::string path = resourceRoot + "/" + component["script"].as<std::string>("");
+    const std::string path = resources.Find(component["script"].as<std::string>(""));
     const auto result = lua.safe_script_file(path, script.environment, sol::script_pass_on_error);
     if (!result.valid())
     {
@@ -68,7 +68,7 @@ ScriptPreview::Script ScriptPreview::Load(const std::string &object, const YAML:
     return script;
 }
 
-void ScriptPreview::AddModules(Script &script, const YAML::Node &scene, const std::string &resourceRoot)
+void ScriptPreview::AddModules(Script &script, const YAML::Node &scene, const ResourceFolders &resources)
 {
     sol::state &lua = ScriptManager::GetInstance().GetLuaState();
     sol::table roles = lua.create_table();
@@ -76,7 +76,7 @@ void ScriptPreview::AddModules(Script &script, const YAML::Node &scene, const st
     for (const auto &path : scene["scripts"])
     {
         const auto file = path.as<std::string>();
-        const auto result = lua.safe_script_file(resourceRoot + "/" + file, script.environment, sol::script_pass_on_error);
+        const auto result = lua.safe_script_file(resources.Find(file), script.environment, sol::script_pass_on_error);
         if (!result.valid())
         {
             throw std::runtime_error(Reason(result));
@@ -132,7 +132,7 @@ void ScriptPreview::AddModules(Script &script, const YAML::Node &scene, const st
     }
 }
 
-void ScriptPreview::Run(const std::string &object, Script &script, const YAML::Node &scene, const std::string &resourceRoot,
+void ScriptPreview::Run(const std::string &object, Script &script, const YAML::Node &scene, const ResourceFolders &resources,
                         const Surroundings &surroundings)
 {
     script.error.clear();
@@ -177,7 +177,7 @@ void ScriptPreview::Run(const std::string &object, Script &script, const YAML::N
         const sol::object requires = ScriptFields::Get(script.table, "_contract.requires");
         if (requires.get_type() == sol::type::table)
         {
-            AddModules(script, scene, resourceRoot);
+            AddModules(script, scene, resources);
         }
         const auto result = show.as<sol::protected_function>()(script.table);
         if (!result.valid())
@@ -236,7 +236,7 @@ void ScriptPreview::Clear()
     HideBackgrounds();
 }
 
-void ScriptPreview::Show(const YAML::Node &scene, const std::string &resourceRoot, const Surroundings &surroundings)
+void ScriptPreview::Show(const YAML::Node &scene, const ResourceFolders &resources, const Surroundings &surroundings)
 {
     std::map<std::string, Script> scripts;
     std::set<std::string> changed;
@@ -261,7 +261,7 @@ void ScriptPreview::Show(const YAML::Node &scene, const std::string &resourceRoo
             }
             else
             {
-                Script script = Load(name, component, resourceRoot);
+                Script script = Load(name, component, resources);
                 script.source = source;
                 scripts.emplace(name, std::move(script));
                 changed.insert(name);
@@ -281,14 +281,14 @@ void ScriptPreview::Show(const YAML::Node &scene, const std::string &resourceRoo
     if (removed)
     {
         Clear();
-        Show(scene, resourceRoot, surroundings);
+        Show(scene, resources, surroundings);
         return;
     }
     for (const std::string &name : changed)
     {
         if (Script &script = m_scripts.at(name); script.preview)
         {
-            Run(name, script, scene, resourceRoot, surroundings);
+            Run(name, script, scene, resources, surroundings);
         }
     }
 }

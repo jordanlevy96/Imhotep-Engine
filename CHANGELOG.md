@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Games in their own folder**: `--game <folder>` plays a game that lives anywhere, such as its own repository, and the editor opens, saves and plays it there. Its files go before the engine's of the same name, and everything else comes from `res/` ([how](docs/guides/WORKFLOWS.md#make-a-game-in-its-own-folder), example in `examples/game-folder`). The scene check and the MCP server take the folder too
 - **Sun, ambient light and exposure**: a scene's optional `environment` block lights every lit object, in the game and the editor ([fields](docs/architecture/API_CONTRACTS.md#light-and-color)). VaporQube and the editor test scene use it
 - **Light sliders**: the editor's new Light tab sets the sun, the surrounding light and the brightness of any scene, with undo
 - **Light that follows the sky**: with `sun.followSky`, a scene's light and shadows come from the sun its sky shows ([how](docs/architecture/API_CONTRACTS.md#light-and-color)). Any script that draws a sun can say where it is (`SkySun`). VaporQube uses it and looks the same
