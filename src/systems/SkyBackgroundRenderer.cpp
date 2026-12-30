@@ -10,12 +10,15 @@
 #include "systems/SkyBackgroundRenderer.h"
 
 #include "controllers/Game.h"
+#include "systems/RenderSystem.h"
 #include "util/Logger.h"
 #include "util/Shader.h"
 
 #include <glad/glad.h>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 SkyBackgroundRenderer::~SkyBackgroundRenderer() = default;
 
@@ -124,9 +127,24 @@ void SkyBackgroundRenderer::DrawFullscreen() const
     glBindVertexArray(0);
 }
 
+void SkyBackgroundRenderer::SetTurn(const Camera *camera) const
+{
+    const glm::vec3 straight(0.0f, 0.0f, -1.0f);
+    const bool turned = camera && RenderSystem::IsSkyInWorld() && glm::distance(camera->front, straight) > 1e-5f;
+    m_shader->SetInt("u_turned", turned ? 1 : 0);
+    if (!turned)
+    {
+        return;
+    }
+    const glm::vec3 &front = camera->front;
+    m_shader->SetMat3("u_toWorld", glm::transpose(glm::mat3(glm::lookAt(glm::vec3(0.0f), front, camera->up))));
+    m_shader->SetVec2("u_halfView", glm::vec2(1.0f / camera->Projection[0][0], 1.0f / camera->Projection[1][1]));
+    m_shader->SetVec2("u_tilt", glm::vec2(std::hypot(front.x, front.z), front.y));
+    m_shader->SetFloat("u_heading", std::atan2(front.x, -front.z));
+}
+
 void SkyBackgroundRenderer::Render(Camera *camera, float deltaMs)
 {
-    (void)camera;
     m_timeSeconds += std::max(0.0f, deltaMs) * 0.001f;
 
     if (!m_config.enabled)
@@ -168,6 +186,7 @@ void SkyBackgroundRenderer::Render(Camera *camera, float deltaMs)
     m_shader->SetFloat("u_sunHorizonMix", m_config.sunHorizonMix);
     m_shader->SetFloat("u_time", m_timeSeconds);
     m_shader->SetFloat("u_aspect", aspect);
+    SetTurn(camera);
 
     m_shader->SetInt("u_mountainsEnabled", m_config.mountainsEnabled ? 1 : 0);
     m_shader->SetInt("u_mountainsOccludeSun", m_config.mountainsOccludeSun ? 1 : 0);

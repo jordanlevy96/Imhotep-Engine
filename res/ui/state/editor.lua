@@ -86,6 +86,7 @@ return {
             objectName = "",
             script = "",
             shader = "",
+            placedByScript = false, -- moving the selected object changes nothing in the scene view
             shaderProblem = "",   -- why the selected object draws nothing
             model = "",
             luaShader = "",

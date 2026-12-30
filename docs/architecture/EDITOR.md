@@ -46,7 +46,7 @@ Type the numbers in the inspector, or drag in the scene view. Select an object f
 - Positions are rounded to about one pixel, so zoom in for finer ones. Values that a drag doesn't change stay as they are.
 - Each ring changes one of the three rotation values. They apply in order (X, then Y, then Z), so the red and green rings tilt along with the later values.
 - An arrow that points at you is hidden. Turn the view to reach it.
-- The handles show for every object. For one with a script, what a move does is up to the script.
+- The handles show for every object that a move changes something for. An object without a model whose script puts everything in places of its own, such as VaporQube's board, sky and ground, has none, and the inspector says so. A script's things move along when they are children of its object (`AddChild`), like the flying shapes.
 
 `TransformGizmo` places the handles and `TransformDrag` turns the mouse's way into numbers, both without drawing. `ScreenLines` draws them, and can draw any other lines over the scene.
 
@@ -68,6 +68,8 @@ This is the editor's own view. It is not saved, not part of undo, and the game d
 - **Tools > Put game camera here** writes this view into the scene's `camera`, so the game starts from it and the scene opens there. **Remove game camera** takes it out. Both can be undone.
 
 A scene with an `editorCamera` opens there instead. `EditorCamera` does the moving, `Editor::HandleViewDrag` reads the mouse.
+
+The sky, its sun and a light that follows that sun stay behind the scene while the view turns, as seen by a camera that looks along -Z (`RenderSystem::SetSkyInWorld`). In the game the sky stays on the screen, whatever the camera does.
 
 ## Script settings
 
