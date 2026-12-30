@@ -77,8 +77,8 @@ See `docs/architecture/UI_SYSTEM.md` for full details.
 ### Language Separation
 Each language has a strict domain — do not cross boundaries:
 
-- **C++** — engine, main loop, rendering, input
-- **Lua** — UI state, all game logic
+- **C++** — engine, main loop, rendering, input, and simulations of many alike parts (the [grid simulation](docs/architecture/GRID_SIMULATION.md))
+- **Lua** — UI state and game logic. For a C++ simulation, Lua describes the parts (what machines there are, their numbers) and decides what happens; the C++ knows no game by name
 - **Python** — data exports, analytics, external tooling
 
 ### Bundled Python Distribution

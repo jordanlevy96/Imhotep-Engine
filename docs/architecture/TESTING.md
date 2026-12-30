@@ -62,6 +62,7 @@ Golden-image tests (CTest label `render`) draw a fixed frame and compare it with
 | `render.flat-view` | Equal blocks in rows from a fixed angle without perspective, with shadows, tick 10 (`--config ../res/conf/graphics_demo.yaml --scene scenes/tests/FlatView.yaml`) |
 | `render.pictures-demo` | Pictures that cover each other and a 3D block, tick 102 (`--config ../res/conf/pictures_demo.yaml`) |
 | `render.many-lights` | Shapes with a lamp each, a floor without one and a glass pane, tick 80 (`--config ../res/conf/many_lights.yaml`) |
+| `render.grid-demo` | Belts, miners and chests on a small grid, tick 240 (`--config ../res/conf/grid_demo.yaml`; run it without `--capture-frame` to watch) |
 | `render.editor-selection` | Editor with `EditorTest.yaml` open and Cube1 selected (`imhotep-editor --render-capture`) |
 | `render.effects-demo` | Shapes with the presets Neon glow and Old TV, tick 60 (`--config ../res/conf/effects_demo.yaml`) |
 | `render.editor-effects` | The same scene in the editor, with the Effects tab open (`--render-capture-tab effects`) |
