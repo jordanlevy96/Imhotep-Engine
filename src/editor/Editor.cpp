@@ -10,6 +10,7 @@
 #include "systems/HierarchySystem.h"
 #include "systems/RenderSystem.h"
 #include "systems/SceneTransform.h"
+#include "systems/SpriteSystem.h"
 #include "systems/TemplateParser.h"
 #include "controllers/Game.h"
 #include "controllers/ScriptManager.h"
@@ -800,6 +801,7 @@ bool Editor::RunFrame()
     // Note: ScriptSystem is deliberately skipped in editor mode
     UpdateSystems(m_delta);
     m_viewport->AdvanceTime(m_delta / 1000.0);
+    SpriteSystem::AdvanceClock(m_delta / 1000.0);
 
     // Update UI Editor (handles debounced preview updates)
     {
@@ -2736,6 +2738,12 @@ bool Editor::ApplySceneOperation(const std::function<bool(const SceneSession::Pr
                     for (const auto &component : object["components"])
                     {
                         const auto type = component["type"].as<std::string>();
+                        if (type == "Sprite")
+                        {
+                            Sprite sprite = SpriteSystem::Create(conf.ResourcePath, SpriteSettings::Read(component));
+                            m_registry->RegisterComponent<Sprite>(id, sprite);
+                            continue;
+                        }
                         if (type != "RenderComponent" && type != "Lighting")
                             continue; // Script and unknown components remain authored data only.
                         const auto shader = std::filesystem::path(conf.ResourcePath) / "shaders" / component["shader"].as<std::string>();

@@ -22,6 +22,7 @@ namespace SceneFields
 
     /// Leaves @p value as it is if there is no such field.
     void Read(const YAML::Node &node, const std::string &name, float &value, float min = -INFINITY, float max = INFINITY);
+    void Read(const YAML::Node &node, const std::string &name, int &value, int min, int max);
     void Read(const YAML::Node &node, const std::string &name, bool &value);
 
     /// A map of x, y and z, each of them optional

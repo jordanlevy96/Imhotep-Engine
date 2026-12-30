@@ -122,6 +122,58 @@ To look at it all, from `build/`: `./imhotep --config ../res/conf/graphics_demo.
 
 `strict: true` makes duplicate-role and missing-dependency validation fatal. Capability failures and script load/execution failures are always fatal. Contract-extraction warnings such as an unknown custom role are logged but are not promoted by strict mode.
 
+### Pictures in the scene
+
+A `Sprite` component shows a picture file at an object's place, for games drawn in 2D or from a fixed angle. Only `picture` is needed:
+
+```yaml
+- name: "Figure"
+  transform:
+    pos: { x: 2, y: 0, z: -1 }
+  components:
+    - type: "Sprite"
+      picture: "textures/figure.png"   # .png or .jpg in the resource folder
+      columns: 4                       # the file is a sheet of equal frames: 4 side by side,
+      rows: 3                          # 3 below each other. They count from 0, row by row from the top
+      frame: 8                         # the first frame to play
+      frames: 4                        # how many; 1 (the default) stands still
+      fps: 8
+```
+
+| Field | Default | |
+|---|---|---|
+| `loop` | true | false stops at the last frame |
+| `pixelsPerUnit` | 64 | So many pixels are one unit in the world, times the object's scale. Use one value for a whole game, and pictures fit together |
+| `facing` | camera | `camera` stands upright and always faces the camera. `ground` lies flat and turns with the object's `rotation`, for floors and paths |
+| `pivotX`, `pivotY` | 0.5, 0 | The spot of a frame that is at the object's position, from 0 left or bottom to 1. For `ground` it is the middle, 0.5 and 0.5 |
+| `flip` | false | Mirrors left and right |
+| `layer` | 0 | A higher layer covers a lower one, wherever they are |
+| `smooth` | true | false keeps the pixels of pixel art sharp |
+
+The object's `color` tints the picture, and its `a` makes it see-through.
+
+**What covers what.** By layer, then what lies on the ground before what stands on it, then far before near. What counts is where an object's position is, so put `pivot` where the picture touches the ground. A figure then passes behind a tall tower and in front of a path.
+
+- Solid 3D objects and pictures hide each other by distance too. See-through 3D objects are drawn before all pictures.
+- Pictures show the colors they were drawn in; the scene's light doesn't change them.
+- Frames follow game time: they stop in a pause and speed up with the game. All that loop are in step, so the tiles of a moving path fit.
+
+**From Lua:**
+
+```lua
+local id = RegisterEntity()
+RegisterSprite(id, { picture = "textures/figure.png", columns = 4, rows = 3 })  -- the fields above
+
+local sprite = GetSprite(id)
+sprite:Play(8, 4, 8, true)   -- first frame, how many, frames per second, loop; starts now
+sprite.flip = true           -- also layer, and frame for one that stands still
+if sprite:IsOver() then ... end
+```
+
+**Speed.** Thousands are drawn in few calls: neighbors in the drawing order share one, up to 8 different files in each. So put what a game shows a lot of into few files. `imhotep-stress-bench --render --sprites` times it.
+
+Demo, from `build/`: `./imhotep --config ../res/conf/pictures_demo.yaml`. The build draws its plain shapes (`src/tools/PlaceholderPictures.cpp`), so that the repository holds no made-up artwork.
+
 ### Screen effects
 
 A scene can list effects that change its finished 3D picture, in the game and in the editor. Each one gets the picture that the one before it left. The [editor](EDITOR.md#screen-effects) adds, orders and tunes them.

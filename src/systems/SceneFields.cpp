@@ -36,8 +36,23 @@ void SceneFields::Read(const YAML::Node &node, const std::string &name, float &v
     const float number = node.IsScalar() ? node.as<float>(NAN) : NAN;
     if (!std::isfinite(number) || number < min || number > max)
     {
-        const char *range = max == 1.0f ? " from 0 to 1" : min == 0.0f ? ", 0 or more" : "";
+        const char *range = max == 1.0f ? " from 0 to 1" : min == 0.0f ? ", 0 or more" : min > 0.0f ? " above 0" : "";
         throw YAML::Exception(node.Mark(), "'" + name + "' must be a number" + range);
+    }
+    value = number;
+}
+
+void SceneFields::Read(const YAML::Node &node, const std::string &name, int &value, int min, int max)
+{
+    if (!node)
+    {
+        return;
+    }
+    int number = 0;
+    if (!node.IsScalar() || !YAML::convert<int>::decode(node, number) || number < min || number > max)
+    {
+        throw YAML::Exception(node.Mark(), "'" + name + "' must be a whole number from " + std::to_string(min) + " to " +
+                                               std::to_string(max));
     }
     value = number;
 }

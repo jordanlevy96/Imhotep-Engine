@@ -2,6 +2,7 @@
 #include "systems/DrawPlan.h"
 #include "systems/InstanceBuffer.h"
 #include "systems/ShadowMap.h"
+#include "systems/SpriteSystem.h"
 #include "controllers/Registry.h"
 #include "components/WorldTransform.h"
 #include "util/TransformUtils.h"
@@ -113,6 +114,7 @@ void RenderSystem::Shutdown()
     shadowMap.Shutdown();
     brokenShaderPath.clear();
     objectBuffer.Shutdown();
+    SpriteSystem::Shutdown();
 }
 
 void RenderSystem::DrawShadows(const Camera &cam, std::optional<float> groundHeight)
@@ -310,6 +312,7 @@ void RenderSystem::Update(Camera *cam, float delta)
 
     sunDirection = GetSunDirection(*cam);
     DrawObjects(*cam);
+    SpriteSystem::Draw(*cam);
 
     // Disable blending after rendering
     glDisable(GL_BLEND);
