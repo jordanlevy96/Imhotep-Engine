@@ -37,6 +37,9 @@
 
 #include "controllers/WindowManager.h"
 #include "util/PathResolver.h"
+#ifdef IMHOTEP_GRIDSIM
+#include "gridsim/GridSimLua.h"
+#endif
 
 #include <stdexcept>
 #include <iostream>
@@ -1002,6 +1005,9 @@ void ScriptManager::Initialize()
     LuaBindings::RegisterEnums(lua);
     LuaBindings::RegisterTypes(lua);
     LuaBindings::RegisterFunctions(lua);
+#ifdef IMHOTEP_GRIDSIM
+    imhotep::gridsim::RegisterGridSim(lua);
+#endif
     lua.open_libraries(sol::lib::base, sol::lib::table, sol::lib::os, sol::lib::math, sol::lib::string, sol::lib::debug, sol::lib::io);
 
     // Override Lua's print and provide level-aware logging helpers

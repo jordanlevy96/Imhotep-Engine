@@ -1,15 +1,66 @@
 # Grid simulation
 
-Belts, miners and chests on a grid of tiles, for games with many machines. The code is in `include/gridsim/` and `src/gridsim/`, namespace `imhotep::gridsim`, library `imhotep_gridsim`. It is optional (`-DIMHOTEP_BUILD_GRIDSIM=OFF` leaves it out), uses no other part of the engine and draws nothing. A program can have any number of `GridSim`s.
+Belts, miners and chests on a grid of tiles, for games with many machines. Watch it from `build/` with `./imhotep --config ../res/conf/grid_demo.yaml`. The code is in `include/gridsim/` and `src/gridsim/`, namespace `imhotep::gridsim`, library `imhotep_gridsim`; its Lua side is `imhotep_gridsim_lua`. It is optional (`-DIMHOTEP_BUILD_GRIDSIM=OFF` leaves it out), uses no other part of the engine and draws nothing. A program can have any number of `GridSim`s.
 
-```cpp
-auto catalog = std::make_shared<Catalog>();      // item and piece types
-GridSim sim(catalog, 200, 200);                  // width and height in tiles
-sim.SetDeposit({4, 11}, {ore, 5000});            // something to mine
-sim.Place(miner, {4, 10}, Direction::North, left);
-sim.Place(belt, {4, 9}, Direction::East, left);
-sim.Step();                                      // one sixtieth of a second
+## In a game
+
+A Lua file says what machines there are:
+
+```lua
+-- machines.lua
+return {
+    items = { "stone" },
+    pieces = {
+        { name = "belt", kind = "belt", speed = 6 },
+        { name = "miner", kind = "miner", size = { 2, 2 }, seconds = 1, outlet = { 0, -1 } },
+        { name = "chest", kind = "chest", capacity = 50 },
+    },
+}
 ```
+
+A script makes a grid of them and moves it on:
+
+```lua
+function Machines:ready()
+    self.grid = GridSim.new(dofile(RES_PATH .. "games/mine/machines.lua"), 200, 200)
+    self.grid:SetDeposit(4, 11, "stone", 5000)
+    self.grid:Place("miner", 4, 10)
+    self.grid:Place("belt", 4, 9, "east")
+end
+
+function Machines:process()
+    self.grid:Step() -- one sixtieth of a second, however many machines there are
+end
+```
+
+### Machine files
+
+Every piece has a `name` and a `kind`. A field that isn't listed here is an error, so a spelling mistake can't hide. What the game itself wants to know about a piece goes in a table called `game`, which the engine ignores.
+
+| Kind | Fields |
+|---|---|
+| `belt` | `speed`: items a second when full. A whole number that divides 60 |
+| `miner` | `seconds` for one item. `outlet`: the tile beside it that gets the items, as `{x, y}` from its north-west tile. `size` in tiles, `{1, 1}` if left out |
+| `chest` | `capacity` in items. `size` |
+
+Sizes and outlets are for a piece that faces north. Placing it with another turn turns them too.
+
+### `GridSim` in scripts
+
+`x`, `y` is a tile, from 0. Turns are `"north"`, `"east"`, `"south"` and `"west"`; north if left out. Wrong arguments are Lua errors that say what is wrong.
+
+| Call | Does |
+|---|---|
+| `GridSim.new(machines, width, height)` | `machines` is the table from a file, or a list of them |
+| `grid:Step()` | One step |
+| `grid:Place(name, x, y, turn)`, `grid:Turn(x, y, turn)`, `grid:Remove(x, y)` | Give `true` and the items that came off, as `{ stone = 3 }`; or `false` and `"occupied"`, `"off the grid"` or `"empty"` |
+| `grid:CanPlace(name, x, y, turn)` | `true`, or `false` and the reason |
+| `grid:At(x, y)` | `{ name, x, y, turn }` of the piece there, or nil |
+| `grid:SetDeposit(x, y, item, amount)`, `grid:GetDeposit(x, y)` | What a miner on the tile digs up. Endless without an amount; nothing without an item |
+| `grid:Contents(x, y)`, `grid:PutIn(x, y, item, count)`, `grid:TakeOut(x, y, item, count)` | A chest's items. The last two give how many went in or came out |
+| `grid:GetMiner(x, y)` | `"mining"`, `"blocked"` or `"empty"`, and how far it is with its item, from 0 to 1 |
+| `grid:ItemsIn(x, y, toX, toY)` | List of `{ x, y, item }` for the items on belts in that rectangle. For small views: a table for each item is slow for thousands |
+| `grid:GetSize()` | Width and height |
 
 ## What a piece does
 
@@ -22,7 +73,7 @@ sim.Step();                                      // one sixtieth of a second
 - A belt that only one other belt enters, from a side, is a curve. With two or more, those from the sides join in the middle of the tile, wherever there is room. Two that join at the same tile take turns.
 - A belt gives its item only when the next place has room. A full chest stops the belt, then the miners.
 - x grows to the east, y to the south. A bigger piece takes the tiles to the east and south of the one it is placed on.
-- Belt speed is in units per step, 240 units to a tile. It must divide 60, the room one item takes, so that a full belt moves without gaps: 6 is 6 items a second.
+- In C++, belt speed is in units per step, 240 units to a tile. It must divide 60, the room one item takes, so that a full belt moves without gaps. Steps are sixtieths of a second, so 6 units a step is also 6 items a second.
 
 ## How it stays fast
 
@@ -48,7 +99,7 @@ sim.Step();                                      // one sixtieth of a second
 
 ## Adding a kind of machine
 
-1. Add a `PieceKind`, the numbers it needs to `PieceType`, and what makes them valid in `Catalog.cpp`.
+1. Add a `PieceKind`, the numbers it needs to `PieceType`, what makes them valid in `Catalog.cpp`, and its fields to `ReadPiece` in `GridSimLua.cpp`.
 2. Give `GridSim` a list for its running state, like `Miner`, and a step for the ones awake.
 3. Hand items on with `GiveTo`, which also puts the machine to sleep when there is no room.
 4. Add it to `RandomRun` in `tests/GridSimTests.cpp`.

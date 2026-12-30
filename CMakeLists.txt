@@ -398,7 +398,7 @@ add_executable(imhotep-stress-bench
 )
 target_link_libraries(imhotep-stress-bench PRIVATE core)
 
-# Belts, miners and chests on a grid (include/gridsim). Uses no other part of the engine, and none needs it.
+# Belts, miners and chests on a grid (include/gridsim). Uses no other part of the engine.
 option(IMHOTEP_BUILD_GRIDSIM "Build the grid simulation" ON)
 if(IMHOTEP_BUILD_GRIDSIM)
     add_library(imhotep_gridsim STATIC
@@ -408,6 +408,18 @@ if(IMHOTEP_BUILD_GRIDSIM)
         "src/gridsim/GridSimEdit.cpp"
     )
     target_include_directories(imhotep_gridsim PUBLIC include)
+
+    # Machine files in Lua, and the GridSim type for scripts.
+    add_library(imhotep_gridsim_lua STATIC "src/gridsim/GridSimLua.cpp")
+    target_include_directories(imhotep_gridsim_lua PUBLIC
+        external/lua-cmake
+        external/lua-cmake/upstream
+        external/sol2/include
+        external/sol2/include/sol
+    )
+    target_link_libraries(imhotep_gridsim_lua PUBLIC imhotep_gridsim lua sol2)
+    target_link_libraries(core PRIVATE imhotep_gridsim_lua)
+    target_compile_definitions(core PRIVATE IMHOTEP_GRIDSIM)
 
     # Builds a large grid and prints how long its steps take, as JSON.
     add_executable(imhotep-grid-bench "src/perf/GridBench.cpp" "src/perf/SystemTimings.cpp")
@@ -561,6 +573,9 @@ if(IMHOTEP_BUILD_TESTS)
         add_executable(imhotep-gridsim-tests "tests/BeltLineTests.cpp" "tests/GridSimTests.cpp")
         target_link_libraries(imhotep-gridsim-tests PRIVATE imhotep_test_support imhotep_gridsim)
         add_test(NAME engine.gridsim COMMAND imhotep-gridsim-tests)
+        add_executable(imhotep-gridsim-lua-tests "tests/GridSimLuaTests.cpp")
+        target_link_libraries(imhotep-gridsim-lua-tests PRIVATE imhotep_test_support imhotep_gridsim_lua)
+        add_test(NAME engine.gridsim-lua COMMAND imhotep-gridsim-lua-tests)
         if(Python3_Interpreter_FOUND)
             add_test(NAME perf.grid-bench-cli
                 COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/GridBenchCliTests.py" "$<TARGET_FILE:imhotep-grid-bench>")
@@ -821,6 +836,14 @@ if(IMHOTEP_BUILD_TESTS)
         TARGET imhotep
         ARGS --config ../res/conf/terrain_demo.yaml --capture-frame @OUT_DIR@/terrain.png --capture-frames 30
         CAPTURE_FILE terrain.png)
+
+    # Belts, miners and chests of the grid simulation, shown with cubes.
+    if(IMHOTEP_BUILD_GRIDSIM)
+        imhotep_add_render_test(grid-demo
+            TARGET imhotep
+            ARGS --config ../res/conf/grid_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 240
+            CAPTURE_FILE demo.png)
+    endif()
 
     # The presets Neon glow and Old TV, on a scene that is only shapes. Game and editor.
     imhotep_add_render_test(effects-demo
