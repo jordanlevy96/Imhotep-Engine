@@ -77,8 +77,8 @@ See `docs/architecture/UI_SYSTEM.md` for full details.
 ### Language Separation
 Each language has a strict domain — do not cross boundaries:
 
-- **C++** — engine, main loop, rendering, input
-- **Lua** — UI state, all game logic
+- **C++** — engine, main loop, rendering, input, and simulations of many alike parts (the [grid simulation](docs/architecture/GRID_SIMULATION.md))
+- **Lua** — UI state and game logic. For a C++ simulation, Lua describes the parts (what machines there are, their numbers) and decides what happens; the C++ knows no game by name
 - **Python** — data exports, analytics, external tooling
 
 ### Bundled Python Distribution
@@ -118,6 +118,7 @@ See `README.md` for current build and packaging commands.
 | Naming, Doxygen, file headers, logging, crash handler | `docs/guides/CODE_CONVENTIONS.md` |
 | UI threading, directives, events | `docs/architecture/UI_SYSTEM.md` |
 | Runtime and scene contracts | `docs/architecture/API_CONTRACTS.md` |
+| Belts and machines on a grid | `docs/architecture/GRID_SIMULATION.md` |
 | Test strategy and extending tests | `docs/architecture/TESTING.md` |
 | Current editor behavior | `docs/architecture/EDITOR.md` |
 | Bundled Python / PathResolver | `README.md` and `src/util/PathResolver.cpp` |

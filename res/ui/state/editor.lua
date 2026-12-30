@@ -26,6 +26,7 @@ local menus = {
         { id = "viewUI", label = "UI templates", view = "ui" },
         { id = "lookAt", label = "Look at selected", action = "lookAtSelected", plainKey = "F", view = "scene", needs = { "scene", "objectSelected" } },
         { id = "resetView", label = "Reset view", action = "resetView", plainKey = "Home", view = "scene" },
+        { id = "perspective", label = "Perspective on/off", action = "togglePerspective", view = "scene" },
         { id = "fontUp", label = "Larger text", action = "increaseFont" },
         { id = "fontDown", label = "Smaller text", action = "decreaseFont" },
     } },
@@ -34,6 +35,8 @@ local menus = {
         { id = "stop", label = "Stop play", action = "stopScenePlay", needs = { "play", "running" } },
         { id = "gameConfig", label = "Game configuration", view = "scene", tab = "game" },
         { id = "modules", label = "Lua modules", view = "scene", tab = "modules" },
+        { id = "gameCamera", label = "Put game camera here", action = "setGameCamera", view = "scene" },
+        { id = "noGameCamera", label = "Remove game camera", action = "removeGameCamera", view = "scene", needs = { "scene", "hasCamera" } },
         { id = "light", label = "Light", action = "showInspectorTab", arg = "light", view = "scene" },
         { id = "effects", label = "Screen effects", action = "showInspectorTab", arg = "effects", view = "scene" },
     } },
@@ -79,11 +82,14 @@ return {
             canUndo = false,
             canRedo = false,
             objectSelected = false,
+            hasCamera = false,    -- the scene file says where the game starts to look from
             objectName = "",
             script = "",
             shader = "",
+            placedByScript = false, -- moving the selected object changes nothing in the scene view
             shaderProblem = "",   -- why the selected object draws nothing
             model = "",
+            picture = "",
             luaShader = "",
             luaModel = "",
             assignmentMode = "mesh",
@@ -119,6 +125,8 @@ return {
             text = "",         -- what is typed so far
             error = ""
         },
+        -- Files that the Picture tab offers, filled by Editor::UpdatePictureChoices.
+        pictures = { files = {}, more = 0 },
         entities = {},
         visibleEntities = {},  -- entities from firstEntity + 1 on (the mouse wheel moves it)
         firstEntity = 0,

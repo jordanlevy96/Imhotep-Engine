@@ -6,7 +6,7 @@ The editor loads `res/conf/editor_settings.yaml` and opens a saved scene through
 
 ## Scene authoring and play
 
-The Scene view can create, open, and save scene YAML. It supports adding, renaming and deleting objects, editing position, rotation and scale, assigning render components or Lua scripts, changing script settings, configuring scene modules and capabilities, and saving a scene to a selected path. The editor keeps edits in a scene session and reports validation and save errors in its UI.
+The Scene view can create, open, and save scene YAML. It supports adding, renaming and deleting objects, editing position, rotation and scale, assigning render components, pictures or Lua scripts, changing script settings, configuring scene modules and capabilities, and saving a scene to a selected path. The editor keeps edits in a scene session and reports validation and save errors in its UI.
 
 The Game view plays the saved scene in a separate process, with the game configuration in its box. **Use Configuration** only checks that file. The editor tracks and stops the process it starts. Runtime gameplay uses its own registry and Lua state; unsaved editor changes do not become the runtime scene.
 
@@ -46,13 +46,13 @@ Type the numbers in the inspector, or drag in the scene view. Select an object f
 - Positions are rounded to about one pixel, so zoom in for finer ones. Values that a drag doesn't change stay as they are.
 - Each ring changes one of the three rotation values. They apply in order (X, then Y, then Z), so the red and green rings tilt along with the later values.
 - An arrow that points at you is hidden. Turn the view to reach it.
-- The handles show for every object. For one with a script, what a move does is up to the script.
+- The handles show for every object that a move changes something for. An object without a model whose script puts everything in places of its own, such as VaporQube's board, sky and ground, has none, and the inspector says so. A script's things move along when they are children of its object (`AddChild`), like the flying shapes.
 
 `TransformGizmo` places the handles and `TransformDrag` turns the mouse's way into numbers, both without drawing. `ScreenLines` draws them, and can draw any other lines over the scene.
 
 ## Looking around
 
-The scene view opens where the scene's `editorCamera` says, or behind and above the origin. The mouse in the view moves it:
+The scene view opens where the scene's `editorCamera` or else its `camera` says, or behind and above the origin. The mouse in the view moves it:
 
 | Do | To |
 |---|---|
@@ -62,7 +62,14 @@ The scene view opens where the scene's `editorCamera` says, or behind and above 
 | F, or View > Look at selected | Bring the selected object into view |
 | Home, or **Reset view** in the menu bar | Go back to where the scene opened |
 
-This is the editor's own view. It is not saved, not part of undo, and the game doesn't see it. To change where a scene opens, edit its `editorCamera`. `EditorCamera` does the moving, `Editor::HandleViewDrag` reads the mouse.
+This is the editor's own view. It is not saved, not part of undo, and the game doesn't see it, with one exception:
+
+- **View > Perspective on/off** shows the scene [without perspective](API_CONTRACTS.md#camera), or with it again. What you look at keeps its size.
+- **Tools > Put game camera here** writes this view into the scene's `camera`, so the game starts from it and the scene opens there. **Remove game camera** takes it out. Both can be undone.
+
+A scene with an `editorCamera` opens there instead. `EditorCamera` does the moving, `Editor::HandleViewDrag` reads the mouse.
+
+The sky, its sun and a light that follows that sun stay behind the scene while the view turns, as seen by a camera that looks along -Z (`RenderSystem::SetSkyInWorld`). In the game the sky stays on the screen, whatever the camera does.
 
 ## Script settings
 
@@ -74,6 +81,16 @@ An object whose Lua script lists its settings gets a Settings tab in the inspect
 - The mouse wheel over the inspector scrolls a long group.
 
 The scene view also shows what scripts make, if the script has a [preview](API_CONTRACTS.md#script-previews): in VaporQube the sky, the ground, the board with a few blocks and the flying shapes. They stand still, are never saved in the scene, and change with the object's settings. Click any of them to select the object whose script made it.
+
+## Pictures
+
+The inspector's **Picture** tab shows a [picture](API_CONTRACTS.md#pictures-in-the-scene) at the selected object's place: click one of the files in the resource folder, or type a part of its name to find it. The object then has a Settings tab with sliders and buttons for the picture:
+
+- **Picture**: the file, standing or flat, size, layer, shadow, mirrored, smooth or sharp.
+- **Frames**: how the file is cut, which frames play and how fast. They play in the scene view too.
+- **Pivot**: the spot of the picture that is at the object's position. The white dot shows it. Put it where the picture touches the ground, because that decides what covers what.
+
+A picture is placed like any other object: click it, drag it, or use its arrows. Clicks go through the see-through parts of its file, and the outline follows its shape. **View > Perspective on/off** and **Tools > Put game camera here** set the angle ([looking around](#looking-around)).
 
 ## Saving
 
@@ -132,7 +149,7 @@ Current flow diagrams: [Editor interaction](diagrams/editor-current-flow.mmd) an
 
 The editor reads the viewport rectangle from the laid-out UI bounds. It renders the scene directly into that rectangle on the OpenGL thread. The viewport resizes to the rectangle, and click coordinates are converted between the UI's top-left origin and OpenGL's bottom-left origin. Picking uses an offscreen entity-ID pass.
 
-The selected entity gets a 3-point orange outline (`SelectionOutline`): its silhouette goes into an offscreen mask, and a full-screen pass draws the outline around it. It shows through other objects and never shows triangle edges. `Begin`/`AddMesh`/`End` takes several meshes, ready for multi-select.
+The selected entity gets a 3-point orange outline (`SelectionOutline`): its silhouette goes into an offscreen mask, and a full-screen pass draws the outline around it. It shows through other objects and never shows triangle edges. `Begin`/`AddMesh`/`AddShape`/`End` takes several meshes and pictures, ready for multi-select.
 
 The viewport is hidden when the active view is not `scene`. Its size follows the UI layout and framebuffer size, including high-resolution displays.
 
@@ -145,6 +162,7 @@ The viewport is hidden when the active view is not `scene`. Its size follows the
 - `src/editor/ScreenLines.cpp` and `res/shaders/ScreenLines.shader` — lines over the scene view.
 - `src/editor/ScriptPreview.cpp` — reads scripts' settings and runs the previews.
 - `src/editor/LightSettings.cpp` — turns the scene's light into controls and back.
+- `src/editor/PictureSettings.cpp` — turns an object's picture into controls and back.
 - `src/editor/EffectSettings.cpp` — reads effect shaders' settings. `SettingControl.cpp` has what it shares with scripts.
 - `src/editor/SelectionOutline.cpp` and `res/shaders/SelectionMask.shader`, `SelectionOutline.shader` — selection outline.
 - `src/editor/SceneDocument.cpp`, `SceneSession.cpp`, and `PlaySession.cpp` — scene files, edits, and owned game process.

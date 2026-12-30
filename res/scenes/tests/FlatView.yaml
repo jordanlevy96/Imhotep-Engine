@@ -1,0 +1,230 @@
+# Equal blocks in rows, seen from a fixed angle without perspective: the far ones are as large as the near ones.
+# From build/: ./imhotep --config ../res/conf/graphics_demo.yaml --scene scenes/tests/FlatView.yaml
+name: "FlatView"
+
+camera:
+  position: { x: 0, y: 24, z: 16 }
+  yaw: 90
+  pitch: -56
+  viewHeight: 22
+
+environment:
+  sun:
+    direction: { x: 0.5, y: -0.8, z: -0.3 }
+    intensity: 1.4
+  ambient:
+    sky: { r: 0.45, g: 0.50, b: 0.60 }
+    ground: { r: 0.34, g: 0.30, b: 0.28 }
+  exposure: 0.8
+
+scene:
+  objects:
+    - name: "Floor"
+      transform:
+        pos: { x: 0, y: -0.1, z: 0 }
+        scale: { x: 60, y: 0.1, z: 60 }
+        color: { r: 0.62, g: 0.62, b: 0.66 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block11"
+      transform:
+        pos: { x: -10, y: 0.6, z: 8 }
+        scale: { x: 0.9, y: 0.6, z: 0.9 }
+        color: { r: 0.9, g: 0.3, b: 0.25 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block12"
+      transform:
+        pos: { x: -5, y: 1.6, z: 8 }
+        scale: { x: 0.9, y: 1.6, z: 0.9 }
+        color: { r: 0.9, g: 0.3, b: 0.25 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block13"
+      transform:
+        pos: { x: 0, y: 0.6, z: 8 }
+        scale: { x: 0.9, y: 0.6, z: 0.9 }
+        color: { r: 0.9, g: 0.3, b: 0.25 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block14"
+      transform:
+        pos: { x: 5, y: 1, z: 8 }
+        scale: { x: 0.9, y: 1, z: 0.9 }
+        color: { r: 0.9, g: 0.3, b: 0.25 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block15"
+      transform:
+        pos: { x: 10, y: 0.6, z: 8 }
+        scale: { x: 0.9, y: 0.6, z: 0.9 }
+        color: { r: 0.9, g: 0.3, b: 0.25 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block21"
+      transform:
+        pos: { x: -10, y: 0.6, z: 2 }
+        scale: { x: 0.9, y: 0.6, z: 0.9 }
+        color: { r: 0.25, g: 0.7, b: 0.45 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block22"
+      transform:
+        pos: { x: -5, y: 1, z: 2 }
+        scale: { x: 0.9, y: 1, z: 0.9 }
+        color: { r: 0.25, g: 0.7, b: 0.45 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block23"
+      transform:
+        pos: { x: 0, y: 0.6, z: 2 }
+        scale: { x: 0.9, y: 0.6, z: 0.9 }
+        color: { r: 0.25, g: 0.7, b: 0.45 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block24"
+      transform:
+        pos: { x: 5, y: 0.6, z: 2 }
+        scale: { x: 0.9, y: 0.6, z: 0.9 }
+        color: { r: 0.25, g: 0.7, b: 0.45 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block25"
+      transform:
+        pos: { x: 10, y: 1.6, z: 2 }
+        scale: { x: 0.9, y: 1.6, z: 0.9 }
+        color: { r: 0.25, g: 0.7, b: 0.45 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block31"
+      transform:
+        pos: { x: -10, y: 0.6, z: -4 }
+        scale: { x: 0.9, y: 0.6, z: 0.9 }
+        color: { r: 0.3, g: 0.55, b: 0.95 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block32"
+      transform:
+        pos: { x: -5, y: 0.6, z: -4 }
+        scale: { x: 0.9, y: 0.6, z: 0.9 }
+        color: { r: 0.3, g: 0.55, b: 0.95 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block33"
+      transform:
+        pos: { x: 0, y: 1.6, z: -4 }
+        scale: { x: 0.9, y: 1.6, z: 0.9 }
+        color: { r: 0.3, g: 0.55, b: 0.95 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block34"
+      transform:
+        pos: { x: 5, y: 0.6, z: -4 }
+        scale: { x: 0.9, y: 0.6, z: 0.9 }
+        color: { r: 0.3, g: 0.55, b: 0.95 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block35"
+      transform:
+        pos: { x: 10, y: 1, z: -4 }
+        scale: { x: 0.9, y: 1, z: 0.9 }
+        color: { r: 0.3, g: 0.55, b: 0.95 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block41"
+      transform:
+        pos: { x: -10, y: 1.6, z: -10 }
+        scale: { x: 0.9, y: 1.6, z: 0.9 }
+        color: { r: 0.95, g: 0.7, b: 0.25 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block42"
+      transform:
+        pos: { x: -5, y: 0.6, z: -10 }
+        scale: { x: 0.9, y: 0.6, z: 0.9 }
+        color: { r: 0.95, g: 0.7, b: 0.25 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block43"
+      transform:
+        pos: { x: 0, y: 1, z: -10 }
+        scale: { x: 0.9, y: 1, z: 0.9 }
+        color: { r: 0.95, g: 0.7, b: 0.25 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block44"
+      transform:
+        pos: { x: 5, y: 0.6, z: -10 }
+        scale: { x: 0.9, y: 0.6, z: 0.9 }
+        color: { r: 0.95, g: 0.7, b: 0.25 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+
+    - name: "Block45"
+      transform:
+        pos: { x: 10, y: 0.6, z: -10 }
+        scale: { x: 0.9, y: 0.6, z: 0.9 }
+        color: { r: 0.95, g: 0.7, b: 0.25 }
+      components:
+        - type: "RenderComponent"
+          shader: "Lighting.shader"
+          model: "cube.obj"

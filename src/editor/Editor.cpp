@@ -1,5 +1,6 @@
 /** @file Editor.cpp Editor window, authored-scene, and UI-template workflows. */
 
+#include "editor/PictureSettings.h"
 #include "editor/Editor.h"
 #include "editor/LightSettings.h"
 #include "util/Logger.h"
@@ -10,6 +11,7 @@
 #include "systems/HierarchySystem.h"
 #include "systems/RenderSystem.h"
 #include "systems/SceneTransform.h"
+#include "systems/SpriteSystem.h"
 #include "systems/TemplateParser.h"
 #include "controllers/Game.h"
 #include "controllers/ScriptManager.h"
@@ -343,7 +345,12 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     methods["editObjectName"] = [this](sol::table) { EditObjectName(); };
     methods["lookAtSelected"] = [this](sol::table) { LookAtSelected(); };
     methods["resetView"] = [this](sol::table) { ResetView(); };
+    methods["togglePerspective"] = [this](sol::table) { TogglePerspective(); };
+    methods["setGameCamera"] = [this](sol::table) { SetGameCamera(true); };
+    methods["removeGameCamera"] = [this](sol::table) { SetGameCamera(false); };
     methods["assignSceneMesh"] = [this](sol::table) { AssignSceneComponent(false); };
+    methods["assignScenePicture"] = [this](sol::table) { AssignPicture(m_reactiveUI->GetLuaState()->GetValue("data.scene.picture").as<std::string>()); };
+    methods["choosePicture"] = [this](sol::table, const std::string &file) { AssignPicture(file); };
     methods["assignSceneScript"] = [this](sol::table) { AssignSceneComponent(true); };
     methods["grabControl"] = [this](sol::table, const std::string &key, sol::table event)
     {
@@ -785,6 +792,7 @@ bool Editor::RunFrame()
     });
     ApplyControlDrag();
     ApplyObjectDrag();
+    UpdatePictureChoices();
     m_playSession.Poll();
     UpdatePlayStatus();
     if (m_windowManager->ShouldClose())
@@ -805,6 +813,7 @@ bool Editor::RunFrame()
     // Note: ScriptSystem is deliberately skipped in editor mode
     UpdateSystems(m_delta);
     m_viewport->AdvanceTime(m_delta / 1000.0);
+    SpriteSystem::AdvanceClock(m_delta / 1000.0);
 
     // Update UI Editor (handles debounced preview updates)
     {
@@ -1859,6 +1868,7 @@ void Editor::UpdateInspector()
         luaState->SetValue("data.scene.shader", "");
         luaState->SetValue("data.scene.shaderProblem", "");
         luaState->SetValue("data.scene.model", "");
+        luaState->SetValue("data.scene.picture", "");
         luaState->SetValue("data.scene.luaShader", "");
         luaState->SetValue("data.scene.luaModel", "");
         showTransform(YAML::Node());
@@ -1871,6 +1881,7 @@ void Editor::UpdateInspector()
     LOG_INFO("[Editor] UpdateInspector: setting selectedEntityId to {}", static_cast<uint32_t>(m_selectedEntityId));
     luaState->SetValue("data.selectedEntityId", static_cast<uint32_t>(m_selectedEntityId));
     luaState->SetValue("data.selectedEntityName", entityName);
+    luaState->SetValue("data.scene.placedByScript", IsPlacedByScript(m_selectedEntityId));
     luaState->SetValue("data.scene.shaderProblem",
                        m_registry->HasComponent<RenderComponent>(m_selectedEntityId)
                            ? RenderSystem::FindShaderProblem(m_registry->GetComponent<RenderComponent>(m_selectedEntityId))
@@ -1886,7 +1897,7 @@ void Editor::UpdateInspector()
             {
                 continue;
             }
-            for (const char *field : {"script", "shader", "model", "luaShader", "luaModel"})
+            for (const char *field : {"script", "shader", "model", "picture", "luaShader", "luaModel"})
             {
                 luaState->SetValue(std::string("data.scene.") + field, "");
             }
@@ -1905,6 +1916,10 @@ void Editor::UpdateInspector()
                                 luaState->SetValue("data.scene." + field, component[property].as<std::string>());
                             }
                         }
+                    }
+                    else if (type == "Sprite" && component["picture"])
+                    {
+                        luaState->SetValue("data.scene.picture", component["picture"].as<std::string>(""));
                     }
                     else if (type == "RenderComponent" || type == "Lighting")
                     {
@@ -2129,7 +2144,7 @@ glm::vec2 Editor::InView(const glm::vec2 &at) const
 std::optional<ObjectPlace> Editor::GetSelectedPlace()
 {
     const auto selected = m_authoredEntities.find(m_selectedEntityId);
-    if (selected == m_authoredEntities.end())
+    if (selected == m_authoredEntities.end() || IsPlacedByScript(m_selectedEntityId))
     {
         return std::nullopt;
     }
@@ -2224,10 +2239,28 @@ void Editor::ShowHandles()
     m_viewport->SetLines(std::move(lines));
 }
 
+bool Editor::IsPlacedByScript(EntityID authored) const
+{
+    if (m_registry->HasComponent<RenderComponent>(authored) || m_registry->HasComponent<Sprite>(authored) ||
+        !m_scriptPreview.IsShown(m_registry->GetEntityName(authored)))
+    {
+        return false;
+    }
+    const auto created = m_scriptPreview.GetCreated(m_registry->GetEntityName(authored));
+    return std::none_of(created.begin(), created.end(), [&](EntityID id)
+    {
+        while (m_registry->HasComponent<HierarchyComponent>(id) && id != authored)
+        {
+            id = m_registry->GetComponent<HierarchyComponent>(id).Parent;
+        }
+        return id == authored;
+    });
+}
+
 std::vector<EntityID> Editor::GetShownParts(EntityID authored) const
 {
     std::vector<EntityID> parts = m_scriptPreview.GetCreated(m_registry->GetEntityName(authored));
-    if (m_registry->HasComponent<RenderComponent>(authored))
+    if (m_registry->HasComponent<RenderComponent>(authored) || m_registry->HasComponent<Sprite>(authored))
     {
         parts.push_back(authored);
     }
@@ -2294,6 +2327,24 @@ void Editor::LookAtSelected()
         m_view->LookAt(ball.center, ball.radius);
         ShowViewMoved();
     }
+}
+
+void Editor::TogglePerspective()
+{
+    m_view->SetPerspective(m_camera->IsOrthographic(), GetViewTarget());
+    ShowViewMoved();
+}
+
+void Editor::SetGameCamera(bool on)
+{
+    m_sceneSession.SetCamera(on ? std::optional(m_view->GetPlace()) : std::nullopt);
+    m_view->SetHome(GetSceneCamera());
+    if (on)
+    {
+        m_view->Reset(); // The scene file has rounded numbers.
+    }
+    UpdateSceneStatus();
+    ShowViewMoved();
 }
 
 void Editor::ResetView()
@@ -2659,6 +2710,7 @@ void Editor::UpdateSceneStatus()
         const auto capabilities = scene["capabilities"];
         state->SetValue("data.scene.uiCapability", capabilities && capabilities["ui"] ? capabilities["ui"].as<bool>() : false);
         state->SetValue("data.scene.inputCapability", capabilities && capabilities["input"] ? capabilities["input"].as<bool>() : false);
+        state->SetValue("data.scene.hasCamera", static_cast<bool>(scene["camera"]));
         state->SetValue("data.scene.strict", scene["strict"].as<bool>(false));
         state->MarkDirty();
     }
@@ -2705,6 +2757,12 @@ bool Editor::ApplySceneOperation(const std::function<bool(const SceneSession::Pr
                     for (const auto &component : object["components"])
                     {
                         const auto type = component["type"].as<std::string>();
+                        if (type == "Sprite")
+                        {
+                            Sprite sprite = SpriteSystem::Create(conf.GetResources(), SpriteSettings::Read(component));
+                            m_registry->RegisterComponent<Sprite>(id, sprite);
+                            continue;
+                        }
                         if (type != "RenderComponent" && type != "Lighting")
                             continue; // Script and unknown components remain authored data only.
                         const std::string shader = conf.GetResources().Find("shaders/" + component["shader"].as<std::string>());
@@ -2780,6 +2838,11 @@ bool Editor::StepSceneHistory(bool redo)
     {
         return redo ? m_sceneSession.Redo(prepare) : m_sceneSession.Undo(prepare);
     }, selectedName);
+    if (stepped)
+    {
+        m_view->SetHome(GetSceneCamera()); // The step may have changed it.
+        ShowViewMoved();
+    }
     if (stepped && m_selectedEntityId == ENTITY_NULL)
     {
         // The step brought back a deleted object, or an older name of the selected one.
@@ -2969,6 +3032,61 @@ void Editor::AssignSceneComponent(bool luaScript)
         return luaScript ? m_sceneSession.AssignLuaScript(name, conf.GetResources(), script, shader, model, prepare)
                          : m_sceneSession.AssignRenderComponent(name, conf.GetResources(), shader, model, prepare);
     }, name);
+}
+
+void Editor::AssignPicture(const std::string &file)
+{
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    if (selected == m_authoredEntities.end())
+    {
+        return;
+    }
+    const std::string name = selected->second;
+    YAML::Node fields;
+    fields["picture"] = file;
+    if (const auto before = m_sceneSession.GetComponent(name, "Sprite"); before && before["picture"].as<std::string>("") != file)
+    {
+        for (const char *cut : {"columns", "rows", "frame", "frames"})
+        {
+            fields[cut] = YAML::Node(YAML::NodeType::Null); // They belong to the other file.
+        }
+    }
+    if (ApplySceneOperation([&](const SceneSession::PreparePreview &prepare)
+        {
+            return m_sceneSession.SetComponent(name, conf.GetResources(), "Sprite", fields, prepare);
+        }, name))
+    {
+        CallUIMethod("setAssignmentMode", "settings");
+    }
+    m_reactiveUI->GetLuaState()->MarkDirty();
+}
+
+void Editor::UpdatePictureChoices()
+{
+    auto state = m_reactiveUI->GetLuaState();
+    std::optional<std::string> filter;
+    if (IsObjectShown() && state->GetValue("data.scene.assignmentMode").as<std::string>() == "picture")
+    {
+        filter = m_focusedInputField == "data.scene.picture" ? state->GetValue("data.scene.picture").as<std::string>() : "";
+    }
+    if (filter == m_pictureFilter)
+    {
+        return;
+    }
+    m_pictureFilter = filter;
+    constexpr size_t most = 12; ///< What fits below the field
+    sol::table choices = ScriptManager::GetInstance().GetLuaState().create_table();
+    size_t found = 0;
+    for (const auto &file : filter ? PictureSettings::ListFiles(conf.GetResources()) : std::vector<std::string>())
+    {
+        if (file.find(*filter) != std::string::npos && ++found <= most)
+        {
+            choices.add(file);
+        }
+    }
+    state->SetValue("data.pictures.files", choices);
+    state->SetValue("data.pictures.more", static_cast<int>(found - std::min(found, most)));
+    state->MarkDirty();
 }
 
 void Editor::SaveSceneDocument(bool saveAs)
@@ -3184,7 +3302,14 @@ std::vector<EditorSetting> Editor::GetShownSettings()
         return LightSettings::Get(m_sceneSession.Snapshot(), RenderSystem::GetSkySun().has_value());
     }
     const auto object = m_authoredEntities.find(m_selectedEntityId);
-    return m_scriptPreview.GetSettings(object != m_authoredEntities.end() ? object->second : std::string());
+    if (object == m_authoredEntities.end())
+    {
+        return {};
+    }
+    std::vector<EditorSetting> settings = PictureSettings::Get(m_sceneSession.GetComponent(object->second, "Sprite"));
+    const auto ofScript = m_scriptPreview.GetSettings(object->second);
+    settings.insert(settings.end(), ofScript.begin(), ofScript.end());
+    return settings;
 }
 
 void Editor::UpdateControls()
@@ -3304,6 +3429,10 @@ bool Editor::SetControl(const std::string &key, const std::optional<std::string>
         UpdateControls();
         return set;
     }
+    if (PictureSettings::IsKey(key))
+    {
+        return SetPictureControl(key, value);
+    }
     const auto selected = m_authoredEntities.find(m_selectedEntityId);
     if (selected == m_authoredEntities.end())
     {
@@ -3316,6 +3445,63 @@ bool Editor::SetControl(const std::string &key, const std::optional<std::string>
     }
     UpdateSceneStatus();
     UpdateControls();
+    return set;
+}
+
+bool Editor::SetPictureControl(const std::string &key, const std::optional<std::string> &value)
+{
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    if (selected == m_authoredEntities.end())
+    {
+        return false;
+    }
+    const std::string name = selected->second;
+    const auto before = m_sceneSession.GetComponent(name, "Sprite");
+    const auto fields = PictureSettings::Change(before, key, value);
+    bool changes = false;
+    for (const auto &field : fields)
+    {
+        const auto was = before[field.first.as<std::string>()];
+        changes = changes || (field.second.IsNull() ? static_cast<bool>(was) : !was || was.Scalar() != field.second.Scalar());
+    }
+    if (!changes)
+    {
+        return true;
+    }
+    // Only this object's picture is made again, so that a drag stays smooth in a large scene.
+    std::optional<Sprite> sprite;
+    const bool set = m_sceneSession.SetComponent(name, conf.GetResources(), "Sprite", fields,
+                                                 [&](const YAML::Node &scene, std::string &error)
+    {
+        try
+        {
+            for (const auto &object : scene["scene"]["objects"])
+            {
+                for (const auto &component : object["components"])
+                {
+                    if (object["name"].as<std::string>() == name && component["type"].as<std::string>("") == "Sprite")
+                    {
+                        sprite = SpriteSystem::Create(conf.GetResources(), SpriteSettings::Read(component));
+                    }
+                }
+            }
+        }
+        catch (const std::exception &exception)
+        {
+            error = exception.what();
+        }
+        return sprite.has_value();
+    }, key);
+    if (set)
+    {
+        m_registry->RegisterComponent<Sprite>(m_selectedEntityId, *sprite);
+    }
+    UpdateSceneStatus();
+    UpdateControls();
+    if (!set)
+    {
+        m_reactiveUI->GetLuaState()->SetValue("data.controls.error", m_sceneSession.GetError());
+    }
     return set;
 }
 
@@ -3372,13 +3558,14 @@ bool Editor::ApplyTypedText()
 void Editor::PlaceCamera()
 {
     m_view->SetHome(GetSceneCamera());
+    m_view->Reset();
     ShowViewMoved();
 }
 
 void Editor::ShowScripts()
 {
     ScriptPreview::Surroundings surroundings;
-    surroundings.camera = GetSceneCamera();
+    surroundings.camera = GetSceneCamera().position;
     for (const auto &[id, name] : m_authoredEntities)
     {
         surroundings.objects[name] = id;
@@ -3387,14 +3574,19 @@ void Editor::ShowScripts()
     m_viewport->SetSelectedParts(m_scriptPreview.GetCreated(m_registry->GetEntityName(m_selectedEntityId)));
 }
 
-glm::vec3 Editor::GetSceneCamera() const
+SceneCamera Editor::GetSceneCamera() const
 {
-    glm::vec3 position = SceneViewport::DefaultCameraPosition;
     const auto wanted = m_sceneSession.Snapshot()["editorCamera"];
+    if (const auto camera = m_sceneSession.GetCamera(); camera && !wanted)
+    {
+        return *camera;
+    }
+    SceneCamera camera;
+    glm::vec3 &position = camera.position = SceneViewport::DefaultCameraPosition;
     const char *axes[] = {"x", "y", "z"};
     for (int i = 0; wanted && wanted.IsMap() && i < 3; ++i)
     {
         position[i] = wanted[axes[i]].as<float>(position[i]);
     }
-    return position;
+    return camera;
 }

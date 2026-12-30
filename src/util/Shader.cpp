@@ -152,7 +152,17 @@ static unsigned int linkShaders(unsigned int vertexShader, unsigned int fragment
         std::cout << "ERROR::SHADER::LINKING_FAILED\n"
                   << infoLog << std::endl;
         glDeleteProgram(id);
-        throw std::runtime_error(std::string("Shader linking failed: ") + infoLog);
+        std::string message = std::string("Shader linking failed: ") + infoLog;
+        for (const char *name : {"objectColor", "lightColor", "lightPos"})
+        {
+            if (message.find(name) != std::string::npos)
+            {
+                message += "\nA shader for scene objects gets " + std::string(name) + " from #include \"include/Object.glsl\" and " +
+                           "PassObjectData() in its vertex section: see \"Shaders for scene objects\" in API_CONTRACTS.md.";
+                break;
+            }
+        }
+        throw std::runtime_error(message);
     }
 
     return id;

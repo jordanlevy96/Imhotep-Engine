@@ -330,7 +330,7 @@ def make_server(project_root: Path, resource_root: Path, helper: Path, session_m
     @register_session_tool(annotations=in_memory)
     def set_scene_component(session_id: str, object_handle: str, expected_revision: int,
                             component_type: str, fields: dict[str, str | int | float | bool | None]) -> str:
-        """Add a component, or change fields on the object's existing one of that type. Types: RenderComponent (shader, model), LuaScript (script, optional shader/model, any other scalar settings), Lighting (shader, model, light = an earlier object's name). shader/model/script are paths under the resource root's shaders/, models/ and root. A null value removes a field. Undoable; no disk write occurs."""
+        """Add a component, or change fields on the object's existing one of that type. Types: RenderComponent (shader, model), Sprite (picture = a .png or .jpg under the resource root; optional columns, rows, frame, frames, fps, loop, pixelsPerUnit, pivotX, pivotY, facing camera|ground, flip, layer, smooth), LuaScript (script, optional shader/model, any other scalar settings), Lighting (shader, model, light = an earlier object's name). shader/model/script are paths under the resource root's shaders/, models/ and root. A null value removes a field. Undoable; no disk write occurs."""
         if not isinstance(fields, dict):
             raise ValueError("fields must be an object of field names to scalar values")
         return object_edit(session_id, object_handle, expected_revision,

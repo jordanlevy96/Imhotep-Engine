@@ -26,6 +26,7 @@ namespace imhotep::perf
     {
         bool enabled = false; ///< Draw the scene each tick and time it
         bool shadows = false; ///< Add a sun and draw its shadows
+        bool sprites = false; ///< Pictures in place of lit cubes
         int width = 1280;     ///< Window width in screen coordinates
         int height = 720;     ///< Window height in screen coordinates
     };
@@ -39,7 +40,7 @@ namespace imhotep::perf
         std::string glVersion;           ///< GL_VERSION
         int framebufferWidth = 0;        ///< Drawable size in pixels (Retina is 2x the window)
         int framebufferHeight = 0;       ///< Drawable size in pixels
-        size_t drawnEntities = 0;        ///< Entities with a RenderComponent
+        size_t drawnEntities = 0;        ///< Entities with a RenderComponent or a Sprite
         size_t lightEntities = 0;        ///< Light entities added for the lit shader
         double coveredPixelFraction = 0; ///< Share of the last frame not left at the clear color
     };
@@ -70,6 +71,14 @@ namespace imhotep::perf
      */
     bool AttachStressRenderComponents(Registry &registry, const std::string &resourceRoot,
                                       StressRenderInfo &info, std::string &error);
+
+    /**
+     * @brief Give every existing entity a picture that plays its frames, from four different files in turn
+     *
+     * Each stands at another distance, so that sorting them is part of what is timed.
+     * @note Needs a current GL context, and the placeholder pictures that the build draws.
+     */
+    bool AttachStressSprites(Registry &registry, const std::string &resourceRoot, StressRenderInfo &info, std::string &error);
 
     /**
      * @brief Camera that frames the whole stress scene (roots spread over -100..100 in x and y)

@@ -34,9 +34,12 @@ configure_file(
     @ONLY
 )
 
-# Reads a scene file's environment and effects. Without OpenGL, so tools and tests build it without core.
+# Reads parts of a scene file: environment, camera, effects and pictures. Without OpenGL, so tools and tests build it without core.
 set(IMHOTEP_SCENE_ENVIRONMENT_SOURCES
     "src/systems/SceneEnvironment.cpp"
+    "src/systems/SceneCamera.cpp"
+    "src/systems/SceneFields.cpp"
+    "src/systems/SpriteSettings.cpp"
     "src/systems/SceneEffect.cpp"
     "src/systems/SkySun.cpp"
     "src/util/ResourceFolders.cpp"
@@ -58,6 +61,8 @@ add_library(core SHARED
     "src/systems/RenderSystem.cpp"
     ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
     "src/systems/ScreenEffects.cpp"
+    "src/systems/SpritePlan.cpp"
+    "src/systems/SpriteSystem.cpp"
     "src/systems/ScriptFields.cpp"
     "src/systems/SceneTransform.cpp"
     "src/systems/SceneTarget.cpp"
@@ -91,6 +96,7 @@ add_library(core SHARED
     "src/util/Mesh.cpp"
     "src/util/SceneTraversal.cpp"
     "src/util/Shader.cpp"
+    "src/util/SpriteSheet.cpp"
     "src/util/TransformUtils.cpp"
     "external/glad/src/glad.c"
 )
@@ -360,6 +366,7 @@ set(IMHOTEP_EDITOR_SOURCES
     "src/editor/SceneViewport.cpp"
     "src/editor/EffectSettings.cpp"
     "src/editor/LightSettings.cpp"
+    "src/editor/PictureSettings.cpp"
     "src/editor/ScriptPreview.cpp"
     "src/editor/SettingControl.cpp"
     "src/editor/SelectionOutline.cpp"
@@ -398,6 +405,49 @@ add_executable(imhotep-stress-bench
     "src/perf/StressScene.cpp"
 )
 target_link_libraries(imhotep-stress-bench PRIVATE core)
+
+# Belts, miners and chests on a grid (include/gridsim). Uses no other part of the engine.
+option(IMHOTEP_BUILD_GRIDSIM "Build the grid simulation" ON)
+if(IMHOTEP_BUILD_GRIDSIM)
+    add_library(imhotep_gridsim STATIC
+        "src/gridsim/BeltLine.cpp"
+        "src/gridsim/Catalog.cpp"
+        "src/gridsim/GridSim.cpp"
+        "src/gridsim/GridSimEdit.cpp"
+        "src/gridsim/GridSimSave.cpp"
+        "src/gridsim/GridWalker.cpp"
+    )
+    target_include_directories(imhotep_gridsim PUBLIC include)
+
+    # Machine files in Lua, and the GridSim type for scripts.
+    add_library(imhotep_gridsim_lua STATIC "src/gridsim/GridSimLua.cpp")
+    target_include_directories(imhotep_gridsim_lua PUBLIC
+        external/lua-cmake
+        external/lua-cmake/upstream
+        external/sol2/include
+        external/sol2/include/sol
+    )
+    target_link_libraries(imhotep_gridsim_lua PUBLIC imhotep_gridsim lua sol2)
+    target_link_libraries(core PRIVATE imhotep_gridsim_lua)
+    target_compile_definitions(core PRIVATE IMHOTEP_GRIDSIM)
+
+    # Builds a large grid and prints how long its steps take, as JSON.
+    add_executable(imhotep-grid-bench "src/perf/GridBench.cpp" "src/perf/SystemTimings.cpp")
+    target_link_libraries(imhotep-grid-bench PRIVATE imhotep_gridsim)
+endif()
+
+# Plain shapes for the pictures demo and its tests. The repository holds no made-up artwork, so the build draws them.
+add_executable(imhotep-placeholder-pictures "src/tools/PlaceholderPictures.cpp")
+target_include_directories(imhotep-placeholder-pictures PRIVATE ${core_INCLUDE_DIRS})
+set(IMHOTEP_PLACEHOLDER_PICTURES ${CMAKE_SOURCE_DIR}/res/textures/placeholders)
+add_custom_command(
+    OUTPUT ${IMHOTEP_PLACEHOLDER_PICTURES}/belt.png ${IMHOTEP_PLACEHOLDER_PICTURES}/crate.png
+           ${IMHOTEP_PLACEHOLDER_PICTURES}/figure.png ${IMHOTEP_PLACEHOLDER_PICTURES}/floor.png
+           ${IMHOTEP_PLACEHOLDER_PICTURES}/tower.png
+    COMMAND imhotep-placeholder-pictures ${IMHOTEP_PLACEHOLDER_PICTURES}
+    DEPENDS imhotep-placeholder-pictures
+    COMMENT "Drawing the placeholder pictures")
+add_custom_target(placeholder-pictures ALL DEPENDS ${IMHOTEP_PLACEHOLDER_PICTURES}/belt.png)
 
 # ============================================================================
 # Automated Tests
@@ -516,6 +566,10 @@ if(IMHOTEP_BUILD_TESTS)
         set_tests_properties(engine.crash-handler PROPERTIES TIMEOUT 30)
     endif()
 
+    add_executable(imhotep-screen-to-ground-tests "tests/ScreenToGroundTests.cpp")
+    target_link_libraries(imhotep-screen-to-ground-tests PRIVATE imhotep_test_support core)
+    add_test(NAME engine.screen-to-ground COMMAND imhotep-screen-to-ground-tests)
+
     add_executable(imhotep-scenario-input-tests "tests/ScenarioInputTests.cpp")
     target_link_libraries(imhotep-scenario-input-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.scenario-input COMMAND imhotep-scenario-input-tests)
@@ -541,6 +595,20 @@ if(IMHOTEP_BUILD_TESTS)
     target_include_directories(imhotep-sparse-set-tests PRIVATE include)
     target_link_libraries(imhotep-sparse-set-tests PRIVATE imhotep_test_support)
     add_test(NAME engine.sparse-set COMMAND imhotep-sparse-set-tests)
+
+    if(IMHOTEP_BUILD_GRIDSIM)
+        add_executable(imhotep-gridsim-tests "tests/BeltLineTests.cpp" "tests/GridSimTests.cpp" "tests/GridWalkerTests.cpp")
+        target_link_libraries(imhotep-gridsim-tests PRIVATE imhotep_test_support imhotep_gridsim)
+        add_test(NAME engine.gridsim COMMAND imhotep-gridsim-tests)
+        add_executable(imhotep-gridsim-lua-tests "tests/GridSimLuaTests.cpp")
+        target_link_libraries(imhotep-gridsim-lua-tests PRIVATE imhotep_test_support imhotep_gridsim_lua)
+        target_compile_definitions(imhotep-gridsim-lua-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+        add_test(NAME engine.gridsim-lua COMMAND imhotep-gridsim-lua-tests)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME perf.grid-bench-cli
+                COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tests/GridBenchCliTests.py" "$<TARGET_FILE:imhotep-grid-bench>")
+        endif()
+    endif()
 
     if(IMHOTEP_ENABLE_PYTHON)
         add_executable(imhotep-python-bindings-tests "tests/PythonBindingsTests.cpp")
@@ -577,6 +645,7 @@ if(IMHOTEP_BUILD_TESTS)
         "tests/ScriptPreviewTests.cpp"
         "src/editor/EffectSettings.cpp"
         "src/editor/LightSettings.cpp"
+        "src/editor/PictureSettings.cpp"
         "src/editor/ScriptPreview.cpp"
         "src/editor/SettingControl.cpp"
         "src/editor/SceneDocument.cpp"
@@ -595,7 +664,8 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-registry-lighting-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.registry-lighting COMMAND imhotep-registry-lighting-tests)
 
-    add_executable(imhotep-scene-environment-tests "tests/SceneEnvironmentTests.cpp" "tests/SkySunTests.cpp"
+    add_executable(imhotep-scene-environment-tests "tests/SceneEnvironmentTests.cpp" "tests/SceneCameraTests.cpp" "tests/SkySunTests.cpp"
+        "tests/SpriteTests.cpp" "src/systems/SpritePlan.cpp"
         ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES})
     target_include_directories(imhotep-scene-environment-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-scene-environment-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
@@ -669,7 +739,7 @@ if(IMHOTEP_BUILD_TESTS)
         "tests/EditorSnapshotIpcTests.cpp"
         "src/editor/EditorSnapshotIpc.cpp"
     )
-    target_include_directories(imhotep-editor-snapshot-ipc-tests PRIVATE include)
+    target_include_directories(imhotep-editor-snapshot-ipc-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-editor-snapshot-ipc-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     add_test(NAME editor.snapshot-ipc COMMAND imhotep-editor-snapshot-ipc-tests)
     add_test(NAME editor.snapshot-ipc-paths COMMAND imhotep-editor-snapshot-ipc-tests "--test-case=*endpoint path*")
@@ -784,11 +854,29 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --render-capture @OUT_DIR@/editor.ppm --render-capture-select Cube1
         CAPTURE_FILE editor.ppm)
 
+    # A selected picture: outline along its shape, and its settings.
+    imhotep_add_render_test(editor-picture
+        TARGET imhotep-editor
+        ARGS --scene ../res/scenes/tests/PicturesDemo.yaml --render-capture @OUT_DIR@/editor.ppm --render-capture-select Tower
+        CAPTURE_FILE editor.ppm)
+
     # Lit shapes, turned 120 degrees: lighting that follows rotation, sun, color and smooth edges.
     imhotep_add_render_test(graphics-demo
         TARGET imhotep
         ARGS --config ../res/conf/graphics_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 160
         CAPTURE_FILE demo.png)
+
+    # Equal blocks from a fixed angle without perspective, with shadows on a floor much larger than the view.
+    imhotep_add_render_test(flat-view
+        TARGET imhotep
+        ARGS --config ../res/conf/graphics_demo.yaml --scene scenes/tests/FlatView.yaml --capture-frame @OUT_DIR@/flat.png --capture-frames 10
+        CAPTURE_FILE flat.png)
+
+    # Pictures that cover each other and a 3D block: the figure has just walked behind the tower.
+    imhotep_add_render_test(pictures-demo
+        TARGET imhotep
+        ARGS --config ../res/conf/pictures_demo.yaml --capture-frame @OUT_DIR@/pictures.png --capture-frames 102
+        CAPTURE_FILE pictures.png)
 
     # A lamp for each shape: every object shows its own light, although alike ones are drawn in one call.
     imhotep_add_render_test(many-lights
@@ -807,6 +895,25 @@ if(IMHOTEP_BUILD_TESTS)
         TARGET imhotep
         ARGS --config ../res/conf/terrain_demo.yaml --capture-frame @OUT_DIR@/terrain.png --capture-frames 30
         CAPTURE_FILE terrain.png)
+
+    # Belts, miners and chests of the grid simulation, shown with cubes.
+    if(IMHOTEP_BUILD_GRIDSIM)
+        imhotep_add_render_test(grid-demo
+            TARGET imhotep
+            ARGS --config ../res/conf/grid_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 240
+            CAPTURE_FILE demo.png)
+
+        # The same demo played with test keys and a test mouse.
+        add_executable(imhotep-grid-demo-tests "tests/GridDemoTests.cpp")
+        target_link_libraries(imhotep-grid-demo-tests PRIVATE imhotep_test_support core imhotep_gridsim_lua)
+        add_test(NAME render.grid-demo-controls COMMAND imhotep-grid-demo-tests)
+        set_tests_properties(render.grid-demo-controls PROPERTIES
+            LABELS render TIMEOUT 60 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+        if(NOT APPLE AND NOT WIN32)
+            set_tests_properties(render.grid-demo-controls PROPERTIES
+                ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+        endif()
+    endif()
 
     # The presets Neon glow and Old TV, on a scene that is only shapes. Game and editor.
     imhotep_add_render_test(effects-demo

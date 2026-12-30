@@ -57,6 +57,25 @@ transform:
 
 `rotation` turns the object around the world's X axis first, then Y, then Z. A positive angle turns counterclockwise for someone the axis points at. The game and the editor both read the block with `SceneTransform::Read`.
 
+### Camera
+
+An optional `camera` block says where the game looks from when the scene starts. The editor opens the scene there too. Every field is optional:
+
+```yaml
+camera:
+  position: { x: 0, y: 24, z: 16 }
+  yaw: 90            # degrees: 90 looks along -Z, 0 along -X
+  pitch: -56         # degrees: below 0 looks down
+  viewHeight: 22     # no perspective: this many world units from the bottom of the picture to its top
+  fov: 45            # or perspective, with this field of view in degrees (the default)
+```
+
+- **Without perspective** (`viewHeight` above 0) an object is equally large wherever it is, as in games drawn from a fixed angle. Zooming is changing `viewHeight`; moving the camera closer changes nothing.
+- Scripts move the camera from `ready()` on, with or without the block: `GameManager.camera:SetOrthographic(viewHeight)`, `SetPerspective(fov)`, `SetYawPitch(yaw, pitch)` and `transform.Pos`. The other of the two projections ends when one is set.
+- `editorCamera` (below) wins over it in the editor.
+- The tiled ground is made for a camera with perspective near the ground.
+- To see it, from `build/`: `./imhotep --config ../res/conf/graphics_demo.yaml --scene scenes/tests/FlatView.yaml`.
+
 ### Light and color
 
 An optional `environment` block sets the light every lit object gets (`Lighting.shader`, `OutlinedCube.shader`), in the game and in the editor. Every field is optional; these are VaporQube's values:
@@ -86,7 +105,7 @@ environment:
 
 | | |
 |---|---|
-| `SkySun.SetOnScreen(x, y)` | For a sky that stays put on the screen: 0, 0 is bottom left, 1, 1 top right |
+| `SkySun.SetOnScreen(x, y)` | For a sky that stays put on the screen: 0, 0 is bottom left, 1, 1 top right. In the editor it stays put in the scene |
 | `SkySun.SetDirection(x, y, z)` | For a sky that turns with the world: from the scene to the sun |
 | `SkySun.Clear()` | The sky shows no sun |
 
@@ -114,9 +133,68 @@ To look at it all, from `build/`: `./imhotep --config ../res/conf/graphics_demo.
 - **Uniforms**, the same for a whole call: `view`, `projection`, `viewPos`, and those of the `include/` files.
 - **Order**: solid objects first, then see-through ones (alpha below 1) in the order they were made. A see-through object doesn't show another see-through one behind it that was made later.
 - `RenderComponent::AddUniform` from C++ still works, but each such object takes a call of its own.
-- **Older shaders**, with `uniform mat4 model` or `uniform vec4 objectColor` of their own, draw nothing. The log names each one, and so does the editor's **Mesh** tab when one of its objects is selected.
+- **Older shaders**, with `uniform mat4 model` or `uniform vec4 objectColor` of their own, can't draw their objects, which show in bright pink instead. The log names each one and says what to change, and so does the editor's **Mesh** tab when one of its objects is selected.
 
 `strict: true` makes duplicate-role and missing-dependency validation fatal. Capability failures and script load/execution failures are always fatal. Contract-extraction warnings such as an unknown custom role are logged but are not promoted by strict mode.
+
+### Pictures in the scene
+
+A `Sprite` component shows a picture file at an object's place, for games drawn in 2D or from a fixed angle. Only `picture` is needed:
+
+```yaml
+- name: "Figure"
+  transform:
+    pos: { x: 2, y: 0, z: -1 }
+  components:
+    - type: "Sprite"
+      picture: "textures/figure.png"   # .png or .jpg in the resource folder
+      columns: 4                       # the file is a sheet of equal frames: 4 side by side,
+      rows: 3                          # 3 below each other. They count from 0, row by row from the top
+      frame: 8                         # the first frame to play
+      frames: 4                        # how many; 1 (the default) stands still
+      fps: 8
+```
+
+| Field | Default | |
+|---|---|---|
+| `loop` | true | false stops at the last frame |
+| `pixelsPerUnit` | 64 | So many pixels are one unit in the world, times the object's scale. Use one value for a whole game, and pictures fit together |
+| `facing` | camera | `camera` stands upright and always faces the camera. `ground` lies flat and turns with the object's `rotation`, for floors and paths |
+| `pivotX`, `pivotY` | 0.5, 0 | The spot of a frame that is at the object's position, from 0 left or bottom to 1. For `ground` it is the middle, 0.5 and 0.5 |
+| `shadow` | 0 | How dark the shadow of a standing picture is, to 1. See below |
+| `flip` | false | Mirrors left and right |
+| `layer` | 0 | A higher layer covers a lower one, wherever they are |
+| `smooth` | true | false keeps the pixels of pixel art sharp |
+
+The object's `color` tints the picture, and its `a` makes it see-through.
+
+**What covers what.** By layer, then what lies on the ground before what stands on it, then far before near. What counts is where an object's position is, so put `pivot` where the picture touches the ground. A figure then passes behind a tall tower and in front of a path.
+
+- Solid 3D objects and pictures hide each other by distance too. See-through 3D objects are drawn before all pictures.
+- Pictures show the colors they were drawn in; the scene's light changes only their shadows.
+- Frames follow game time: they stop in a pause and speed up with the game. All that loop are in step, so the tiles of a moving path fit.
+
+**Shadows.** With `shadow`, the same frame is drawn once more in black, laid on the ground at the object's position. The scene's [sun](#light-and-color) says which way it falls, how long it is and, with `sun.shadows`, how dark. No sun, no shadow.
+
+- It falls on what lies on the ground in its layer and those below, not up a wall or over other standing pictures.
+- A sun right beside a picture would make a line of it, so a shadow always keeps some width. A low sun makes it at most 3 times as long as the picture is tall.
+- Two shadows on one spot are darker than one. 3D objects cast none on pictures, and pictures none on the sides of 3D objects.
+
+**From Lua:**
+
+```lua
+local id = RegisterEntity()
+RegisterSprite(id, { picture = "textures/figure.png", columns = 4, rows = 3 })  -- the fields above
+
+local sprite = GetSprite(id)
+sprite:Play(8, 4, 8, true)   -- first frame, how many, frames per second, loop; starts now
+sprite.flip = true           -- also layer, shadow, and frame for one that stands still
+if sprite:IsOver() then ... end
+```
+
+**Speed.** Thousands are drawn in few calls: neighbors in the drawing order share one, up to 8 different files in each. So put what a game shows a lot of into few files. `imhotep-stress-bench --render --sprites` times it.
+
+Demo, from `build/`: `./imhotep --config ../res/conf/pictures_demo.yaml`. The build draws its plain shapes (`src/tools/PlaceholderPictures.cpp`), so that the repository holds no made-up artwork.
 
 ### Screen effects
 

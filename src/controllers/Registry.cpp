@@ -22,9 +22,11 @@
 #include "controllers/Registry.h"
 #include "controllers/ScriptManager.h"
 #include "systems/RenderSystem.h"
+#include "systems/SceneCamera.h"
 #include "systems/SceneLoader.h"
 #include "systems/SceneTransform.h"
 #include "systems/ScriptFields.h"
+#include "systems/SpriteSystem.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -128,6 +130,7 @@ void Registry::RemoveAllComponents(EntityID id)
     LightingComponents.RemoveComponent(id);
     RenderComponents.RemoveComponent(id);
     ScriptComponents.RemoveComponent(id);
+    SpriteComponents.RemoveComponent(id);
     TransformComponents.RemoveComponent(id);
     TweenComponents.RemoveComponent(id);
     WorldTransformComponents.RemoveComponent(id);
@@ -223,6 +226,12 @@ SparseSet<ScriptComponent> &Registry::GetComponentSet<ScriptComponent>()
 }
 
 template <>
+SparseSet<Sprite> &Registry::GetComponentSet<Sprite>()
+{
+    return SpriteComponents;
+}
+
+template <>
 SparseSet<Transform> &Registry::GetComponentSet<Transform>()
 {
     return TransformComponents;
@@ -270,6 +279,10 @@ bool Registry::LoadScene(const std::string &src)
 
         RenderSystem::SetEnvironment(SceneEnvironment::FromScene(yaml));
         RenderSystem::SetSkySun(std::nullopt); // The scene's own sky says it again.
+        if (const auto camera = SceneCamera::FromScene(yaml); camera && Game::GetInstance().cam)
+        {
+            camera->Apply(*Game::GetInstance().cam);
+        }
 
         LOG_DEBUG("[Registry] Checking for scene objects...");
 
@@ -312,6 +325,11 @@ bool Registry::LoadScene(const std::string &src)
                         const std::string modelSrc = resources.Find("models/" + componentNode["model"].as<std::string>());
                         RenderComponent rc = RenderComponent(shaderSrc, modelSrc);
                         RegisterComponent<RenderComponent>(id, rc);
+                    }
+                    else if (componentType == "Sprite")
+                    {
+                        Sprite sprite = SpriteSystem::Create(resources, SpriteSettings::Read(componentNode));
+                        RegisterComponent<Sprite>(id, sprite);
                     }
                     else if (componentType == "LuaScript")
                     {

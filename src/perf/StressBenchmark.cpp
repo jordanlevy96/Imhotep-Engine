@@ -117,7 +117,8 @@ namespace imhotep::perf
         std::unique_ptr<Camera> camera;
         if (config.render.enabled)
         {
-            if (!AttachStressRenderComponents(registry, config.resourceRoot, result.render, error))
+            const auto attach = config.render.sprites ? AttachStressSprites : AttachStressRenderComponents;
+            if (!attach(registry, config.resourceRoot, result.render, error))
             {
                 return false;
             }
@@ -195,7 +196,8 @@ namespace imhotep::perf
             << ", \"warmup_ticks\": " << config.warmupTicks
             << ", \"tick_seconds\": " << std::setprecision(6) << config.tickSeconds << std::setprecision(4)
             << ", \"render\": " << (config.render.enabled ? "true" : "false")
-            << ", \"shadows\": " << (config.render.enabled && config.render.shadows ? "true" : "false") << "},\n";
+            << ", \"shadows\": " << (config.render.enabled && config.render.shadows ? "true" : "false")
+            << ", \"sprites\": " << (config.render.enabled && config.render.sprites ? "true" : "false") << "},\n";
         out << "  \"scene\": {\"entities\": " << result.scene.entities
             << ", \"roots\": " << result.scene.roots
             << ", \"children\": " << result.scene.children

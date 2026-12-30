@@ -50,7 +50,8 @@ namespace
 }
 
 GizmoView::GizmoView(const Camera &camera, const glm::vec2 &size)
-    : m_size(glm::max(size, glm::vec2(1.0f))), m_eye(camera.transform.Pos), m_front(glm::normalize(camera.front))
+    : m_size(glm::max(size, glm::vec2(1.0f))), m_flat(camera.IsOrthographic()),
+      m_eye(camera.transform.Pos), m_front(glm::normalize(camera.front))
 {
     m_viewProjection = camera.Projection * glm::lookAt(m_eye, m_eye + m_front, camera.up);
     m_fromScreen = glm::inverse(m_viewProjection);
@@ -69,19 +70,25 @@ std::optional<glm::vec2> GizmoView::ToScreen(const glm::vec3 &point) const
 
 float GizmoView::UnitAt(const glm::vec3 &point) const
 {
-    return glm::dot(point - m_eye, m_front) * m_unitAtDepthOne;
+    return m_flat ? m_unitAtDepthOne : glm::dot(point - m_eye, m_front) * m_unitAtDepthOne;
 }
 
 glm::vec3 GizmoView::DirectionTo(const glm::vec3 &point) const
 {
-    return glm::normalize(point - m_eye);
+    return m_flat ? m_front : glm::normalize(point - m_eye);
 }
 
 std::optional<glm::vec3> GizmoView::OnPlane(const glm::vec2 &at, const glm::vec3 &point, const glm::vec3 &normal) const
 {
     const glm::vec4 beyond = m_fromScreen * glm::vec4(2.0f * at.x / m_size.x - 1.0f, 1.0f - 2.0f * at.y / m_size.y, 0.5f, 1.0f);
-    const glm::vec3 sight = glm::normalize(glm::vec3(beyond) / beyond.w - m_eye);
+    const glm::vec3 place = glm::vec3(beyond) / beyond.w;
+    const glm::vec3 sight = m_flat ? m_front : glm::normalize(place - m_eye);
     const float facing = glm::dot(sight, normal);
+    if (m_flat)
+    {
+        // Any point of the line of sight will do, and nothing is behind the camera.
+        return std::abs(facing) < 0.05f ? std::nullopt : std::optional(place + sight * (glm::dot(point - place, normal) / facing));
+    }
     if (std::abs(facing) < 1e-5f)
     {
         return std::nullopt;
