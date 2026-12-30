@@ -4,7 +4,8 @@
 -- The menu bar. To add an item, add a line. Each item has a unique id, a label, and any of:
 --   action, arg  method to call, and its argument
 --   view, tab    view to switch to, and sidebar tab to show in it
---   key          shortcut to show (the key itself is handled in Editor::HandleEditorInput)
+--   key          shortcut to show, with Ctrl or Cmd (the key itself is handled in Editor::HandleEditorInput)
+--   plainKey     the same for a key that works alone
 --   needs        {group, field} under data that must be true, or the item is off
 local menus = {
     { id = "file", label = "File", items = {
@@ -17,10 +18,14 @@ local menus = {
     { id = "edit", label = "Edit", items = {
         { id = "undo", label = "Undo", action = "undoScene", key = "Z", needs = { "scene", "canUndo" } },
         { id = "redo", label = "Redo", action = "redoScene", key = "Y", needs = { "scene", "canRedo" } },
+        { id = "rename", label = "Rename object", action = "editObjectName", plainKey = "F2", view = "scene", needs = { "scene", "objectSelected" } },
+        { id = "delete", label = "Delete object", action = "deleteObject", plainKey = "Del", view = "scene", needs = { "scene", "objectSelected" } },
     } },
     { id = "view", label = "View", items = {
         { id = "viewScene", label = "Scene", view = "scene" },
         { id = "viewUI", label = "UI templates", view = "ui" },
+        { id = "lookAt", label = "Look at selected", action = "lookAtSelected", plainKey = "F", view = "scene", needs = { "scene", "objectSelected" } },
+        { id = "resetView", label = "Reset view", action = "resetView", plainKey = "Home", view = "scene" },
         { id = "fontUp", label = "Larger text", action = "increaseFont" },
         { id = "fontDown", label = "Smaller text", action = "decreaseFont" },
     } },
@@ -29,6 +34,7 @@ local menus = {
         { id = "stop", label = "Stop play", action = "stopScenePlay", needs = { "play", "running" } },
         { id = "gameConfig", label = "Game configuration", view = "scene", tab = "game" },
         { id = "modules", label = "Lua modules", view = "scene", tab = "modules" },
+        { id = "light", label = "Light", action = "showInspectorTab", arg = "light", view = "scene" },
         { id = "effects", label = "Screen effects", action = "showInspectorTab", arg = "effects", view = "scene" },
     } },
 }
@@ -38,6 +44,7 @@ return {
     data = {
         activeView = "scene",
         fontSize = 18,
+        viewMoved = false,     -- the scene view looks from another place than when the scene opened
         focusedField = "",
         cursorPos = 0,
 
@@ -64,15 +71,17 @@ return {
             configPath = "games/vaporqube/conf/settings.yaml",
             selectedConfig = "",
             running = false,
-            status = "Select an existing game configuration."
+            status = "Play Saved Scene runs the saved scene with the configuration above."
         },
         scene = {
             name = "Scene",
             canUndo = false,
             canRedo = false,
+            objectSelected = false,
             objectName = "",
             script = "",
             shader = "",
+            shaderProblem = "",   -- why the selected object draws nothing
             model = "",
             luaShader = "",
             luaModel = "",
@@ -90,7 +99,7 @@ return {
             dirty = false,
             error = ""
         },
-        inspectorTab = "object",   -- or "effects"
+        inspectorTab = "object",   -- or "light" or "effects"
         -- The scene's screen effects, filled by Editor::UpdateEffects. Places count from 0.
         effects = {
             list = {},         -- index, name, on, and wrong if it can't be drawn as asked
@@ -98,7 +107,7 @@ return {
             choices = {},      -- id, label, hint
             selected = 0
         },
-        -- Settings of the selected object's script or the selected effect, filled by Editor::UpdateControls.
+        -- Settings of the selected object's script, the scene's light or the selected effect, filled by Editor::UpdateControls.
         controls = {
             all = {},
             groups = {},
@@ -114,6 +123,7 @@ return {
         firstEntity = 0,
         selectedEntityId = nil,
         selectedEntityName = "",
+        objectName = "",       -- the selected object's new name while it is typed
         inspector = {
             posX = "0",
             posY = "0",
@@ -209,11 +219,11 @@ return {
             self.methods.refreshInspector(self)
         end,
 
-        -- Another object or effect is selected: show its settings if it has any.
+        -- Something else is selected: show its settings if it has any.
         startControls = function(self)
             local scene = self.data.scene
-            if self.data.inspectorTab == "effects" then
-                -- Effects have nothing but settings.
+            if self.data.inspectorTab ~= "object" then
+                -- Light and effects have nothing but settings.
             elseif #self.data.controls.all > 0 or self.data.controls.error ~= "" then
                 scene.assignmentMode = "settings"
             elseif scene.assignmentMode == "settings" then

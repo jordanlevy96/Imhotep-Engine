@@ -9,7 +9,10 @@
 
 #include <glad/glad.h>
 
+#include <algorithm>
 #include <cstddef>
+#include <filesystem>
+#include <iterator>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -17,6 +20,8 @@
 
 static Registry *registry = &Registry::GetInstance();
 static SceneEnvironment environment;
+static std::optional<SkySun> skySun;
+static glm::vec3 sunDirection(0.0f, -1.0f, 0.0f); // Of the picture being drawn
 static ShadowMap shadowMap;
 static std::optional<ShadowView> shadowView; // What shadowMap holds for the next Update(), if anything
 
@@ -56,6 +61,23 @@ void RenderSystem::SetEnvironment(const SceneEnvironment &newEnvironment)
     environment = newEnvironment;
 }
 
+void RenderSystem::SetSkySun(const std::optional<SkySun> &sun)
+{
+    skySun = sun;
+}
+
+const std::optional<SkySun> &RenderSystem::GetSkySun()
+{
+    return skySun;
+}
+
+glm::vec3 RenderSystem::GetSunDirection(const Camera &cam)
+{
+    return environment.sunFollowsSky && skySun
+               ? skySun->LightDirection(cam.Projection * ViewMatrix(cam), environment.sunRaise)
+               : environment.sunDirection;
+}
+
 void RenderSystem::InitializeShadows(const std::string &resourcePath, int mapSize)
 {
     shadowView.reset();
@@ -72,6 +94,7 @@ void RenderSystem::Shutdown()
 void RenderSystem::DrawShadows(const Camera &cam, std::optional<float> groundHeight)
 {
     shadowView.reset();
+    sunDirection = GetSunDirection(cam);
     if (shadowMap.GetSize() == 0 || environment.sunIntensity <= 0.0f || environment.sunShadows <= 0.0f)
     {
         return;
@@ -104,8 +127,7 @@ void RenderSystem::DrawShadows(const Camera &cam, std::optional<float> groundHei
         drawables.push_back({rc.mesh.get(), &world});
     });
 
-    const auto view = ShadowView::Fit(objects, cam.Projection * ViewMatrix(cam), environment.sunDirection, shadowMap.GetSize(),
-                                      groundHeight);
+    const auto view = ShadowView::Fit(objects, cam.Projection * ViewMatrix(cam), sunDirection, shadowMap.GetSize(), groundHeight);
     if (!view || view->casters.empty() || !shadowMap.Begin(*view))
     {
         return;
@@ -122,7 +144,7 @@ void RenderSystem::DrawShadows(const Camera &cam, std::optional<float> groundHei
 void RenderSystem::SetShadowUniforms(const Shader &shader)
 {
     shadowMap.Bind(SHADOW_UNIT);
-    shader.SetVec3("sunDirection", environment.sunDirection);
+    shader.SetVec3("sunDirection", sunDirection);
     shader.SetInt("sunShadowMap", SHADOW_UNIT);
     shader.SetFloat("sunShadows", shadowView ? environment.sunShadows : 0.0f);
     if (shadowView)
@@ -143,6 +165,27 @@ void RenderSystem::SetFrameUniforms(const Shader &shader, const Camera &cam)
     shader.SetVec3("ambientGround", environment.ambientGround);
     shader.SetFloat("exposure", environment.exposure);
     SetShadowUniforms(shader);
+}
+
+std::string RenderSystem::FindShaderProblem(const RenderComponent &object)
+{
+    for (const std::string name : {"model", "objectColor"})
+    {
+        const GLint location = glGetUniformLocation(object.shader->ID, name.c_str());
+        if (location == -1 || object.uniforms.count({name, UniformTypeMap::mat4}) != 0)
+        {
+            continue;
+        }
+        float value[16] = {}; // A shader may give it a value of its own.
+        glGetUniformfv(object.shader->ID, location, value);
+        if (std::all_of(std::begin(value), std::end(value), [](float number) { return number == 0.0f; }))
+        {
+            return std::filesystem::path(object.shader->path).filename().string() + " draws nothing: it expects the uniform " +
+                   name + ", and nothing sets it. Use #include \"include/Object.glsl\" instead: " +
+                   "see \"Shaders for scene objects\" in API_CONTRACTS.md.";
+        }
+    }
+    return "";
 }
 
 void RenderSystem::DrawObjects(const Camera &cam)
@@ -201,6 +244,14 @@ void RenderSystem::DrawObjects(const Camera &cam)
         if (ready.insert(item.shader).second)
         {
             SetFrameUniforms(*item.shader, cam);
+            static std::unordered_set<std::string> checked;
+            if (checked.insert(item.shader->path).second)
+            {
+                if (const std::string problem = FindShaderProblem(rc); !problem.empty())
+                {
+                    LOG_WARNING("{}", problem);
+                }
+            }
         }
         if (item.alone)
         {
@@ -227,6 +278,7 @@ void RenderSystem::Update(Camera *cam, float delta)
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
+    sunDirection = GetSunDirection(*cam);
     DrawObjects(*cam);
 
     // Disable blending after rendering

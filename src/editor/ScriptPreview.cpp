@@ -4,6 +4,7 @@
 #include "components/Lighting.h"
 #include "controllers/Game.h"
 #include "controllers/ScriptManager.h"
+#include "systems/RenderSystem.h"
 #include "systems/SceneModule.h"
 #include "systems/ScriptFields.h"
 #include "systems/SkyBackgroundRenderer.h"
@@ -222,6 +223,7 @@ void ScriptPreview::HideBackgrounds()
 {
     SkyBackgroundRenderer::GetInstance().SetEnabled(false);
     TiledBackgroundRenderer::GetInstance().SetEnabled(false);
+    RenderSystem::SetSkySun(std::nullopt);
 }
 
 void ScriptPreview::Clear()

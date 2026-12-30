@@ -5,10 +5,13 @@
 #include "controllers/Registry.h"
 #include "controllers/ScriptManager.h"
 #include "editor/EffectSettings.h"
+#include "editor/LightSettings.h"
 #include "editor/ScriptPreview.h"
 #include "support/LoggedTestMain.h"
 #include "support/TestFiles.h"
+#include "systems/SceneEnvironment.h"
 #include "systems/ScriptFields.h"
+#include "systems/SkySun.h"
 
 #include <map>
 #include <string>
@@ -32,6 +35,7 @@ namespace
                 Spawn = function() count("Spawn") end
                 BackgroundTiles = { Configure = function(s) Ground = s count("Ground") end, Enable = function() end }
                 BackgroundSky = { Configure = function(s) Sky = s count("Sky") end, Enable = function() end }
+                SkySun = { SetOnScreen = function(x, y) Sun = { x, y } end, Clear = function() Sun = nil end }
                 log_error = error
                 log_warning = error
             )");
@@ -353,6 +357,108 @@ TEST_CASE_FIXTURE(PreviewFixture, "Every effect in the engine's resources has se
             CHECK(number <= setting.control.max);
         }
     }
+}
+
+namespace
+{
+    struct LightFixture
+    {
+        YAML::Node scene;
+        bool sky = false;
+
+        LightFixture() { Load("{}"); }
+
+        void Load(const std::string &yaml) { scene.reset(YAML::Load(yaml)); }
+
+        /// The shown setting, or one without a key.
+        EditorSetting Get(const std::string &key) const
+        {
+            for (const auto &setting : LightSettings::Get(scene, sky))
+            {
+                if (setting.control.key == key)
+                {
+                    return setting;
+                }
+            }
+            return {};
+        }
+
+        bool Has(const std::string &key) const { return !Get(key).control.key.empty(); }
+    };
+}
+
+TEST_CASE_FIXTURE(LightFixture, "The light's settings show what the scene has, or its defaults")
+{
+    CHECK_MESSAGE(Get("sun.intensity").value == "0.00", "a scene without a sun has none");
+    CHECK_FALSE(Get("sun.intensity").authored);
+    CHECK(Get("exposure").value == "1.00");
+
+    Load("environment: { sun: { direction: { x: 0, y: -1, z: -1 }, color: { g: 0.5 } }, exposure: 0.65 }");
+    CHECK(Get("sun.intensity").value == "1.00");
+    CHECK(Get("sun.height").value == "45");
+    CHECK(std::abs(std::stoi(Get("sun.around").value)) == 180);
+    CHECK(Get("sun.height").authored);
+    CHECK(Get("sun.around").authored);
+    CHECK(Get("sun.color.g").value == "0.50");
+    CHECK(Get("sun.color.g").authored);
+    CHECK_FALSE(Get("sun.color.r").authored);
+    CHECK(Get("exposure").authored);
+    CHECK_FALSE(Get("ambient.sky.r").authored);
+}
+
+TEST_CASE_FIXTURE(LightFixture, "Height and around change one angle of the direction and keep the other")
+{
+    Load("environment: { sun: { direction: { x: -1, y: -1, z: 0 } } }"); // From the right, 45 degrees up
+    REQUIRE(Get("sun.around").value == "90");
+    const auto apply = [&](const std::string &key, const std::string &value)
+    {
+        for (const auto &[path, text] : LightSettings::Change(scene, key, value))
+        {
+            scene["environment"]["sun"]["direction"][path.substr(path.rfind('.') + 1)] = *text;
+        }
+    };
+    apply("sun.height", "90");
+    CHECK(Get("sun.height").value == "90");
+    apply("sun.height", "10");
+    CHECK_MESSAGE(Get("sun.around").value == "90", "going over the top must not turn the light");
+    apply("sun.around", "-30");
+    CHECK(Get("sun.around").value == "-30");
+    CHECK(Get("sun.height").value == "10");
+
+    const auto reset = LightSettings::Change(scene, "sun.height", std::nullopt);
+    REQUIRE(reset.size() == 1);
+    CHECK(reset.count("sun.direction") == 1);
+}
+
+TEST_CASE_FIXTURE(LightFixture, "A light that follows the sky has no direction of its own to set, unless the sky has no sun")
+{
+    Load("environment: { sun: { followSky: true, raise: 12.5 } }");
+    CHECK(Get("sun.followSky").value == "true");
+    CHECK(Has("sun.height"));
+    CHECK_FALSE(Has("sun.raise"));
+    CHECK(Get("sun.followSky").control.hint == doctest::Contains("Nothing in this scene draws a sun"));
+    sky = true;
+    CHECK_FALSE(Has("sun.height"));
+    CHECK_FALSE(Has("sun.around"));
+    CHECK(Get("sun.raise").value == "12.5");
+
+    CHECK_MESSAGE(!LightSettings::Change(scene, "sun.followSky", "false").at("sun.followSky"), "off is no field at all");
+    CHECK(LightSettings::Change(scene, "sun.followSky", "true").at("sun.followSky") == "true");
+}
+
+TEST_CASE_FIXTURE(PreviewFixture, "The sky says where its sun is, and that it has none")
+{
+    const auto sky = [&](const std::string &fields)
+    {
+        preview.Show(YAML::Load("scene: {objects: [{name: SkyBackground, components: [{type: LuaScript, "
+                                "script: scripts/backgrounds/SkyBackground.lua" + fields + "}]}]}"), Resources, {});
+    };
+    sky(", sunPos.x: 0.25");
+    REQUIRE(lua["Sun"].get_type() == sol::type::table);
+    CHECK(lua["Sun"][1].get<double>() == 0.25);
+    CHECK(lua["Sun"][2].get<double>() == 0.6);
+    sky(", sunRadius: 0");
+    CHECK_FALSE(lua["Sun"].valid());
 }
 
 TEST_CASE_FIXTURE(PreviewFixture, "A preview can make objects, which are its own and go with it")

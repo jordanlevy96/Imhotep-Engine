@@ -55,6 +55,14 @@ TEST_CASE("Shadows can be lighter or off")
     CHECK(SceneEnvironment::FromScene(YAML::Load("environment: { sun: { shadows: 0 } }")).sunShadows == 0.0f);
 }
 
+TEST_CASE("The sun can follow the sky's")
+{
+    CHECK_FALSE(SceneEnvironment::FromScene(YAML::Load("environment: { sun: {} }")).sunFollowsSky);
+    const auto light = SceneEnvironment::FromScene(YAML::Load("environment: { sun: { followSky: true, raise: -5 } }"));
+    CHECK(light.sunFollowsSky);
+    CHECK(light.sunRaise == -5.0f);
+}
+
 TEST_CASE("Mistakes are reported with their line")
 {
     struct Mistake
@@ -71,6 +79,8 @@ TEST_CASE("Mistakes are reported with their line")
              Mistake{"environment:\n  sun: { intensity: -1 }\n", 2, "'sun.intensity' must be a number, 0 or more"},
              Mistake{"environment:\n  sun:\n    shadows: 2\n", 3, "'sun.shadows' must be a number from 0 to 1"},
              Mistake{"environment:\n  sun:\n    direction: { x: 0, y: 0 }\n", 3, "'sun.direction' must not be zero"},
+             Mistake{"environment:\n  sun:\n    followSky: maybe\n", 3, "'sun.followSky' must be true or false"},
+             Mistake{"environment:\n  sun:\n    raise: high\n", 3, "'sun.raise' must be a number"},
              Mistake{"environment:\n  glow:\n    radius: 3\n", 3, "'glow' has no field 'radius', only strength, threshold, size"},
              Mistake{"environment:\n  glow: { threshold: 90 }\n", 2, "'glow.threshold' must be a number from 0 to 1"},
              Mistake{"effects: { effect: Bloom }\n", 1, "'effects' must be a list"},

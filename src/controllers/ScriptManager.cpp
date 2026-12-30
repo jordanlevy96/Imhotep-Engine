@@ -33,6 +33,7 @@
 #include "systems/HTMLRendererMT.h"
 #include "systems/TiledBackgroundRenderer.h"
 #include "systems/SkyBackgroundRenderer.h"
+#include "systems/RenderSystem.h"
 
 #include "controllers/WindowManager.h"
 #include "util/PathResolver.h"
@@ -48,6 +49,30 @@
 
 namespace
 {
+    /// Reads the color `{ r = , g = , b = }`, or three numbers, at `key`. What it lacks stays as it was.
+    template <typename Color>
+    void ReadColor(const sol::table &from, const char *key, Color &color)
+    {
+        const sol::optional<sol::table> found = from[key];
+        if (!found)
+        {
+            return;
+        }
+        const char *names[] = {"r", "g", "b"};
+        for (int channel = 0; channel < 3; ++channel)
+        {
+            sol::object value = (*found)[names[channel]];
+            if (!value.valid())
+            {
+                value = (*found)[channel + 1];
+            }
+            if (value.is<double>())
+            {
+                color[channel] = static_cast<float>(value.as<double>());
+            }
+        }
+    }
+
     void GetLuaSourceLocation(sol::state_view lua, std::string &source, int &line)
     {
         source = "?";
@@ -650,6 +675,9 @@ namespace LuaBindings
             setNumber("minorLineWidth", [&](float v) { c.minorLineWidth = v; hadMinorWidth = true; });
             setNumber("majorLineWidth", [&](float v) { c.majorLineWidth = v; hadMajorWidth = true; });
 
+            ReadColor(cfg, "minorLineColor", c.minorLineColor);
+            ReadColor(cfg, "majorLineColor", c.majorLineColor);
+
             // Horizon termination line (magenta): thickness in pixels.
             setNumber("horizonLinePixels", [&](float v) { c.horizonLinePixels = v; });
 
@@ -792,44 +820,7 @@ namespace LuaBindings
                 }
             };
 
-            auto setVec3 = [&](const char *key, glm::vec3 &out)
-            {
-                sol::object v = cfg[key];
-                if (!v.valid() || !v.is<sol::table>())
-                {
-                    return;
-                }
-
-                sol::table t = v.as<sol::table>();
-                auto getF = [&](const char *k, int idx, float &dst)
-                {
-                    sol::object o = t[k];
-                    if (!o.valid())
-                    {
-                        o = t[idx];
-                    }
-                    if (!o.valid())
-                    {
-                        return;
-                    }
-                    if (o.is<double>())
-                    {
-                        dst = static_cast<float>(o.as<double>());
-                    }
-                    else if (o.is<int>())
-                    {
-                        dst = static_cast<float>(o.as<int>());
-                    }
-                    else if (o.is<float>())
-                    {
-                        dst = o.as<float>();
-                    }
-                };
-
-                getF("r", 1, out.r);
-                getF("g", 2, out.g);
-                getF("b", 3, out.b);
-            };
+            auto setVec3 = [&](const char *key, glm::vec3 &out) { ReadColor(cfg, key, out); };
 
             auto setVec2 = [&](const char *key, glm::vec2 &out)
             {
@@ -898,6 +889,36 @@ namespace LuaBindings
         };
 
         lua["BackgroundSky"] = backgroundSky;
+    }
+
+    // Where the sun in the sky is, for a scene whose light follows it (environment.sun.followSky).
+    {
+        sol::table sky = lua.create_table();
+
+        // (0, 0) is the screen's bottom left, (1, 1) its top right.
+        sky["SetOnScreen"] = [](float x, float y)
+        {
+            SkySun sun;
+            sun.screen = glm::vec2(x, y);
+            RenderSystem::SetSkySun(sun);
+        };
+
+        // From the scene to the sun, any length: 0, 1, 0 is straight up.
+        sky["SetDirection"] = [](float x, float y, float z)
+        {
+            const glm::vec3 direction(x, y, z);
+            if (!(glm::length(direction) > 1e-6f))
+            {
+                throw std::invalid_argument("SkySun.SetDirection needs a direction that isn't zero");
+            }
+            SkySun sun;
+            sun.direction = direction;
+            RenderSystem::SetSkySun(sun);
+        };
+
+        sky["Clear"] = []() { RenderSystem::SetSkySun(std::nullopt); };
+
+        lua["SkySun"] = sky;
     }
     }
 }

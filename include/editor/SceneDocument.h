@@ -3,9 +3,11 @@
 
 #include <yaml-cpp/yaml.h>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
+#include <memory>
 
 /** One thing in a scene that would stop the game from loading it as authored. */
 struct SceneProblem
@@ -33,6 +35,9 @@ public:
     bool AddObject(const std::string &name);
     /// Refuses while another object's Lighting component names this object as its light.
     bool RemoveObject(const std::string &name);
+    /// Lighting components that name the object as their light follow. Refuses while the object runs a script, which has
+    /// to have its object's name.
+    bool RenameObject(const std::string &name, const std::string &newName);
 
     /// Component types SetComponent can author: RenderComponent, LuaScript, Lighting.
     static const std::vector<std::string> &AuthorableComponentTypes();
@@ -69,6 +74,10 @@ public:
     /// Changes `enabled` or settings of an effect. A null value removes the field, so the shader's own counts again.
     bool SetEffect(const std::string &resourceRoot, size_t index, const YAML::Node &fields);
 
+    /// Sets fields of the scene's `environment` by path, such as "sun.color.r". No value takes a field out, and a map
+    /// that is left empty with it. Keeps the scene as it was if the light could then not be read.
+    bool SetEnvironment(const std::map<std::string, std::optional<std::string>> &fields);
+
     SceneDocument Clone() const;
     bool IsLoaded() const { return m_loaded; }
 
@@ -80,6 +89,8 @@ public:
     std::vector<SceneProblem> FindProblems(const std::string &resourceRoot) const;
     bool SetPosition(const std::string &objectName, double x, double y, double z);
     bool SetScale(const std::string &objectName, double x, double y, double z);
+    /// Degrees; see SceneTransform::FromDegrees for the order.
+    bool SetRotation(const std::string &objectName, double x, double y, double z);
 
     /// A field the scene gives an object's Lua script, or empty when it leaves the script's own value.
     std::optional<std::string> GetScriptField(const std::string &objectName, const std::string &key) const;
@@ -87,7 +98,8 @@ public:
     /// Whether relative names an existing file with this extension inside root.
     static bool IsResourceFile(const std::string &root, const std::string &relative, const std::string &extension);
 
-    /// Writes through a sibling temporary file; failure retains dirty state.
+    /// Writes through a sibling temporary file; failure retains dirty state. Rewrites only the lines of the opened
+    /// file that edits changed, so comments, order and layout stay (YamlText::Update says what goes with what).
     bool Save(const std::string &path);
 
     /** Returns a detached copy; edits to it do not modify this document. */
@@ -111,6 +123,9 @@ private:
     bool ValidateComponent(const std::string &objectName, const std::string &resourceRoot,
                            const YAML::Node &component);
     YAML::Node m_scene;
+    /// The file as it was opened, shared by the copies in the undo history. Every save starts from it, so undoing
+    /// a removal brings the comments back even after a save.
+    std::shared_ptr<const std::string> m_source;
     bool m_loaded = false;
     bool m_dirty = false;
     std::string m_error;

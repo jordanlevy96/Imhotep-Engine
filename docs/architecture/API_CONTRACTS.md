@@ -30,6 +30,18 @@ scene:
 
 When the editor or MCP tools open a scene (`SceneDocument`), an object's `components` may be omitted or empty; otherwise it must be a list of maps, each with a scalar `type`, or the open fails.
 
+An object's optional `transform` says where it is. Every group and every value in one is optional:
+
+```yaml
+transform:
+  pos: { x: 0, y: 2, z: 0 }
+  rotation: { x: 0, y: 45, z: 0 }        # degrees
+  scale: { x: 1, y: 1, z: 1 }
+  color: { r: 1.0, g: 0.5, b: 0.2, a: 1.0 }
+```
+
+`rotation` turns the object around the world's X axis first, then Y, then Z. A positive angle turns counterclockwise for someone the axis points at. The game and the editor both read the block with `SceneTransform::Read`.
+
 ### Light and color
 
 An optional `environment` block sets the light every lit object gets (`Lighting.shader`, `OutlinedCube.shader`), in the game and in the editor. Every field is optional; these are VaporQube's values:
@@ -37,19 +49,35 @@ An optional `environment` block sets the light every lit object gets (`Lighting.
 ```yaml
 environment:
   sun:
-    direction: { x: 0.75, y: -0.35, z: -0.55 }  # the way the light travels
+    direction: { x: 0, y: -0.35, z: 0.94 }      # the way the light travels
     color: { r: 1.0, g: 0.62, b: 0.45 }
-    intensity: 0.35
+    intensity: 1.5
     shadows: 1.0                                # how much of the sun a shadow takes away, 0 (none) to 1
+    followSky: true                             # shine from the sun the sky shows, instead of along direction
+    raise: 15.7                                 # degrees to lift the light above that sun
   ambient:                                      # light on the sides no lamp reaches
-    sky: { r: 0.35, g: 0.50, b: 0.70 }          # on surfaces facing up
-    ground: { r: 0.60, g: 0.25, b: 0.55 }       # on surfaces facing down
+    sky: { r: 0.85, g: 0.76, b: 0.92 }          # on surfaces facing up
+    ground: { r: 0.88, g: 0.62, b: 0.86 }       # on surfaces facing down
   exposure: 0.65                                # brightness of all lit objects
 ```
 
 - Without a `sun` there is none, and ambient light is a soft gray. An unknown field or a wrong value fails the load and is reported by the [scene check](TESTING.md#scene-checks-and-play-runs) with its line.
 - The light a `Lighting` component names adds to the sun. An object with a lit shader in a `RenderComponent` gets only the sun and ambient light.
 - Colors are written as they should look on screen. The shaders add light in linear values and compress highlights so bright colors keep their hue. The sky, the ground grid, `Basic.shader` objects and the UI are not changed by light or exposure.
+
+**Following the sky.** With `followSky: true` the light comes from the sun that the scene's sky script draws, so moving that sun moves light and shadows.
+
+- `SkyBackground.lua` says where its sun is. Any other script that draws one does it with the Lua table `SkySun`, once or every tick:
+
+| | |
+|---|---|
+| `SkySun.SetOnScreen(x, y)` | For a sky that stays put on the screen: 0, 0 is bottom left, 1, 1 top right |
+| `SkySun.SetDirection(x, y, z)` | For a sky that turns with the world: from the scene to the sun |
+| `SkySun.Clear()` | The sky shows no sun |
+
+- `raise` is for skies whose sun is low because it looks good there. Such a light would reach little but edges, as in VaporQube, whose sun is 5 degrees up.
+- Without a sun in the sky, `direction` counts.
+- Only the direction follows. Color and intensity stay the scene's, and so do lamps.
 
 **Shadows** come with the sun. Solid objects with a lit shader cast and receive them. See-through objects (alpha below 1) only receive them, and `Basic.shader` objects, such as light markers, do neither. The light a `Lighting` component names casts none.
 
@@ -71,6 +99,7 @@ To look at it all, from `build/`: `./imhotep --config ../res/conf/graphics_demo.
 - **Uniforms**, the same for a whole call: `view`, `projection`, `viewPos`, and those of the `include/` files.
 - **Order**: solid objects first, then see-through ones (alpha below 1) in the order they were made. A see-through object doesn't show another see-through one behind it that was made later.
 - `RenderComponent::AddUniform` from C++ still works, but each such object takes a call of its own.
+- **Older shaders**, with `uniform mat4 model` or `uniform vec4 objectColor` of their own, draw nothing. The log names each one, and so does the editor's **Mesh** tab when one of its objects is selected.
 
 `strict: true` makes duplicate-role and missing-dependency validation fatal. Capability failures and script load/execution failures are always fatal. Contract-extraction warnings such as an unknown custom role are logged but are not promoted by strict mode.
 
@@ -153,6 +182,7 @@ The format isn't tied to effects (`ShaderSettings.h` reads any shader file), but
 
 - A scene picks one with `terrain: "peaks"` under its `TiledBackground` script. Other settings the scene gives, such as `mountainHeight: 320`, win over the look. Lua picks one with `TiledBackground:setTerrain("peaks")`. To add a look, add its settings to `terrains`.
 - `mountainOcclusion` is what hides the far mountains. It is off for `folds`, because it changes their look a little.
+- `minorLineColor` and `majorLineColor` color the thin and the thick grid lines; the line at the horizon takes the thick ones' color. The editor has sliders for both under **Colors**.
 - `mountainSource` is the noise the heights are made of, `"folds"` or `"peaks"`.
 - A new source, such as a height map image, is a function from world X and Z to a height between 0 and 1 (`TerrainHeights` in `TerrainHeight.h`). The valley, height tiles and drawing work on any source.
 

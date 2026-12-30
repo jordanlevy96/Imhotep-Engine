@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <limits>
 #include <string>
@@ -122,6 +123,63 @@ TEST_CASE_FIXTURE(SceneFilesFixture, "Saving a document changes only the edited 
     CHECK_MESSAGE(!document.IsDirty(), "rejected edit dirtied scene");
 }
 
+TEST_CASE_FIXTURE(SceneFilesFixture, "Saving any shipped scene keeps the lines that weren't edited")
+{
+    size_t scenes = 0;
+    for (const auto &entry : fs::recursive_directory_iterator(resources))
+    {
+        if (entry.path().extension() != ".yaml" || entry.path().string().find("scenes") == std::string::npos)
+        {
+            continue;
+        }
+        ++scenes;
+        CAPTURE(entry.path().string());
+        const std::string before = ReadFile(entry.path());
+        fs::copy_file(entry.path(), authoredCopy, fs::copy_options::overwrite_existing);
+        SceneSession session;
+        REQUIRE(session.Open(authoredCopy.string()));
+        REQUIRE(session.Save());
+        CHECK_MESSAGE(ReadFile(authoredCopy) == before, "a save without edits changed the file");
+
+        // An added object, once undone, leaves no trace. While it is there, it is the only difference.
+        REQUIRE(session.AddObject("AddedByTest"));
+        REQUIRE(session.Save());
+        std::string added = ReadFile(authoredCopy);
+        const auto place = added.find("    - name: AddedByTest\n");
+        REQUIRE(place != std::string::npos);
+        const std::string object = "    - name: AddedByTest\n      transform:\n        pos: { x: 0, y: 0, z: 0 }\n";
+        CHECK(added.substr(place, object.size()) == object);
+        added.erase(place, object.size());
+        CHECK_MESSAGE((added == before || added == before + "\n"), "adding an object changed other lines");
+        REQUIRE(session.Undo());
+        REQUIRE(session.Save());
+        CHECK_MESSAGE(ReadFile(authoredCopy) == before, "undoing an added object left something behind");
+
+        // Remove, save, undo and save again: comments come back too.
+        const auto objects = session.Snapshot()["scene"]["objects"];
+        const auto last = objects[objects.size() - 1]["name"].as<std::string>();
+        REQUIRE(session.RemoveObject(last));
+        REQUIRE(session.Save());
+        CHECK(ReadFile(authoredCopy) != before);
+        REQUIRE(session.Undo());
+        REQUIRE(session.Save());
+        CHECK_MESSAGE(ReadFile(authoredCopy) == before, "undoing a removal after a save lost something");
+    }
+    CHECK_MESSAGE(scenes >= 10, "no scenes were tested");
+}
+
+TEST_CASE_FIXTURE(SceneFilesFixture, "Moving an object rewrites only the numbers that differ")
+{
+    WriteFile(authoredCopy, "scene:\n  objects:\n    # The door\n    - name: door\n      transform:\n"
+                            "        pos: { x: 1.0, y: 2.0, z: 3.0 }   # on its hinge\n");
+    SceneSession session;
+    REQUIRE(session.Open(authoredCopy.string()));
+    REQUIRE(session.SetPositionText("door", 1, "2.5"));
+    REQUIRE(session.Save());
+    CHECK(ReadFile(authoredCopy) == "scene:\n  objects:\n    # The door\n    - name: door\n      transform:\n"
+                                    "        pos: { x: 1.0, y: 2.5, z: 3.0 }   # on its hinge\n");
+}
+
 TEST_CASE_FIXTURE(SceneFilesFixture, "A failed load or save keeps the document and the file on disk")
 {
     SceneDocument document;
@@ -230,6 +288,37 @@ TEST_CASE_FIXTURE(SceneFilesFixture, "Save As, Save and reopen")
     CHECK_MESSAGE(session.Snapshot()["scene"]["objects"].size() == 5, "runtime objects appeared in authored save");
     CHECK_MESSAGE(session.Snapshot()["scene"]["objects"][0]["transform"]["pos"]["x"].as<int>() == 11,
                   "reopened session lost edit");
+}
+
+TEST_CASE_FIXTURE(SceneFilesFixture, "A drag of an object is one undo step, and going nowhere is none")
+{
+    using Values = std::array<double, 3>;
+    SceneSession session;
+    REQUIRE(session.Open(source.string()));
+    const Values start = session.GetTransform("light", "pos");
+    CHECK(start == Values{9, 24, -14});
+    CHECK_MESSAGE((session.GetTransform("light", "rotation") == Values{0, 0, 0}), "the scene says nothing about it");
+    CHECK(session.GetTransform("missing", "scale") == Values{1, 1, 1});
+
+    REQUIRE(session.SetTransform("light", "pos", start));
+    CHECK_FALSE(session.IsDirty());
+    CHECK(session.GetUndoDepth() == 0);
+    for (const double x : {9.5, 10.25, 11.0})
+    {
+        REQUIRE(session.SetTransform("light", "pos", {x, 24, -14}));
+    }
+    CHECK(session.GetUndoDepth() == 1);
+    session.EndEditGroup();
+    REQUIRE(session.SetTransform("light", "pos", {12, 24, -14}));
+    REQUIRE(session.SetTransform("light", "rotation", {0, 45, 0}));
+    CHECK(session.GetUndoDepth() == 3);
+    CHECK(session.GetTransform("light", "rotation") == Values{0, 45, 0});
+    REQUIRE(session.Undo());
+    REQUIRE(session.Undo());
+    CHECK(session.GetTransform("light", "pos") == Values{11, 24, -14});
+    REQUIRE(session.Undo());
+    CHECK(session.GetTransform("light", "pos") == start);
+    CHECK_FALSE(session.SetTransform("missing", "pos", {1, 2, 3}));
 }
 
 TEST_CASE_FIXTURE(SceneFilesFixture, "Invalid transform text blocks saving until it is fixed or discarded")

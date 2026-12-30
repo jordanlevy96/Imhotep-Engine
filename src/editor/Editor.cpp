@@ -1,6 +1,7 @@
 /** @file Editor.cpp Editor window, authored-scene, and UI-template workflows. */
 
 #include "editor/Editor.h"
+#include "editor/LightSettings.h"
 #include "util/Logger.h"
 #include "util/ConfigLoader.h"
 #include "systems/LuaUIState.h"
@@ -8,6 +9,7 @@
 #include "systems/TweenSystem.h"
 #include "systems/HierarchySystem.h"
 #include "systems/RenderSystem.h"
+#include "systems/SceneTransform.h"
 #include "systems/TemplateParser.h"
 #include "controllers/Game.h"
 #include "controllers/ScriptManager.h"
@@ -16,8 +18,8 @@
 #include "perf/SystemTimings.h"
 
 #include <sol/sol.hpp>
-#include <glm/gtc/quaternion.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cctype>
 #include <chrono>
@@ -26,6 +28,7 @@
 #include <iostream>
 #include <fstream>
 #include <filesystem>
+#include <set>
 #include <sstream>
 
 namespace
@@ -40,32 +43,37 @@ namespace
         return text.substr(0, cursorPos) + "|" + text.substr(cursorPos);
     }
 
-    std::string FormatFloatValue(float value)
+    /// The numbers of an object's transform that the inspector shows: `transform.<group>` in the scene file.
+    struct TransformGroup
     {
-        std::ostringstream oss;
-        oss.setf(std::ios::fixed);
-        oss << std::setprecision(3) << value;
+        const char *group;
+        const char *field; ///< Where the page has them, without the axis
+        double fallback;   ///< What the scene means when it doesn't say
+    };
+    constexpr TransformGroup kTransformGroups[] = {
+        {"pos", "data.inspector.pos", 0.0},
+        {"rotation", "data.inspector.rot", 0.0},
+        {"scale", "data.inspector.scale", 1.0},
+    };
+    constexpr float kStill = 3.0f; ///< Window units a hand may shake during a click
+    constexpr const char *kAxes[] = {"x", "y", "z"};
+    constexpr const char *kFieldAxes[] = {"X", "Y", "Z"};
 
-        std::string s = oss.str();
-        size_t dot = s.find('.');
-        if (dot != std::string::npos)
+    /// A number as the shortest text that reads back the same.
+    std::string FormatNumber(double value)
+    {
+        std::string text;
+        for (int digits = 6; digits <= std::numeric_limits<double>::max_digits10; ++digits)
         {
-            while (!s.empty() && s.back() == '0')
+            std::ostringstream out;
+            out << std::setprecision(digits) << value;
+            text = out.str();
+            if (std::strtod(text.c_str(), nullptr) == value)
             {
-                s.pop_back();
-            }
-            if (!s.empty() && s.back() == '.')
-            {
-                s.pop_back();
+                break;
             }
         }
-
-        if (s == "-0")
-        {
-            s = "0";
-        }
-
-        return s.empty() ? "0" : s;
+        return text;
     }
 
     bool TryParseFloatValue(const std::string &text, float &outValue)
@@ -136,6 +144,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         LOG_CRITICAL("Failed to initialize SceneViewport");
         return false;
     }
+    m_view.emplace(*camera);
 
     // Create the shell first, then project authored objects. Only scripts that ask for it run (ScriptPreview).
     LoadEditorUI();
@@ -210,6 +219,11 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     m_scrollHandlerId = m_windowManager->RegisterInputHandler([this](const InputEvent &event)
     {
         return HandleScroll(event);
+    });
+
+    m_viewDragHandlerId = m_windowManager->RegisterInputHandler([this](const InputEvent &event)
+    {
+        return HandleViewDrag(event);
     });
 
     // Register selectEntity function for Lua event binding in ReactiveUI's state
@@ -317,6 +331,10 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     methods["newScene"] = [this](sol::table) { CreateSceneDocument(); };
     methods["discardAndNewScene"] = [this](sol::table) { CreateSceneDocument(true); };
     methods["addSceneObject"] = [this](sol::table) { AddSceneObject(); };
+    methods["deleteObject"] = [this](sol::table) { DeleteSelectedObject(); };
+    methods["editObjectName"] = [this](sol::table) { EditObjectName(); };
+    methods["lookAtSelected"] = [this](sol::table) { LookAtSelected(); };
+    methods["resetView"] = [this](sol::table) { ResetView(); };
     methods["assignSceneMesh"] = [this](sol::table) { AssignSceneComponent(false); };
     methods["assignSceneScript"] = [this](sol::table) { AssignSceneComponent(true); };
     methods["grabControl"] = [this](sol::table, const std::string &key, sol::table event)
@@ -374,14 +392,16 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     };
     methods["selectGameConfig"] = [this](sol::table)
     {
-        const auto path = m_reactiveUI->GetLuaState()->GetValue("data.play.configPath");
-        m_playSession.SelectConfig(conf.ResourcePath, path.is<std::string>() ? path.as<std::string>() : "");
+        SelectGameConfig();
         UpdatePlayStatus();
     };
     methods["startScenePlay"] = [this](sol::table)
     {
-        m_playSession.Start(m_sceneSession.GetPath(), m_sceneSession.IsDirty(),
-                            IMHOTEP_PLAY_EXECUTABLE, std::filesystem::current_path().string());
+        if (SelectGameConfig())
+        {
+            m_playSession.Start(m_sceneSession.GetPath(), m_sceneSession.IsDirty(),
+                                IMHOTEP_PLAY_EXECUTABLE, std::filesystem::current_path().string());
+        }
         UpdatePlayStatus();
     };
     methods["stopScenePlay"] = [this](sol::table)
@@ -455,108 +475,8 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         }
     };
 
-    // Viewport click handler: map click inside viewport host to SceneViewport pixels, then pick entity.
-    methods["onViewportClick"] = [this](sol::table self, sol::table eventTable)
-    {
-        if (!m_viewport || !m_htmlRenderer)
-        {
-            return;
-        }
-
-        // Clicking the viewport should unfocus any text fields.
-        m_focusedInputField.clear();
-        if (m_reactiveUI && m_reactiveUI->GetLuaState())
-        {
-            m_reactiveUI->GetLuaState()->SetValue("data.focusedField", "");
-        }
-
-        sol::object xObj = eventTable["x"];
-        sol::object yObj = eventTable["y"];
-        sol::object elemIdObj = eventTable["elemId"];
-        sol::object buttonObj = eventTable["button"];
-
-        if (!xObj.valid() || !yObj.valid() || !elemIdObj.valid())
-        {
-            return;
-        }
-
-        float clickX = 0.0f;
-        float clickY = 0.0f;
-        if (xObj.is<double>())
-            clickX = static_cast<float>(xObj.as<double>());
-        else if (xObj.is<float>())
-            clickX = xObj.as<float>();
-        else if (xObj.is<int>())
-            clickX = static_cast<float>(xObj.as<int>());
-
-        if (yObj.is<double>())
-            clickY = static_cast<float>(yObj.as<double>());
-        else if (yObj.is<float>())
-            clickY = yObj.as<float>();
-        else if (yObj.is<int>())
-            clickY = static_cast<float>(yObj.as<int>());
-
-        int button = 0;
-        if (buttonObj.valid() && buttonObj.is<int>())
-            button = buttonObj.as<int>();
-        else if (buttonObj.valid() && buttonObj.is<double>())
-            button = static_cast<int>(buttonObj.as<double>());
-
-        // Only left click selects for now.
-        if (button != 0)
-        {
-            return;
-        }
-
-        std::string elemId = elemIdObj.as<std::string>();
-
-        // Events are in CSS pixels, element bounds in framebuffer pixels.
-        clickX *= m_htmlRenderer->GetPixelRatio();
-        clickY *= m_htmlRenderer->GetPixelRatio();
-
-        int ex = 0, ey = 0, ew = 0, eh = 0;
-        if (!m_htmlRenderer->TryGetInteractiveElementBounds(elemId, ex, ey, ew, eh))
-        {
-            if (m_viewportRectValid)
-            {
-                ex = m_viewportRectX;
-                ey = m_viewportRectY;
-                ew = m_viewportRectW;
-                eh = m_viewportRectH;
-            }
-            else
-            {
-                return;
-            }
-        }
-
-        if (ew <= 0 || eh <= 0)
-        {
-            return;
-        }
-
-        // Ensure picking buffer matches the UI viewport size (avoids a 1-frame mismatch during resize).
-        if (std::abs(ew - m_viewport->GetWidth()) > 1 || std::abs(eh - m_viewport->GetHeight()) > 1)
-        {
-            m_viewport->Resize(ew, eh);
-        }
-
-        if (clickX < static_cast<float>(ex) || clickX >= static_cast<float>(ex + ew) ||
-            clickY < static_cast<float>(ey) || clickY >= static_cast<float>(ey + eh))
-        {
-            return;
-        }
-
-        int vx = static_cast<int>(std::floor(clickX - static_cast<float>(ex)));
-        int vy = static_cast<int>(std::floor(clickY - static_cast<float>(ey)));
-
-        // Clamp to valid pixel range.
-        vx = std::max(0, std::min(vx, m_viewport->GetWidth() - 1));
-        vy = std::max(0, std::min(vy, m_viewport->GetHeight() - 1));
-
-        EntityID picked = m_viewport->PickEntityAt(vx, vy);
-        PickEntity(picked);
-    };
+    // Marks the element that shows the scene. HandleUIClick() and HandleViewDrag() get the mouse there first.
+    methods["onViewportClick"] = [](sol::table, sol::table) {};
 
     methods["focusInput"] = [this](sol::table self, const std::string &fieldPath)
     {
@@ -781,6 +701,21 @@ std::string Editor::FrameTimingsJson() const
     return out.str();
 }
 
+void Editor::ShowAuthoredTransform(EntityID entity, const std::string &name)
+{
+    if (entity == ENTITY_NULL || !m_registry || !m_registry->HasComponent<Transform>(entity))
+    {
+        return;
+    }
+    for (const auto &object : m_sceneSession.Snapshot()["scene"]["objects"])
+    {
+        if (object["name"].as<std::string>() == name)
+        {
+            SceneTransform::Read(object["transform"], m_registry->GetComponent<Transform>(entity));
+        }
+    }
+}
+
 void Editor::SyncAuthoredPosition(const std::string &name)
 {
     EntityID entity = ENTITY_NULL;
@@ -792,22 +727,7 @@ void Editor::SyncAuthoredPosition(const std::string &name)
             break;
         }
     }
-    if (entity != ENTITY_NULL && m_registry && m_registry->HasComponent<Transform>(entity))
-    {
-        const char *axes[] = {"x", "y", "z"};
-        auto &transform = m_registry->GetComponent<Transform>(entity);
-        for (const auto &object : m_sceneSession.Snapshot()["scene"]["objects"])
-        {
-            if (object["name"].as<std::string>() != name)
-            {
-                continue;
-            }
-            for (int i = 0; i < 3; ++i)
-            {
-                transform.Pos[i] = object["transform"]["pos"][axes[i]].as<float>();
-            }
-        }
-    }
+    ShowAuthoredTransform(entity, name);
     if (entity != ENTITY_NULL && entity == m_selectedEntityId)
     {
         // The inspector fields would otherwise keep showing the old position.
@@ -856,6 +776,7 @@ bool Editor::RunFrame()
         return HandleLiveEditorReply(request, reply);
     });
     ApplyControlDrag();
+    ApplyObjectDrag();
     m_playSession.Poll();
     UpdatePlayStatus();
     if (m_windowManager->ShouldClose())
@@ -935,8 +856,8 @@ bool Editor::IsOverlayOpen() const
     return IsQuitDialogOpen() || (menu.is<std::string>() && !menu.as<std::string>().empty());
 }
 
-bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &selectName, bool showEffects,
-                              int frames)
+bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &selectName,
+                              const std::string &inspectorTab, int frames)
 {
     if (!m_initialized || !m_windowManager || !m_windowManager->HasWindow() || frames < 1)
     {
@@ -962,9 +883,9 @@ bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &
         }
         SelectEntity(match);
     }
-    if (showEffects)
+    if (!inspectorTab.empty())
     {
-        CallUIMethod("showInspectorTab", "effects");
+        CallUIMethod("showInspectorTab", inspectorTab);
     }
 
     // Fixed steps and no vsync, so every run draws the same frames.
@@ -1032,6 +953,13 @@ void Editor::Shutdown()
         m_windowManager->UnregisterInputHandler(m_scrollHandlerId);
         m_scrollHandlerId = invalidId;
     }
+    if (m_viewDragHandlerId != invalidId)
+    {
+        m_windowManager->UnregisterInputHandler(m_viewDragHandlerId);
+        m_viewDragHandlerId = invalidId;
+    }
+    m_viewDrag.reset();
+    m_view.reset(); // Its camera goes with the core.
 
     // Shutdown systems (in reverse order of initialization)
     if (m_viewport)
@@ -1127,6 +1055,7 @@ void Editor::Render()
         m_viewport->SetPixelScale(pixelRatio);
         {
             imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "SceneViewport");
+            ShowHandles();
             m_viewport->RenderToScreen(fbX, fbY, iw, ih);
         }
         if (m_viewport->GetEffects().GetErrors().size() != m_knownEffectErrors)
@@ -1272,12 +1201,22 @@ bool Editor::HandleScroll(const InputEvent &event)
 {
     if (event.type == InputTypes::Cursor)
     {
-        m_cursorX = std::get<glm::vec2>(event.input).x;
+        m_cursor = std::get<glm::vec2>(event.input);
         return false; // The UI's hover handler needs it too.
     }
     if (event.type != InputTypes::Scroll || IsOverlayOpen())
     {
         return false;
+    }
+    if (ToViewport(m_cursor))
+    {
+        if (m_objectDrag)
+        {
+            return true; // The object would no longer be under the mouse.
+        }
+        m_view->Zoom(std::get<glm::vec2>(event.input).y, GetViewTarget());
+        ShowViewMoved();
+        return true;
     }
     auto state = m_reactiveUI->GetLuaState();
     const auto scroll = [&](const char *method)
@@ -1295,14 +1234,15 @@ bool Editor::HandleScroll(const InputEvent &event)
     const float inspector = std::min(state->GetValue("data.layout.inspectorWidth").as<float>(),
                                      state->GetValue("data.layout.maxPanelWidth").as<float>());
     if (state->GetValue("data.activeView").as<std::string>() == "scene" &&
-        (IsEffectsTabOpen() || state->GetValue("data.scene.assignmentMode").as<std::string>() == "settings") &&
-        m_cursorX >= m_windowManager->GetSize().x - inspector)
+        (IsEffectsTabOpen() || IsLightTabOpen() ||
+         state->GetValue("data.scene.assignmentMode").as<std::string>() == "settings") &&
+        m_cursor.x >= m_windowManager->GetSize().x - inspector)
     {
         return scroll("scrollControls");
     }
     const float panel = std::min(state->GetValue("data.layout.leftWidth").as<float>(),
                                  state->GetValue("data.layout.maxPanelWidth").as<float>());
-    if (m_cursorX >= panel || state->GetValue("data.activeView").as<std::string>() != "scene" ||
+    if (m_cursor.x >= panel || state->GetValue("data.activeView").as<std::string>() != "scene" ||
         state->GetValue("data.scene.sidebarTab").as<std::string>() != "scene")
     {
         return false;
@@ -1451,14 +1391,29 @@ bool Editor::HandleEditorInput(const InputEvent &event)
         return true;
     }
 
-    // ESC - Close the open menu, or quit the editor
+    // ESC - Put back a held object, close the open menu, leave the text field, or quit the editor
     if (key == "ESCAPE" && event.mods == 0)
     {
+        if (m_objectDrag)
+        {
+            const bool moved = m_objectDrag->moved;
+            EndObjectDrag();
+            if (moved)
+            {
+                StepSceneHistory(false);
+            }
+            return true;
+        }
         if (IsOverlayOpen())
         {
             auto state = m_reactiveUI->GetLuaState();
             state->SetValue("data.openMenu", "");
             state->MarkDirty();
+            return true;
+        }
+        if (!m_focusedInputField.empty())
+        {
+            m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
             return true;
         }
         RequestQuit();
@@ -1499,7 +1454,7 @@ bool Editor::HandleEditorInput(const InputEvent &event)
 
     if (key == "ENTER" && !m_focusedInputField.empty())
     {
-        if (m_focusedInputField == "data.controls.text" && !ApplyControlText())
+        if (!ApplyTypedText())
         {
             return true;
         }
@@ -1763,6 +1718,37 @@ bool Editor::HandleEditorInput(const InputEvent &event)
         }
     }
 
+    // Keys for the selected object. BACKSPACE is the delete key of a Mac.
+    if (m_focusedInputField.empty() && event.mods == 0 && event.action != InputActions::Repeat && !IsOverlayOpen() &&
+        IsObjectShown())
+    {
+        if (key == "DELETE" || key == "BACKSPACE")
+        {
+            DeleteSelectedObject();
+            return true;
+        }
+        if (key == "F2")
+        {
+            EditObjectName();
+            return true;
+        }
+    }
+
+    // Keys for the scene view.
+    if (m_focusedInputField.empty() && event.mods == 0 && !IsOverlayOpen() && IsSceneViewOpen())
+    {
+        if (key == "F")
+        {
+            LookAtSelected();
+            return true;
+        }
+        if (key == "HOME")
+        {
+            ResetView();
+            return true;
+        }
+    }
+
     // Event not handled by editor, pass to Lua
     return false;
 }
@@ -1788,6 +1774,10 @@ void Editor::SelectEntity(EntityID entityId)
     {
         entityId = ENTITY_NULL;
     }
+    if (entityId != m_selectedEntityId)
+    {
+        m_objectDrag.reset();
+    }
     m_selectedEntityId = entityId;
 
     if (m_viewport)
@@ -1804,15 +1794,24 @@ void Editor::SelectEntity(EntityID entityId)
     }
 }
 
-void Editor::PickEntity(EntityID entityId)
+EntityID Editor::GetAuthoredEntity(EntityID entityId) const
 {
     if (const std::string owner = m_scriptPreview.GetOwner(entityId); !owner.empty())
     {
         for (const auto &[id, name] : m_authoredEntities)
         {
-            entityId = name == owner ? id : entityId;
+            if (name == owner)
+            {
+                return id;
+            }
         }
     }
+    return entityId;
+}
+
+void Editor::PickEntity(EntityID entityId)
+{
+    entityId = GetAuthoredEntity(entityId);
     if (entityId != ENTITY_NULL)
     {
         m_reactiveUI->GetLuaState()->SetValue("data.inspectorTab", "object");
@@ -1828,6 +1827,20 @@ void Editor::UpdateInspector()
     }
 
     auto luaState = m_reactiveUI->GetLuaState();
+    luaState->SetValue("data.scene.objectSelected", m_selectedEntityId != ENTITY_NULL);
+
+    const auto showTransform = [&](const YAML::Node &transform)
+    {
+        for (const auto &[group, field, fallback] : kTransformGroups)
+        {
+            const auto values = transform ? transform[group] : YAML::Node();
+            for (int i = 0; i < 3; ++i)
+            {
+                luaState->SetValue(std::string(field) + kFieldAxes[i],
+                                   FormatNumber(values && values[kAxes[i]] ? values[kAxes[i]].as<double>() : fallback));
+            }
+        }
+    };
 
     if (m_selectedEntityId == ENTITY_NULL)
     {
@@ -1836,18 +1849,11 @@ void Editor::UpdateInspector()
         luaState->SetValue("data.selectedEntityName", "");
         luaState->SetValue("data.scene.script", "");
         luaState->SetValue("data.scene.shader", "");
+        luaState->SetValue("data.scene.shaderProblem", "");
         luaState->SetValue("data.scene.model", "");
         luaState->SetValue("data.scene.luaShader", "");
         luaState->SetValue("data.scene.luaModel", "");
-        luaState->SetValue("data.inspector.posX", "0");
-        luaState->SetValue("data.inspector.posY", "0");
-        luaState->SetValue("data.inspector.posZ", "0");
-        luaState->SetValue("data.inspector.rotX", "0");
-        luaState->SetValue("data.inspector.rotY", "0");
-        luaState->SetValue("data.inspector.rotZ", "0");
-        luaState->SetValue("data.inspector.scaleX", "1");
-        luaState->SetValue("data.inspector.scaleY", "1");
-        luaState->SetValue("data.inspector.scaleZ", "1");
+        showTransform(YAML::Node());
         UpdateControls();
         return;
     }
@@ -1857,15 +1863,15 @@ void Editor::UpdateInspector()
     LOG_INFO("[Editor] UpdateInspector: setting selectedEntityId to {}", static_cast<uint32_t>(m_selectedEntityId));
     luaState->SetValue("data.selectedEntityId", static_cast<uint32_t>(m_selectedEntityId));
     luaState->SetValue("data.selectedEntityName", entityName);
+    luaState->SetValue("data.scene.shaderProblem",
+                       m_registry->HasComponent<RenderComponent>(m_selectedEntityId)
+                           ? RenderSystem::FindShaderProblem(m_registry->GetComponent<RenderComponent>(m_selectedEntityId))
+                           : std::string());
 
     if (m_registry->HasComponent<Transform>(m_selectedEntityId))
     {
-        const Transform &transform = m_registry->GetComponent<Transform>(m_selectedEntityId);
-
-        // Display authored coordinates, independent of any runtime projection changes.
+        // Display authored values, independent of any runtime projection changes.
         const auto snapshot = m_sceneSession.Snapshot();
-        const char *axes[] = {"x", "y", "z"};
-        const char *fields[] = {"data.inspector.posX", "data.inspector.posY", "data.inspector.posZ"};
         for (const auto &object : snapshot["scene"]["objects"])
         {
             if (object["name"].as<std::string>() != entityName)
@@ -1904,43 +1910,13 @@ void Editor::UpdateInspector()
                     }
                 }
             }
-            const auto authoredTransform = object["transform"];
-            const auto position = authoredTransform ? authoredTransform["pos"] : YAML::Node();
-            for (int i = 0; i < 3; ++i)
-            {
-                std::ostringstream value;
-                value << std::setprecision(std::numeric_limits<double>::max_digits10)
-                      << (position && position[axes[i]] ? position[axes[i]].as<double>() : 0.0);
-                luaState->SetValue(fields[i], value.str());
-                const auto scale = authoredTransform ? authoredTransform["scale"] : YAML::Node();
-                std::ostringstream scaleValue;
-                scaleValue << std::setprecision(std::numeric_limits<double>::max_digits10)
-                           << (scale && scale[axes[i]] ? scale[axes[i]].as<double>() : 1.0);
-                const char *scaleFields[] = {"data.inspector.scaleX", "data.inspector.scaleY", "data.inspector.scaleZ"};
-                luaState->SetValue(scaleFields[i], scaleValue.str());
-            }
+            showTransform(object["transform"]);
         }
-
-        // Convert quaternion to Euler angles for display
-        glm::vec3 euler = glm::eulerAngles(transform.Rotation) * glm::degrees(1.0f);
-        luaState->SetValue("data.inspector.rotX", FormatFloatValue(euler.x));
-        luaState->SetValue("data.inspector.rotY", FormatFloatValue(euler.y));
-        luaState->SetValue("data.inspector.rotZ", FormatFloatValue(euler.z));
-
-
     }
     else
     {
         // No Transform component - show defaults
-        luaState->SetValue("data.inspector.posX", "0");
-        luaState->SetValue("data.inspector.posY", "0");
-        luaState->SetValue("data.inspector.posZ", "0");
-        luaState->SetValue("data.inspector.rotX", "0");
-        luaState->SetValue("data.inspector.rotY", "0");
-        luaState->SetValue("data.inspector.rotZ", "0");
-        luaState->SetValue("data.inspector.scaleX", "1");
-        luaState->SetValue("data.inspector.scaleY", "1");
-        luaState->SetValue("data.inspector.scaleZ", "1");
+        showTransform(YAML::Node());
     }
     UpdateControls();
 }
@@ -1952,41 +1928,29 @@ void Editor::ApplyInspectorEdits()
     {
         return;
     }
-    const std::string fields[] = {"data.inspector.posX", "data.inspector.posY", "data.inspector.posZ",
-        "data.inspector.scaleX", "data.inspector.scaleY", "data.inspector.scaleZ"};
-    const char *axes[] = {"x", "y", "z"};
-    auto state = m_reactiveUI->GetLuaState();
-    for (size_t axis = 0; axis < 6; ++axis)
+    const auto edit = [&](const TransformGroup &shown, size_t axis)
     {
-        if (m_focusedInputField != fields[axis])
+        const auto text = m_reactiveUI->GetLuaState()->GetValue(std::string(shown.field) + kFieldAxes[axis]);
+        const std::string group = shown.group;
+        const auto set = group == "scale"      ? &SceneSession::SetScaleText
+                         : group == "rotation" ? &SceneSession::SetRotationText
+                                               : &SceneSession::SetPositionText;
+        if (text.is<std::string>() && (m_sceneSession.*set)(authored->second, axis, text.as<std::string>()))
         {
-            continue;
-        }
-        const auto value = state->GetValue(fields[axis]);
-        if (!value.is<std::string>())
-        {
-            return;
-        }
-        const bool scale = axis >= 3;
-        const bool edited = scale ? m_sceneSession.SetScaleText(authored->second, axis - 3, value.as<std::string>())
-                                  : m_sceneSession.SetPositionText(authored->second, axis, value.as<std::string>());
-        if (edited)
-        {
-            const auto snapshot = m_sceneSession.Snapshot();
-            for (const auto &object : snapshot["scene"]["objects"])
-            {
-                if (object["name"].as<std::string>() != authored->second)
-                {
-                    continue;
-                }
-                const auto position = object["transform"][scale ? "scale" : "pos"];
-                auto &transform = m_registry->GetComponent<Transform>(m_selectedEntityId);
-                for (int i = 0; i < 3; ++i)
-                    (scale ? transform.Scale[i] : transform.Pos[i]) = position[axes[i]].as<float>();
-            }
+            ShowAuthoredTransform(m_selectedEntityId, authored->second);
         }
         UpdateSceneStatus();
-        return;
+    };
+    for (const auto &shown : kTransformGroups)
+    {
+        for (size_t axis = 0; axis < 3; ++axis)
+        {
+            if (m_focusedInputField == std::string(shown.field) + kFieldAxes[axis])
+            {
+                edit(shown, axis);
+                return;
+            }
+        }
     }
 }
 
@@ -2001,89 +1965,26 @@ bool Editor::HandleUIClick(float x, float y, int button)
     }
 
     // Prefer direct viewport picking so selection doesn't depend on async UI hit-testing.
-    if (button == 0 && m_viewport && m_windowManager && m_windowManager->HasWindow())
+    if (button == MouseButtons::Left)
     {
-        bool shouldHandleViewport = !IsOverlayOpen();
-
-        if (m_reactiveUI && m_reactiveUI->GetLuaState())
+        if (const auto at = ToViewport({x, y}))
         {
-            auto luaState = m_reactiveUI->GetLuaState();
-
-            sol::object viewObj = luaState->GetValue("data.activeView");
-            if (viewObj.valid() && viewObj.get_type() == sol::type::string)
+            if (m_objectDrag)
             {
-                shouldHandleViewport = shouldHandleViewport && viewObj.as<std::string>() == "scene";
+                PickEntity(m_selectedEntityId); // Its handles may be over another object.
+                return true;
             }
-
-            sol::object resizingObj = luaState->GetValue("data.resizing.active");
-            if (resizingObj.valid() && resizingObj.get_type() == sol::type::boolean)
+            const EntityID picked = m_viewport->PickEntityAt(at->x, at->y);
+            LOG_INFO("[Editor] Viewport click at ({}, {}) picked entity {}", at->x, at->y, static_cast<uint32_t>(picked));
+            if (picked == ENTITY_NULL && m_viewDrag)
             {
-                if (resizingObj.as<bool>())
-                {
-                    shouldHandleViewport = false;
-                }
+                m_viewDrag->onNothing = true; // The start of a drag, or else a click that selects nothing.
             }
-        }
-
-        if (shouldHandleViewport)
-        {
-            // Always fetch fresh viewport bounds for click handling to avoid stale cached values
-            int rx = 0, ry = 0, rw = 0, rh = 0;
-            bool foundViewport = m_htmlRenderer->TryFindInteractiveElementBoundsByHandler("click", "onViewportClick($event)", rx, ry, rw, rh);
-            if (foundViewport)
+            else
             {
-                m_viewportRectValid = true;
-                m_viewportRectX = rx;
-                m_viewportRectY = ry;
-                m_viewportRectW = rw;
-                m_viewportRectH = rh;
+                PickEntity(picked);
             }
-
-            if (foundViewport && rw > 0 && rh > 0)
-            {
-                const glm::ivec2 windowSize(m_windowManager->GetSize());
-                const glm::ivec2 framebuffer = m_windowManager->GetFramebufferSize();
-                const int windowWidth = windowSize.x, windowHeight = windowSize.y;
-                const int fbWidth = framebuffer.x, fbHeight = framebuffer.y;
-
-                float scaleX = (windowWidth > 0) ? (static_cast<float>(fbWidth) / static_cast<float>(windowWidth)) : 1.0f;
-                float scaleY = (windowHeight > 0) ? (static_cast<float>(fbHeight) / static_cast<float>(windowHeight)) : 1.0f;
-
-                float fbClickX = x * scaleX;
-                float fbClickY = y * scaleY;
-
-                // Clamp viewport rect to framebuffer bounds
-                rx = std::max(0, std::min(rx, fbWidth - 1));
-                ry = std::max(0, std::min(ry, fbHeight - 1));
-                rw = std::max(1, std::min(rw, fbWidth - rx));
-                rh = std::max(1, std::min(rh, fbHeight - ry));
-
-                if (fbClickX >= static_cast<float>(rx) &&
-                    fbClickX < static_cast<float>(rx + rw) &&
-                    fbClickY >= static_cast<float>(ry) &&
-                    fbClickY < static_cast<float>(ry + rh))
-                {
-                    int iw = rw;
-                    int ih = rh;
-
-                    if (std::abs(iw - m_viewport->GetWidth()) > 1 || std::abs(ih - m_viewport->GetHeight()) > 1)
-                    {
-                        m_viewport->Resize(iw, ih);
-                    }
-
-                    int vx = static_cast<int>(std::floor(fbClickX - static_cast<float>(rx)));
-                    int vy = static_cast<int>(std::floor(fbClickY - static_cast<float>(ry)));
-
-                    vx = std::max(0, std::min(vx, m_viewport->GetWidth() - 1));
-                    vy = std::max(0, std::min(vy, m_viewport->GetHeight() - 1));
-
-                    LOG_INFO("[Editor] Viewport click at ({}, {}) in viewport coords ({}, {})", fbClickX, fbClickY, vx, vy);
-                    EntityID picked = m_viewport->PickEntityAt(vx, vy);
-                    LOG_INFO("[Editor] PickEntityAt returned entity {}", static_cast<uint32_t>(picked));
-                    PickEntity(picked);
-                    return true;
-                }
-            }
+            return true;
         }
     }
 
@@ -2092,6 +1993,315 @@ bool Editor::HandleUIClick(float x, float y, int button)
     bool result = m_htmlRenderer->HandleClickEvent(x, y, button);
     LOG_INFO("[Editor] HandleUIClick: HandleClickEvent returned {}", result);
     return result;
+}
+
+std::optional<glm::ivec2> Editor::ToViewport(const glm::vec2 &at)
+{
+    auto state = m_reactiveUI->GetLuaState();
+    if (!m_viewport || !m_windowManager->HasWindow() || IsOverlayOpen() || !IsSceneViewOpen() ||
+        state->GetValue("data.resizing.active").as<bool>())
+    {
+        return std::nullopt;
+    }
+    int x = 0, y = 0, width = 0, height = 0;
+    if (!m_htmlRenderer->TryFindInteractiveElementBoundsByHandler("click", "onViewportClick($event)", x, y, width, height) ||
+        width <= 0 || height <= 0)
+    {
+        return std::nullopt;
+    }
+    m_viewportRectValid = true;
+    m_viewportRectX = x;
+    m_viewportRectY = y;
+    m_viewportRectW = width;
+    m_viewportRectH = height;
+
+    const glm::ivec2 framebuffer = m_windowManager->GetFramebufferSize();
+    x = std::clamp(x, 0, framebuffer.x - 1);
+    y = std::clamp(y, 0, framebuffer.y - 1);
+    width = std::clamp(width, 1, framebuffer.x - x);
+    height = std::clamp(height, 1, framebuffer.y - y);
+    const glm::ivec2 inside = glm::ivec2(glm::floor(at * m_windowManager->GetPixelRatio())) - glm::ivec2(x, y);
+    if (inside.x < 0 || inside.y < 0 || inside.x >= width || inside.y >= height)
+    {
+        return std::nullopt;
+    }
+    // Picking draws at the viewport's size, which may lag a frame behind the page's.
+    if (std::abs(width - m_viewport->GetWidth()) > 1 || std::abs(height - m_viewport->GetHeight()) > 1)
+    {
+        m_viewport->Resize(width, height);
+    }
+    return glm::min(inside, glm::ivec2(m_viewport->GetWidth(), m_viewport->GetHeight()) - 1);
+}
+
+bool Editor::HandleViewDrag(const InputEvent &event)
+{
+    if (event.type == InputTypes::MouseButton)
+    {
+        const auto mouse = std::get<glm::vec4>(event.input);
+        const glm::vec2 at(mouse);
+        const int button = static_cast<int>(mouse.z);
+        if (static_cast<int>(mouse.w) == InputActions::Release)
+        {
+            if (m_objectDrag && button == MouseButtons::Left)
+            {
+                ApplyObjectDrag();
+                EndObjectDrag();
+                return true;
+            }
+            if (!m_viewDrag || m_viewDrag->button != button)
+            {
+                return false;
+            }
+            const bool clickedNothing = m_viewDrag->onNothing && !m_viewDrag->moved;
+            m_viewDrag.reset();
+            if (clickedNothing)
+            {
+                PickEntity(ENTITY_NULL);
+            }
+            return true;
+        }
+        if (m_viewDrag || m_objectDrag || !ToViewport(at))
+        {
+            return false;
+        }
+        if (!m_focusedInputField.empty())
+        {
+            m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
+        }
+        if (button == MouseButtons::Left && (event.mods & (InputMods::Shift | InputMods::Alt)) == 0 && GrabObject(at))
+        {
+            return true;
+        }
+        m_viewDrag = ViewDrag{button, button != MouseButtons::Left || (event.mods & InputMods::Shift) != 0, at, at,
+                              m_view->Ahead(GetViewTarget())};
+        return true;
+    }
+    if (event.type == InputTypes::Cursor && m_objectDrag)
+    {
+        const auto at = std::get<glm::vec2>(event.input);
+        if (m_objectDrag->moved || glm::distance(at, m_objectDrag->start) >= kStill)
+        {
+            m_objectDrag->next = at;
+        }
+    }
+    if (event.type == InputTypes::Cursor && m_viewDrag)
+    {
+        const auto at = std::get<glm::vec2>(event.input);
+        if (!m_viewDrag->moved && glm::distance(at, m_viewDrag->start) < kStill)
+        {
+            return false;
+        }
+        const glm::vec2 moved = at - m_viewDrag->last;
+        m_viewDrag->moved = true;
+        m_viewDrag->last = at;
+        if (m_viewDrag->slides)
+        {
+            m_view->Slide(moved, m_viewDrag->ahead,
+                          static_cast<float>(m_viewport->GetHeight()) / m_windowManager->GetPixelRatio());
+        }
+        else
+        {
+            m_view->Turn(moved, m_viewDrag->ahead);
+        }
+        ShowViewMoved();
+    }
+    return false;
+}
+
+GizmoView Editor::GetGizmoView() const
+{
+    return {*m_camera, glm::vec2(m_viewport->GetWidth(), m_viewport->GetHeight()) / m_windowManager->GetPixelRatio()};
+}
+
+glm::vec2 Editor::InView(const glm::vec2 &at) const
+{
+    return at - glm::vec2(m_viewportRectX, m_viewportRectY) / m_windowManager->GetPixelRatio();
+}
+
+std::optional<ObjectPlace> Editor::GetSelectedPlace()
+{
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    if (selected == m_authoredEntities.end())
+    {
+        return std::nullopt;
+    }
+    const std::pair current(m_selectedEntityId, m_sceneSession.GetRevision());
+    if (m_selectedPlace && m_selectedPlaceOf == current)
+    {
+        return m_selectedPlace;
+    }
+    const auto read = [&](const char *group)
+    {
+        const auto values = m_sceneSession.GetTransform(selected->second, group);
+        return glm::dvec3(values[0], values[1], values[2]);
+    };
+    m_selectedPlaceOf = current;
+    m_selectedPlace = ObjectPlace{read("pos"), read("rotation")};
+    return m_selectedPlace;
+}
+
+bool Editor::GrabObject(const glm::vec2 &at)
+{
+    const auto place = GetSelectedPlace();
+    if (!place)
+    {
+        return false;
+    }
+    const GizmoView view = GetGizmoView();
+    std::optional<glm::vec3> held;
+    auto handle = TransformGizmo(view, *place).HandleAt(InView(at));
+    if (!handle)
+    {
+        const auto pixel = ToViewport(at);
+        const EntityID picked = pixel ? m_viewport->PickEntityAt(pixel->x, pixel->y) : ENTITY_NULL;
+        if (picked == ENTITY_NULL || GetAuthoredEntity(picked) != m_selectedEntityId)
+        {
+            return false;
+        }
+        handle = GizmoHandle{};
+        if (picked != m_selectedEntityId)
+        {
+            held = m_viewport->GetEntityBall(picked).center;
+        }
+    }
+    m_objectDrag = ObjectDrag{TransformDrag(view, *place, *handle, InView(at), held), at};
+    return true;
+}
+
+void Editor::ApplyObjectDrag()
+{
+    if (!m_objectDrag || !m_objectDrag->next)
+    {
+        return;
+    }
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    if (selected == m_authoredEntities.end())
+    {
+        m_objectDrag.reset();
+        return;
+    }
+    const ObjectPlace place = m_objectDrag->drag.MoveTo(InView(*m_objectDrag->next));
+    m_objectDrag->next.reset();
+    const bool turns = m_objectDrag->drag.GetHandle().kind == GizmoHandle::Kind::Turn;
+    const glm::dvec3 &values = turns ? place.degrees : place.position;
+    const uint64_t before = m_sceneSession.GetRevision();
+    m_sceneSession.SetTransform(selected->second, turns ? "rotation" : "pos", {values.x, values.y, values.z});
+    m_objectDrag->moved = m_objectDrag->moved || m_sceneSession.GetRevision() != before;
+    SyncAuthoredPosition(selected->second);
+}
+
+void Editor::EndObjectDrag()
+{
+    m_objectDrag.reset();
+    m_sceneSession.EndEditGroup();
+}
+
+void Editor::ShowHandles()
+{
+    std::vector<ScreenLine> lines;
+    if (const auto place = GetSelectedPlace())
+    {
+        const TransformGizmo gizmo(GetGizmoView(), *place);
+        std::optional<GizmoHandle> lit;
+        if (m_objectDrag)
+        {
+            lit = m_objectDrag->drag.GetHandle();
+        }
+        else if (!m_viewDrag && ToViewport(m_cursor))
+        {
+            lit = gizmo.HandleAt(InView(m_cursor));
+        }
+        lines = gizmo.Draw(lit);
+    }
+    m_viewport->SetLines(std::move(lines));
+}
+
+std::vector<EntityID> Editor::GetShownParts(EntityID authored) const
+{
+    std::vector<EntityID> parts = m_scriptPreview.GetCreated(m_registry->GetEntityName(authored));
+    if (m_registry->HasComponent<RenderComponent>(authored))
+    {
+        parts.push_back(authored);
+    }
+    return parts;
+}
+
+SceneViewport::Ball Editor::GetSelectedBall() const
+{
+    std::vector<SceneViewport::Ball> balls;
+    glm::vec3 least(std::numeric_limits<float>::max());
+    glm::vec3 most(-least);
+    for (const EntityID id : GetShownParts(m_selectedEntityId))
+    {
+        balls.push_back(m_viewport->GetEntityBall(id));
+        least = glm::min(least, balls.back().center);
+        most = glm::max(most, balls.back().center);
+    }
+    if (balls.empty())
+    {
+        return m_viewport->GetEntityBall(m_selectedEntityId);
+    }
+    SceneViewport::Ball around{(least + most) / 2.0f, 0.0f};
+    for (const auto &ball : balls)
+    {
+        around.radius = std::max(around.radius, glm::distance(around.center, ball.center) + ball.radius);
+    }
+    return around;
+}
+
+glm::vec3 Editor::GetViewTarget() const
+{
+    if (m_selectedEntityId != ENTITY_NULL)
+    {
+        return GetSelectedBall().center;
+    }
+    // Where most of what the scene shows is: the median, which a few far things such as flying shapes don't pull away.
+    std::array<std::vector<float>, 3> places;
+    for (const auto &[authored, name] : m_authoredEntities)
+    {
+        for (const EntityID id : GetShownParts(authored))
+        {
+            const glm::vec3 center = m_viewport->GetEntityBall(id).center;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                places[axis].push_back(center[axis]);
+            }
+        }
+    }
+    glm::vec3 target(0.0f);
+    for (int axis = 0; axis < 3 && !places[axis].empty(); ++axis)
+    {
+        const auto middle = places[axis].begin() + places[axis].size() / 2;
+        std::nth_element(places[axis].begin(), middle, places[axis].end());
+        target[axis] = *middle;
+    }
+    return target;
+}
+
+void Editor::LookAtSelected()
+{
+    if (m_selectedEntityId != ENTITY_NULL)
+    {
+        const auto ball = GetSelectedBall();
+        m_view->LookAt(ball.center, ball.radius);
+        ShowViewMoved();
+    }
+}
+
+void Editor::ResetView()
+{
+    m_view->Reset();
+    ShowViewMoved();
+}
+
+void Editor::ShowViewMoved()
+{
+    auto state = m_reactiveUI->GetLuaState();
+    if (state->GetValue("data.viewMoved").as<bool>() == m_view->IsHome())
+    {
+        state->SetValue("data.viewMoved", !m_view->IsHome());
+        state->MarkDirty();
+    }
 }
 
 void Editor::InitializeUIEditor()
@@ -2470,31 +2680,7 @@ bool Editor::ApplySceneOperation(const std::function<bool(const SceneSession::Pr
                     const auto id = m_registry->RegisterEntity(name);
                     staged[id] = name;
                     names[name] = id;
-                    auto &transform = m_registry->GetComponent<Transform>(id);
-                    const auto authored = object["transform"];
-                    if (authored)
-                    {
-                        const char *axes[] = {"x", "y", "z"};
-                        const char *colors[] = {"r", "g", "b", "a"};
-                        for (int i = 0; i < 3; ++i)
-                        {
-                            if (authored["pos"] && authored["pos"][axes[i]])
-                            {
-                                transform.Pos[i] = authored["pos"][axes[i]].as<float>();
-                            }
-                            if (authored["scale"] && authored["scale"][axes[i]])
-                            {
-                                transform.Scale[i] = authored["scale"][axes[i]].as<float>();
-                            }
-                        }
-                        for (int i = 0; i < 4; ++i)
-                        {
-                            if (authored["color"] && authored["color"][colors[i]])
-                            {
-                                transform.Color[i] = authored["color"][colors[i]].as<float>();
-                            }
-                        }
-                    }
+                    SceneTransform::Read(object["transform"], m_registry->GetComponent<Transform>(id));
                 }
                 for (const auto &object : scene["scene"]["objects"])
                 {
@@ -2576,10 +2762,31 @@ bool Editor::StepSceneHistory(bool redo)
     // Keep the same object selected when it still exists after the step.
     const auto selected = m_authoredEntities.find(m_selectedEntityId);
     const std::string selectedName = selected != m_authoredEntities.end() ? selected->second : std::string();
+    std::set<std::string> before;
+    for (const auto &[id, name] : m_authoredEntities)
+    {
+        before.insert(name);
+    }
     const bool stepped = ApplySceneOperation([&](const SceneSession::PreparePreview &prepare)
     {
         return redo ? m_sceneSession.Redo(prepare) : m_sceneSession.Undo(prepare);
     }, selectedName);
+    if (stepped && m_selectedEntityId == ENTITY_NULL)
+    {
+        // The step brought back a deleted object, or an older name of the selected one.
+        std::vector<EntityID> appeared;
+        for (const auto &[id, name] : m_authoredEntities)
+        {
+            if (before.count(name) == 0)
+            {
+                appeared.push_back(id);
+            }
+        }
+        if (appeared.size() == 1)
+        {
+            SelectEntity(appeared.front());
+        }
+    }
     if (stepped && !m_focusedInputField.empty())
     {
         // The focused field's text no longer matches the restored scene.
@@ -2642,6 +2849,49 @@ void Editor::AddSceneObject()
     }
 }
 
+void Editor::DeleteSelectedObject()
+{
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    if (selected == m_authoredEntities.end())
+    {
+        return;
+    }
+    const std::string name = selected->second;
+    m_sceneSession.DiscardInvalidTransformDrafts(name);
+    ApplySceneOperation([&](const SceneSession::PreparePreview &prepare)
+    {
+        return m_sceneSession.RemoveObject(name, prepare);
+    });
+}
+
+void Editor::EditObjectName()
+{
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    if (selected != m_authoredEntities.end())
+    {
+        auto state = m_reactiveUI->GetLuaState();
+        state->SetValue("data.inspectorTab", "object");
+        state->SetValue("data.scene.error", ""); // An older one would look like the new name's.
+        state->SetValue("data.objectName", selected->second);
+        m_reactiveUI->DispatchEvent("click", "focusInput('data.objectName')", {});
+    }
+}
+
+bool Editor::ApplyObjectName()
+{
+    const auto selected = m_authoredEntities.find(m_selectedEntityId);
+    if (selected == m_authoredEntities.end())
+    {
+        return true;
+    }
+    const std::string name = selected->second;
+    const auto typed = m_reactiveUI->GetLuaState()->GetValue("data.objectName").as<std::string>();
+    return name == typed || ApplySceneOperation([&](const SceneSession::PreparePreview &prepare)
+    {
+        return m_sceneSession.RenameObject(name, typed, prepare);
+    }, typed);
+}
+
 void Editor::AssignSceneComponent(bool luaScript)
 {
     auto state = m_reactiveUI->GetLuaState();
@@ -2671,11 +2921,11 @@ void Editor::AssignSceneComponent(bool luaScript)
 void Editor::SaveSceneDocument(bool saveAs)
 {
     auto state = m_reactiveUI->GetLuaState();
-    if (m_focusedInputField == "data.controls.text")
+    if (m_focusedInputField == "data.controls.text" || m_focusedInputField == "data.objectName")
     {
-        if (!ApplyControlText())
+        if (!ApplyTypedText())
         {
-            return; // The setting being typed isn't valid; its error shows.
+            return; // What is being typed isn't valid; its error shows.
         }
         m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
     }
@@ -2742,6 +2992,17 @@ void Editor::ToggleSceneCapability(const std::string &name)
     UpdateSceneStatus();
 }
 
+bool Editor::SelectGameConfig()
+{
+    const auto shown = m_reactiveUI->GetLuaState()->GetValue("data.play.configPath");
+    const std::string path = shown.is<std::string>() ? shown.as<std::string>() : "";
+    if (!path.empty() && path == m_playSession.GetConfigPath())
+    {
+        return true; // Start() reads it again.
+    }
+    return m_playSession.SelectConfig(conf.ResourcePath, path);
+}
+
 void Editor::UpdatePlayStatus()
 {
     if (!m_reactiveUI || !m_reactiveUI->GetLuaState()) return;
@@ -2756,10 +3017,21 @@ void Editor::UpdatePlayStatus()
     }
 }
 
-bool Editor::IsEffectsTabOpen() const
+bool Editor::IsObjectShown() const
+{
+    return m_selectedEntityId != ENTITY_NULL && !IsEffectsTabOpen() && !IsLightTabOpen() && IsSceneViewOpen();
+}
+
+bool Editor::IsSceneViewOpen() const
+{
+    const auto view = m_reactiveUI->GetLuaState()->GetValue("data.activeView");
+    return view.is<std::string>() && view.as<std::string>() == "scene";
+}
+
+std::string Editor::GetInspectorTab() const
 {
     const auto tab = m_reactiveUI->GetLuaState()->GetValue("data.inspectorTab");
-    return tab.is<std::string>() && tab.as<std::string>() == "effects";
+    return tab.is<std::string>() ? tab.as<std::string>() : "";
 }
 
 std::optional<size_t> Editor::GetSelectedEffect() const
@@ -2842,6 +3114,10 @@ std::vector<EditorSetting> Editor::GetShownSettings()
         return selected ? m_effectSettings.Get(m_sceneSession.GetEffects()[*selected], conf.ResourcePath)
                         : std::vector<EditorSetting>();
     }
+    if (IsLightTabOpen())
+    {
+        return LightSettings::Get(m_sceneSession.Snapshot(), RenderSystem::GetSkySun().has_value());
+    }
     const auto object = m_authoredEntities.find(m_selectedEntityId);
     return m_scriptPreview.GetSettings(object != m_authoredEntities.end() ? object->second : std::string());
 }
@@ -2857,6 +3133,10 @@ void Editor::UpdateControls()
         const auto effects = m_sceneSession.GetEffects();
         owner = selected ? "effect " + std::to_string(*selected) + " " + effects[*selected].name : "effects";
         problem = selected ? GetEffectError(effects[*selected]) : "";
+    }
+    else if (IsLightTabOpen())
+    {
+        owner = "light";
     }
     else if (const auto object = m_authoredEntities.find(m_selectedEntityId); object != m_authoredEntities.end())
     {
@@ -2948,6 +3228,17 @@ bool Editor::SetControl(const std::string &key, const std::optional<std::string>
         EditEffects(set, effect.value_or(0));
         return set;
     }
+    if (IsLightTabOpen())
+    {
+        const bool set = m_sceneSession.SetEnvironment(key, LightSettings::Change(m_sceneSession.Snapshot(), key, value));
+        if (set)
+        {
+            RenderSystem::SetEnvironment(SceneEnvironment::FromScene(m_sceneSession.Snapshot()));
+        }
+        UpdateSceneStatus();
+        UpdateControls();
+        return set;
+    }
     const auto selected = m_authoredEntities.find(m_selectedEntityId);
     if (selected == m_authoredEntities.end())
     {
@@ -3004,9 +3295,19 @@ bool Editor::ApplyControlText()
     return SetControl(control->key, *value);
 }
 
+bool Editor::ApplyTypedText()
+{
+    if (m_focusedInputField == "data.controls.text")
+    {
+        return ApplyControlText();
+    }
+    return m_focusedInputField != "data.objectName" || ApplyObjectName();
+}
+
 void Editor::PlaceCamera()
 {
-    m_viewport->GetCamera().transform.Pos = GetSceneCamera();
+    m_view->SetHome(GetSceneCamera());
+    ShowViewMoved();
 }
 
 void Editor::ShowScripts()

@@ -9,6 +9,7 @@
 
 #include "Camera.h"
 #include "controllers/Registry.h"
+#include "editor/ScreenLines.h"
 #include "editor/SelectionOutline.h"
 #include "systems/SceneTarget.h"
 
@@ -57,6 +58,9 @@ public:
 
     /// Set the selection outline's color and width (width in window points)
     void SetSelectionStyle(const SelectionOutlineStyle &style) { m_selectionStyle = style; }
+
+    /// Lines to draw over the scene from now on, such as the selected object's handles
+    void SetLines(std::vector<ScreenLine> lines) { m_lines = std::move(lines); }
 
     /// Samples per pixel for smooth edges, 0 for none (Config::AntiAliasing)
     void SetAntiAliasing(int samples) { m_samples = samples; }
@@ -115,6 +119,14 @@ public:
      * @note Uses an offscreen ID render pass into a pick buffer
      */
     EntityID PickEntityAt(int x, int y);
+
+    /// A ball around an entity's mesh in the world, or a small one where an entity without a mesh is
+    struct Ball
+    {
+        glm::vec3 center{0.0f};
+        float radius = 1.0f;
+    };
+    Ball GetEntityBall(EntityID entity) const;
 
 private:
     /**
@@ -175,5 +187,7 @@ private:
     std::vector<EntityID> m_selectedParts;      ///< Outlined with it
     SelectionOutline m_selectionOutline;        ///< Draws the selected entity's outline
     SelectionOutlineStyle m_selectionStyle;     ///< Outline color and width (window points)
+    ScreenLines m_screenLines;
+    std::vector<ScreenLine> m_lines;
     float m_pixelScale = 1.0f;                  ///< Framebuffer pixels per window point
 };

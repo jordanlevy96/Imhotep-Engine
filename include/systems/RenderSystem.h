@@ -9,6 +9,7 @@
 #include "components/RenderComponent.h"
 #include "components/Tween.h"
 #include "systems/SceneEnvironment.h"
+#include "systems/SkySun.h"
 
 #include <optional>
 #include <string>
@@ -49,6 +50,14 @@ public:
     static void Update(Camera *cam, float delta);
 
     /**
+     * @brief Why an object's shader can't show it, in words for the user, or empty if nothing is known to be wrong
+     *
+     * Finds shaders that still read their object's place or color as uniforms, which nothing sets.
+     * Update() logs it once per shader file.
+     */
+    static std::string FindShaderProblem(const RenderComponent &object);
+
+    /**
      * @brief Make the sun's shadow map. Without this call, or with size 0, nothing casts a shadow.
      * @param resourcePath Folder holding shaders/, ending in '/'
      * @param mapSize Width and height of the map in pixels (Config::ShadowMapSize)
@@ -83,6 +92,19 @@ public:
      * @note Scene loading calls this with the scene file's `environment` block
      */
     static void SetEnvironment(const SceneEnvironment &environment);
+
+    /**
+     * @brief Say where the sky's sun is, or that it has none
+     *
+     * Scripts call this through the Lua table SkySun. The light uses it if the environment's sunFollowsSky is on.
+     */
+    static void SetSkySun(const std::optional<SkySun> &sun);
+
+    /// What the last SetSkySun() set
+    static const std::optional<SkySun> &GetSkySun();
+
+    /// The way the sun's light travels in a picture taken with this camera
+    static glm::vec3 GetSunDirection(const Camera &cam);
 
 private:
     /**
