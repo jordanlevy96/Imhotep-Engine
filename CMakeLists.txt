@@ -365,6 +365,7 @@ set(IMHOTEP_EDITOR_SOURCES
     "src/editor/SceneViewport.cpp"
     "src/editor/EffectSettings.cpp"
     "src/editor/LightSettings.cpp"
+    "src/editor/PictureSettings.cpp"
     "src/editor/ScriptPreview.cpp"
     "src/editor/SettingControl.cpp"
     "src/editor/SelectionOutline.cpp"
@@ -590,6 +591,7 @@ if(IMHOTEP_BUILD_TESTS)
         "tests/ScriptPreviewTests.cpp"
         "src/editor/EffectSettings.cpp"
         "src/editor/LightSettings.cpp"
+        "src/editor/PictureSettings.cpp"
         "src/editor/ScriptPreview.cpp"
         "src/editor/SettingControl.cpp"
         "src/editor/SceneDocument.cpp"
@@ -796,6 +798,12 @@ if(IMHOTEP_BUILD_TESTS)
     imhotep_add_render_test(editor-selection
         TARGET imhotep-editor
         ARGS --render-capture @OUT_DIR@/editor.ppm --render-capture-select Cube1
+        CAPTURE_FILE editor.ppm)
+
+    # A selected picture: outline along its shape, and its settings.
+    imhotep_add_render_test(editor-picture
+        TARGET imhotep-editor
+        ARGS --scene ../res/scenes/tests/PicturesDemo.yaml --render-capture @OUT_DIR@/editor.ppm --render-capture-select Tower
         CAPTURE_FILE editor.ppm)
 
     # Lit shapes, turned 120 degrees: lighting that follows rotation, sun, color and smooth edges.

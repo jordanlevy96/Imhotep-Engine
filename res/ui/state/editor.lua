@@ -88,6 +88,7 @@ return {
             placedByScript = false, -- moving the selected object changes nothing in the scene view
             shaderProblem = "",   -- why the selected object draws nothing
             model = "",
+            picture = "",
             luaShader = "",
             luaModel = "",
             assignmentMode = "mesh",
@@ -123,6 +124,8 @@ return {
             text = "",         -- what is typed so far
             error = ""
         },
+        -- Files that the Picture tab offers, filled by Editor::UpdatePictureChoices.
+        pictures = { files = {}, more = 0 },
         entities = {},
         visibleEntities = {},  -- entities from firstEntity + 1 on (the mouse wheel moves it)
         firstEntity = 0,

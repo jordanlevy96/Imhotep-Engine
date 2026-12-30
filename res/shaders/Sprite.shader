@@ -32,6 +32,7 @@ flat in float frame;
 flat in int sheet;
 
 uniform sampler2DArray sheets[8]; // SpritePlan::MaxSheets
+uniform bool onlyShape;           // In the plain tint, for clicks and outlines
 
 out vec4 FragColor;
 
@@ -53,5 +54,10 @@ vec4 Picture(vec3 at, vec2 across, vec2 down)
 
 void main()
 {
-    FragColor = Picture(vec3(uv, frame), dFdx(uv), dFdy(uv)) * tint;
+    vec4 color = Picture(vec3(uv, frame), dFdx(uv), dFdy(uv));
+    if (onlyShape && color.a < 0.25)
+    {
+        discard;
+    }
+    FragColor = onlyShape ? tint : color * tint;
 }

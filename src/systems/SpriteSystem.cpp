@@ -5,7 +5,6 @@
 #include "controllers/Registry.h"
 #include "controllers/ResourceManager.h"
 #include "systems/InstanceBuffer.h"
-#include "systems/SpritePlan.h"
 #include "util/SpriteSheet.h"
 
 #include <glad/glad.h>
@@ -36,6 +35,25 @@ namespace
     });
     std::shared_ptr<Shader> shader;
     std::shared_ptr<Mesh> square;
+
+    /// The camera's sides, which standing pictures share
+    struct View
+    {
+        glm::mat4 matrix;
+        glm::vec3 right;
+        glm::vec3 up;
+
+        explicit View(const Camera &cam)
+            : matrix(glm::lookAt(cam.transform.Pos, cam.transform.Pos + cam.front, cam.up)),
+              right(matrix[0][0], matrix[1][0], matrix[2][0]), up(matrix[0][1], matrix[1][1], matrix[2][1])
+        {
+        }
+    };
+
+    SpriteQuad PlaceSprite(const Sprite &sprite, const glm::mat4 &world, const View &view)
+    {
+        return SpriteQuad::Place(sprite.settings, sprite.sheet->GetFrameSize(), world, view.right, view.up);
+    }
 }
 
 void Sprite::Play(int frame, int frames, float fps, bool loop)
@@ -77,7 +95,18 @@ double SpriteSystem::GetClock()
     return gameSeconds;
 }
 
-void SpriteSystem::Draw(const Camera &cam)
+SpriteQuad SpriteSystem::GetQuad(EntityID entity, const Camera &cam)
+{
+    Registry &registry = Registry::GetInstance();
+    return PlaceSprite(registry.GetComponent<Sprite>(entity), registry.GetComponent<WorldTransform>(entity).matrix, View(cam));
+}
+
+void SpriteSystem::DrawShapes(const Camera &cam, const std::function<std::optional<glm::vec4>(EntityID)> &colorOf)
+{
+    DrawAll(cam, &colorOf);
+}
+
+void SpriteSystem::DrawAll(const Camera &cam, const std::function<std::optional<glm::vec4>(EntityID)> *colorOf)
 {
     Registry &registry = Registry::GetInstance();
     if (registry.GetComponentSet<Sprite>().Size() == 0)
@@ -94,16 +123,23 @@ void SpriteSystem::Draw(const Camera &cam)
     unsorted.clear();
 
     const glm::vec3 &eye = cam.transform.Pos;
-    const glm::mat4 view = glm::lookAt(eye, eye + cam.front, cam.up);
-    const glm::vec3 right(view[0][0], view[1][0], view[2][0]);
-    const glm::vec3 up(view[0][1], view[1][1], view[2][1]);
+    const View view(cam);
     registry.ForEach<Sprite>([&](EntityID id, Sprite &sprite)
     {
         const glm::mat4 &world = registry.GetComponent<WorldTransform>(id).matrix;
-        const glm::vec4 &color = registry.GetComponent<Transform>(id).Color;
+        glm::vec4 color = registry.GetComponent<Transform>(id).Color;
+        if (colorOf)
+        {
+            const auto plain = (*colorOf)(id);
+            if (!plain)
+            {
+                return;
+            }
+            color = *plain;
+        }
         const SpriteSettings &settings = sprite.settings;
         items.push_back({sprite.sheet.get(), settings.layer, settings.facing, glm::dot(glm::vec3(world[3]) - eye, cam.front)});
-        unsorted.push_back({SpriteQuad::Place(settings, sprite.sheet->GetFrameSize(), world, right, up),
+        unsorted.push_back({PlaceSprite(sprite, world, view),
                             glm::vec4(glm::vec3(color) * color.a, color.a), // As the sheet's own colors
                             glm::vec2(settings.FrameAt(gameSeconds - sprite.startedAt), 0.0f)});
     });
@@ -121,16 +157,14 @@ void SpriteSystem::Draw(const Camera &cam)
     buffer.Upload(sorted.data(), sorted.size());
 
     shader->Use();
-    shader->SetMat4("worldToScreen", cam.Projection * view);
+    shader->SetMat4("worldToScreen", cam.Projection * view.matrix);
+    shader->SetBool("onlyShape", colorOf != nullptr);
     for (int i = 0; i < static_cast<int>(SpritePlan::MaxSheets); ++i)
     {
         shader->SetInt("sheets[" + std::to_string(i) + "]", FIRST_UNIT + i);
     }
 
     // Tested against the 3D objects, but not against each other. The offset keeps what lies on a floor in front of it.
-    const GLboolean blended = glIsEnabled(GL_BLEND);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(-1.0f, -1.0f);
@@ -145,13 +179,21 @@ void SpriteSystem::Draw(const Camera &cam)
     }
     glDisable(GL_POLYGON_OFFSET_FILL);
     glDepthMask(GL_TRUE);
+    glActiveTexture(GL_TEXTURE0);
+    glUseProgram(0);
+}
+
+void SpriteSystem::Draw(const Camera &cam)
+{
+    const GLboolean blended = glIsEnabled(GL_BLEND);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    DrawAll(cam, nullptr);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     if (!blended)
     {
         glDisable(GL_BLEND);
     }
-    glActiveTexture(GL_TEXTURE0);
-    glUseProgram(0);
 }
 
 void SpriteSystem::Shutdown()
