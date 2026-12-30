@@ -118,6 +118,12 @@ namespace imhotep::gridsim
         /// The piece on a tile, or NoPiece.
         PieceID At(TilePos at) const { return m_tiles.Get(at); }
         const Piece &Get(PieceID id) const { return m_pieces[id]; }
+        /// True if someone who walks can't be on the tile: a miner or chest stands there, or it is off the grid.
+        bool IsInTheWay(TilePos at) const
+        {
+            const PieceID id = At(at);
+            return id == NoPiece ? !m_tiles.Contains(at) : !IsBelt(id);
+        }
         Deposit DepositAt(TilePos at) const { return m_deposits.Get(at); }
 
         /** @name Chests

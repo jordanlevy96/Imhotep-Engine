@@ -38,6 +38,7 @@
 
 #include "controllers/WindowManager.h"
 #include "util/PathResolver.h"
+#include "util/ScreenToGround.h"
 #ifdef IMHOTEP_GRIDSIM
 #include "gridsim/GridSimLua.h"
 #endif
@@ -430,7 +431,9 @@ namespace LuaBindings
         lua.new_usertype<WindowManager>("Window",
                                         "CloseWindow", &WindowManager::CloseWindow,
                                         "GetSize", &WindowManager::GetSize,
-                                        "IsKeyPressed", &WindowManager::IsKeyPressed);
+                                        "IsKeyPressed", &WindowManager::IsKeyPressed,
+                                        "IsMousePressed", &WindowManager::IsMousePressed,
+                                        "GetCursor", &WindowManager::GetCursor);
 
         lua.new_usertype<Registry>("Registry",
                                    "GetInstance", &Registry::GetInstance,
@@ -572,6 +575,22 @@ namespace LuaBindings
                 return glm::vec3(1.0f, 0.0f, 0.0f);
             }
             return right / len; });
+
+        // What a point of the window (as in CLICK and CURSOR events) shows of the ground at a height: its x and z,
+        // or nil where there is no ground.
+        lua.set_function("GetGroundPoint", [](float cursorX, float cursorY, sol::optional<float> height)
+                             -> std::tuple<sol::optional<float>, sol::optional<float>>
+                         {
+            const Game &game = Game::GetInstance();
+            if (!game.cam || !game.windowManager) {
+                return {};
+            }
+            const auto point = PointOnGround(*game.cam, glm::vec2(cursorX, cursorY), game.windowManager->GetSize(),
+                                             height.value_or(0.0f));
+            if (!point) {
+                return {};
+            }
+            return {point->x, point->z}; });
 
         // Compute a spawn position relative to the current camera orientation.
         // distance: along camera.front, lateral: along camera.right, vertical: along +Y, baseYOffset: applied to vertical.

@@ -1,5 +1,6 @@
 /** @file GridSimLua.cpp Machine files in Lua, and the GridSim type for scripts. */
 #include "gridsim/GridSimLua.h"
+#include "gridsim/GridWalker.h"
 
 #include <algorithm>
 #include <cmath>
@@ -337,8 +338,83 @@ namespace imhotep::gridsim
         }
     }
 
+    namespace
+    {
+        GridWalker &WalkerFrom(const sol::object &self)
+        {
+            if (!self.is<GridWalker>())
+            {
+                Fail("call it with a colon, like walker:Walk(...)");
+            }
+            return self.as<GridWalker &>();
+        }
+
+        /// A length or place in tiles, as a whole number of units.
+        int Units(const sol::object &tiles, const std::string &what)
+        {
+            const double units = Number(tiles, what) * TileUnits;
+            if (!(std::abs(units) <= 1e8))
+            {
+                Fail(what + " is too large");
+            }
+            return static_cast<int>(std::lround(units));
+        }
+
+        void RegisterWalker(sol::state_view lua)
+        {
+            using Object = sol::object;
+            auto type = lua.new_usertype<GridWalker>("GridWalker", sol::no_constructor);
+            type["new"] = sol::factories(
+                [](Object x, Object y, Object size)
+                {
+                    const int side = Units(size, "the size");
+                    if (side < 2 || side > 100 * TileUnits)
+                    {
+                        Fail("the size must be more than 0, and at most 100 tiles");
+                    }
+                    // An even number has a middle.
+                    return std::make_shared<GridWalker>(GridWalker{Units(x, "x"), Units(y, "y"), side / 2 * 2});
+                });
+            type["GetPosition"] = [](Object self)
+            {
+                const GridWalker &walker = WalkerFrom(self);
+                return std::make_tuple(static_cast<double>(walker.x) / TileUnits,
+                                       static_cast<double>(walker.y) / TileUnits);
+            };
+            type["SetPosition"] = [](Object self, Object x, Object y)
+            {
+                GridWalker &walker = WalkerFrom(self);
+                walker.x = Units(x, "x");
+                walker.y = Units(y, "y");
+            };
+            type["Walk"] = [](Object self, Object sim, Object wayX, Object wayY, Object speed)
+            {
+                GridWalker &walker = WalkerFrom(self);
+                const double x = Number(wayX, "the way along x");
+                const double y = Number(wayY, "the way along y");
+                const double length = std::hypot(x, y);
+                const double step = Number(speed, "the speed (tiles a second)") * TileUnits / StepsPerSecond;
+                if (!(length > 0.0) || !(step > 0.0 && step <= 100.0 * TileUnits))
+                {
+                    return false;
+                }
+                return walker.Move(Self(sim), static_cast<int>(std::lround(x / length * step)),
+                                   static_cast<int>(std::lround(y / length * step)));
+            };
+            type["IsOn"] = [](Object self, Object x, Object y, Object width, Object height)
+            {
+                return WalkerFrom(self).IsOn(Tile(x, y), Tile(width, height));
+            };
+            type["Reaches"] = [](Object self, Object x, Object y, Object width, Object height, Object reach)
+            {
+                return WalkerFrom(self).Reaches(Tile(x, y), Tile(width, height), Units(reach, "the reach"));
+            };
+        }
+    } // namespace
+
     void RegisterGridSim(sol::state_view lua)
     {
+        RegisterWalker(lua);
         using Object = sol::object;
         auto grid = lua.new_usertype<GridSim>("GridSim", sol::no_constructor);
         grid["new"] = sol::factories(&Create);
@@ -395,6 +471,34 @@ namespace imhotep::gridsim
             std::vector<ItemStack> left;
             const EditResult result = sim.Remove(Tile(x, y), left);
             return Answer(sim, result, left, state);
+        };
+
+        grid["SizeOf"] = [](Object self, Object piece, Object turn)
+        {
+            const PieceType &pieceType = Self(self).Types().Piece(PieceFrom(Self(self), piece));
+            const TilePos size = FootprintSize(pieceType, TurnFrom(turn));
+            return std::make_tuple(size.x, size.y);
+        };
+        grid["OutletOf"] = [](Object self, Object piece, Object x, Object y,
+                              Object turn) -> std::tuple<sol::optional<int>, sol::optional<int>>
+        {
+            const PieceType &pieceType = Self(self).Types().Piece(PieceFrom(Self(self), piece));
+            if (pieceType.kind != PieceKind::Miner)
+            {
+                return {};
+            }
+            const TilePos outlet = Tile(x, y) + TurnedTile(pieceType, pieceType.outlet, TurnFrom(turn));
+            return {outlet.x, outlet.y};
+        };
+        grid["KindOf"] = [](Object self, Object piece)
+        {
+            constexpr const char *names[] = {"belt", "miner", "chest"};
+            const PieceType &pieceType = Self(self).Types().Piece(PieceFrom(Self(self), piece));
+            return std::string(names[static_cast<int>(pieceType.kind)]);
+        };
+        grid["IsInTheWay"] = [](Object self, Object x, Object y)
+        {
+            return Self(self).IsInTheWay(Tile(x, y));
         };
 
         grid["At"] = [](Object self, Object x, Object y, sol::this_state state) -> sol::object

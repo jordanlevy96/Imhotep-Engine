@@ -414,6 +414,7 @@ if(IMHOTEP_BUILD_GRIDSIM)
         "src/gridsim/GridSim.cpp"
         "src/gridsim/GridSimEdit.cpp"
         "src/gridsim/GridSimSave.cpp"
+        "src/gridsim/GridWalker.cpp"
     )
     target_include_directories(imhotep_gridsim PUBLIC include)
 
@@ -564,6 +565,10 @@ if(IMHOTEP_BUILD_TESTS)
         set_tests_properties(engine.crash-handler PROPERTIES TIMEOUT 30)
     endif()
 
+    add_executable(imhotep-screen-to-ground-tests "tests/ScreenToGroundTests.cpp")
+    target_link_libraries(imhotep-screen-to-ground-tests PRIVATE imhotep_test_support core)
+    add_test(NAME engine.screen-to-ground COMMAND imhotep-screen-to-ground-tests)
+
     add_executable(imhotep-scenario-input-tests "tests/ScenarioInputTests.cpp")
     target_link_libraries(imhotep-scenario-input-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.scenario-input COMMAND imhotep-scenario-input-tests)
@@ -591,11 +596,12 @@ if(IMHOTEP_BUILD_TESTS)
     add_test(NAME engine.sparse-set COMMAND imhotep-sparse-set-tests)
 
     if(IMHOTEP_BUILD_GRIDSIM)
-        add_executable(imhotep-gridsim-tests "tests/BeltLineTests.cpp" "tests/GridSimTests.cpp")
+        add_executable(imhotep-gridsim-tests "tests/BeltLineTests.cpp" "tests/GridSimTests.cpp" "tests/GridWalkerTests.cpp")
         target_link_libraries(imhotep-gridsim-tests PRIVATE imhotep_test_support imhotep_gridsim)
         add_test(NAME engine.gridsim COMMAND imhotep-gridsim-tests)
         add_executable(imhotep-gridsim-lua-tests "tests/GridSimLuaTests.cpp")
         target_link_libraries(imhotep-gridsim-lua-tests PRIVATE imhotep_test_support imhotep_gridsim_lua)
+        target_compile_definitions(imhotep-gridsim-lua-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
         add_test(NAME engine.gridsim-lua COMMAND imhotep-gridsim-lua-tests)
         if(Python3_Interpreter_FOUND)
             add_test(NAME perf.grid-bench-cli
@@ -884,6 +890,17 @@ if(IMHOTEP_BUILD_TESTS)
             TARGET imhotep
             ARGS --config ../res/conf/grid_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 240
             CAPTURE_FILE demo.png)
+
+        # The same demo played with test keys and a test mouse.
+        add_executable(imhotep-grid-demo-tests "tests/GridDemoTests.cpp")
+        target_link_libraries(imhotep-grid-demo-tests PRIVATE imhotep_test_support core imhotep_gridsim_lua)
+        add_test(NAME render.grid-demo-controls COMMAND imhotep-grid-demo-tests)
+        set_tests_properties(render.grid-demo-controls PROPERTIES
+            LABELS render TIMEOUT 60 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+        if(NOT APPLE AND NOT WIN32)
+            set_tests_properties(render.grid-demo-controls PROPERTIES
+                ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+        endif()
     endif()
 
     # The presets Neon glow and Old TV, on a scene that is only shapes. Game and editor.
