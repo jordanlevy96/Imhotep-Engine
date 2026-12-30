@@ -70,7 +70,7 @@ return {
             configPath = "games/vaporqube/conf/settings.yaml",
             selectedConfig = "",
             running = false,
-            status = "Select an existing game configuration."
+            status = "Play Saved Scene runs the saved scene with the configuration above."
         },
         scene = {
             name = "Scene",
@@ -80,6 +80,7 @@ return {
             objectName = "",
             script = "",
             shader = "",
+            shaderProblem = "",   -- why the selected object draws nothing
             model = "",
             luaShader = "",
             luaModel = "",

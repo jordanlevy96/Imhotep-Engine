@@ -8,7 +8,7 @@ The editor loads `res/conf/editor_settings.yaml` and opens a saved scene through
 
 The Scene view can create, open, and save scene YAML. It supports adding, renaming and deleting objects, editing position, rotation and scale, assigning render components or Lua scripts, changing script settings, configuring scene modules and capabilities, and saving a scene to a selected path. The editor keeps edits in a scene session and reports validation and save errors in its UI.
 
-The Game view can select an existing game configuration and play the saved scene in a separate process. The editor tracks and stops the process it starts. Runtime gameplay uses its own registry and Lua state; unsaved editor changes do not become the runtime scene.
+The Game view plays the saved scene in a separate process, with the game configuration in its box. **Use Configuration** only checks that file. The editor tracks and stops the process it starts. Runtime gameplay uses its own registry and Lua state; unsaved editor changes do not become the runtime scene.
 
 `imhotep-editor --scene <file.yaml>` opens that scene at the start.
 
@@ -63,7 +63,19 @@ An object whose Lua script lists its settings gets a Settings tab in the inspect
 
 The scene view shows sky and ground, because their scripts ask for it with `editorPreview`. It shows nothing else that scripts add when the game runs, such as VaporQube's playing field and flying shapes. The light, exposure and other `environment` settings have no controls yet, apart from the [screen effects](#screen-effects).
 
-Saving rewrites the scene file, which loses its comments.
+## Saving
+
+Save changes only the lines of the scene file that you edited. Comments, order, quotes and spacing stay, and a save without edits leaves the file as it was. MCP edit sessions save the same way.
+
+- A comment belongs to what it is on, or right above. It moves along when that object, component or effect moves, and it goes when that is removed. Undo brings it back, also after a save.
+- A comment with a blank line under it, such as a heading for a group of objects, stays when the objects near it go.
+- Anything new is added after what is there, in the same layout.
+- An object that is renamed keeps its comments. An object that is removed while a nearly identical one takes its place counts as renamed.
+- Values shared with a YAML anchor (`&name`, `*name`) are written out in full once one of them is edited.
+
+Save starts from the file as it was when you opened it, so changes made to it in another program since then are overwritten. Open the scene again after editing its file by hand.
+
+Before writing, the new text is read back and compared with the scene. If it doesn't match, the whole file is written from the data instead, without comments, so no scene data is lost. `YamlText::Update` in `include/util/YamlText.h` does this for any YAML file.
 
 ## Screen effects
 

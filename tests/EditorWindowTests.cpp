@@ -5,6 +5,9 @@
 #include "support/TestFiles.h"
 #include "systems/HTMLRendererMT.h"
 #include "systems/ReactiveUI.h"
+#include "systems/RenderSystem.h"
+
+#include <yaml-cpp/yaml.h>
 
 #include <chrono>
 #include <cmath>
@@ -415,6 +418,61 @@ TEST_CASE_FIXTURE(EditorWindow, "The wheel scrolls a long object list")
     CHECK(Has(first));
 }
 
+TEST_CASE_FIXTURE(EditorWindow, "A long path wraps while it is typed, so its end and the buttons stay in place")
+{
+    State()->SetValue("data.scene.path", std::string("../res/games/vaporqube/scenes/Scene.yaml"));
+    Settle();
+    const Box unfocused = Find("focusInput('data.scene.path')");
+    const Box save = Find("saveScene");
+    Click("focusInput('data.scene.path')");
+    REQUIRE(Get<std::string>("data.focusedField") == "data.scene.path");
+    CHECK(Find("focusInput('data.scene.path')").height == unfocused.height);
+    CHECK(Find("saveScene").y == save.y);
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "Play uses the configuration shown, without Use Configuration first")
+{
+    Click("setSceneSidebarTab('game')");
+    const auto config = Get<std::string>("data.play.configPath");
+    State()->SetValue("data.play.configPath", std::string("missing.yaml"));
+    Click("startScenePlay");
+    CHECK_FALSE(Get<bool>("data.play.running"));
+    CHECK(Get<std::string>("data.play.status") == doctest::Contains("missing.yaml"));
+
+    State()->SetValue("data.play.configPath", config);
+    Click("startScenePlay");
+    CAPTURE(Get<std::string>("data.play.status"));
+    CHECK(Get<bool>("data.play.running"));
+    CHECK(Get<std::string>("data.play.selectedConfig") == config);
+    Click("stopScenePlay");
+    CHECK_FALSE(Get<bool>("data.play.running"));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "A shader that can't place or color its objects is found, with what to change")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto problem = [&](const std::string &name, const std::string &place, const std::string &color)
+    {
+        const auto path = folder.Path() / (name + ".shader");
+        WriteFile(path, "#shader vertex\n#version 330 core\nlayout (location = 0) in vec3 aPos;\n" + place +
+                            "uniform mat4 view;\nuniform mat4 projection;\n"
+                            "void main() { gl_Position = projection * view * model * vec4(aPos, 1.0); }\n"
+                            "#shader fragment\n#version 330 core\nout vec4 FragColor;\n" + color +
+                            "void main() { FragColor = objectColor; }\n");
+        return RenderSystem::FindShaderProblem(RenderComponent(path.string(), "../res/models/cube.obj"));
+    };
+    const std::string attribute = "layout (location = 4) in mat4 model;\n";
+    CHECK(problem("Old", "uniform mat4 model;\n", "uniform vec4 objectColor;\n") ==
+          doctest::Contains("Old.shader draws nothing: it expects the uniform model"));
+    CHECK(problem("OldColor", attribute, "uniform vec4 objectColor;\n") == doctest::Contains("the uniform objectColor"));
+    CHECK(problem("OwnColor", attribute, "uniform vec4 objectColor = vec4(1.0);\n").empty());
+    for (const std::string shader : {"Basic", "Lighting", "OutlinedCube"})
+    {
+        CHECK(RenderSystem::FindShaderProblem(
+                  RenderComponent("../res/shaders/" + shader + ".shader", "../res/models/cube.obj")).empty());
+    }
+}
+
 TEST_CASE_FIXTURE(EditorWindow, "Without changes, the editor closes at once")
 {
     SUBCASE("window button")
@@ -521,6 +579,27 @@ TEST_CASE_FIXTURE(EditorWindow, "A script's slider changes the scene view while 
         Click("saveScene");
         CHECK(ReadFile(path) != doctest::Contains("sunPos.y"));
     }
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The grid's colors have sliders, and going back brings today's look")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    OpenVaporQube(folder.Path() / "Scene.yaml", "TiledBackground");
+    const std::string today = Picture();
+    Click("showControlGroup(\"Colors\")");
+    std::vector<std::string> pictures{today};
+    for (const std::string color : {"minorLineColor.r", "majorLineColor.g"})
+    {
+        CAPTURE(color);
+        Drag(color, 0.05f, 0.95f);
+        CHECK(std::stod(Setting(color)) > 0.8);
+        pictures.push_back(Picture());
+        CHECK(pictures.back() != pictures[pictures.size() - 2]);
+    }
+    CHECK(Get<std::string>("data.scene.error").empty());
+    Click("undoScene");
+    Click("undoScene");
+    CHECK(Picture() == today);
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "Settings can be chosen, typed and scrolled")
@@ -658,7 +737,7 @@ TEST_CASE_FIXTURE(EditorWindow, "The selected object can be renamed, and stays s
     Click("editObjectName");
     Type("2");
     Click("saveScene");
-    CHECK(ReadFile(path) == doctest::Contains("light: Lamp2"));
+    CHECK(YAML::LoadFile(path.string())["scene"]["objects"][1]["components"][0]["light"].as<std::string>() == "Lamp2");
     Click("toggleMenu(\"edit\")");
     Click("runMenuItem(\"rename\")");
     Type("3");
@@ -758,7 +837,7 @@ TEST_CASE_FIXTURE(EditorWindow, "The selected object can be turned by typing deg
     const std::string turned = Picture();
     CHECK(turned != straight);
     Click("saveScene");
-    CHECK(ReadFile(path) == doctest::Contains("rotation:\n          x: 0\n          y: 30\n          z: 0"));
+    CHECK(YAML::LoadFile(path.string())["scene"]["objects"][1]["transform"]["rotation"]["y"].as<double>() == 30.0);
 
     Key("Z", InputMods::Control);
     CHECK_MESSAGE(Get<std::string>("data.inspector.rotY") == "0", "one run of typing must be one step");
