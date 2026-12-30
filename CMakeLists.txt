@@ -800,6 +800,12 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --render-capture @OUT_DIR@/editor.ppm --render-capture-select Cube1
         CAPTURE_FILE editor.ppm)
 
+    # A selected picture: outline along its shape, and its settings.
+    imhotep_add_render_test(editor-picture
+        TARGET imhotep-editor
+        ARGS --scene ../res/scenes/tests/PicturesDemo.yaml --render-capture @OUT_DIR@/editor.ppm --render-capture-select Tower
+        CAPTURE_FILE editor.ppm)
+
     # Lit shapes, turned 120 degrees: lighting that follows rotation, sun, color and smooth edges.
     imhotep_add_render_test(graphics-demo
         TARGET imhotep
