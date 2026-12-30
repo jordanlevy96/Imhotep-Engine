@@ -38,6 +38,7 @@ configure_file(
 set(IMHOTEP_SCENE_ENVIRONMENT_SOURCES
     "src/systems/SceneEnvironment.cpp"
     "src/systems/SceneEffect.cpp"
+    "src/systems/SkySun.cpp"
     "src/util/ShaderSettings.cpp"
     "src/util/YamlText.cpp"
 )
@@ -357,6 +358,7 @@ set(IMHOTEP_EDITOR_SOURCES
     "src/editor/EditorCamera.cpp"
     "src/editor/SceneViewport.cpp"
     "src/editor/EffectSettings.cpp"
+    "src/editor/LightSettings.cpp"
     "src/editor/ScriptPreview.cpp"
     "src/editor/SettingControl.cpp"
     "src/editor/SelectionOutline.cpp"
@@ -568,6 +570,7 @@ if(IMHOTEP_BUILD_TESTS)
     add_executable(imhotep-script-preview-tests
         "tests/ScriptPreviewTests.cpp"
         "src/editor/EffectSettings.cpp"
+        "src/editor/LightSettings.cpp"
         "src/editor/ScriptPreview.cpp"
         "src/editor/SettingControl.cpp"
         "src/editor/SceneDocument.cpp"
@@ -586,7 +589,8 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-registry-lighting-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.registry-lighting COMMAND imhotep-registry-lighting-tests)
 
-    add_executable(imhotep-scene-environment-tests "tests/SceneEnvironmentTests.cpp" ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES})
+    add_executable(imhotep-scene-environment-tests "tests/SceneEnvironmentTests.cpp" "tests/SkySunTests.cpp"
+        ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES})
     target_include_directories(imhotep-scene-environment-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-scene-environment-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     add_test(NAME engine.scene-environment COMMAND imhotep-scene-environment-tests)
@@ -799,7 +803,7 @@ if(IMHOTEP_BUILD_TESTS)
         CAPTURE_FILE demo.png)
     imhotep_add_render_test(editor-effects
         TARGET imhotep-editor
-        ARGS --scene ../res/scenes/tests/EffectsDemo.yaml --render-capture @OUT_DIR@/editor.ppm --render-capture-effects
+        ARGS --scene ../res/scenes/tests/EffectsDemo.yaml --render-capture @OUT_DIR@/editor.ppm --render-capture-tab effects
         CAPTURE_FILE editor.ppm)
 
     # Play runs with a log (--play). Draws nothing, but loading needs OpenGL, so it runs with the render tests.

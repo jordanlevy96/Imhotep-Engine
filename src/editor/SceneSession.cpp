@@ -661,6 +661,18 @@ bool SceneSession::SetEffect(const std::string &resourceRoot, size_t index, cons
     return Edit([&](SceneDocument &document) { return document.SetEffect(resourceRoot, index, fields); }, {}, mergeKey);
 }
 
+bool SceneSession::SetEnvironment(const std::string &setting,
+                                  const std::map<std::string, std::optional<std::string>> &fields)
+{
+    auto probe = m_document.Clone();
+    if (probe.SetEnvironment(fields) && YAML::Dump(probe.Snapshot()) == YAML::Dump(m_document.Snapshot()))
+    {
+        m_error.clear();
+        return true;
+    }
+    return Edit([&](SceneDocument &document) { return document.SetEnvironment(fields); }, {}, "environment/" + setting);
+}
+
 std::vector<SceneEffect> SceneSession::GetEffects() const
 {
     try

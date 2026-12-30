@@ -1208,3 +1208,66 @@ bool SceneDocument::SetEffect(const std::string &resourceRoot, size_t index, con
         return true;
     });
 }
+
+bool SceneDocument::SetEnvironment(const std::map<std::string, std::optional<std::string>> &fields)
+{
+    if (!m_loaded)
+    {
+        m_error = "No scene is open.";
+        return false;
+    }
+    const std::function<void(YAML::Node, const std::string &, const std::optional<std::string> &)> set =
+        [&](YAML::Node map, const std::string &path, const std::optional<std::string> &value)
+    {
+        const size_t dot = path.find('.');
+        const std::string name = path.substr(0, dot);
+        if (dot == std::string::npos)
+        {
+            if (value)
+            {
+                map[name] = *value;
+            }
+            else
+            {
+                map.remove(name);
+            }
+            return;
+        }
+        YAML::Node inner = map[name];
+        if (!inner || !inner.IsMap() || inner.size() == 0)
+        {
+            if (!value)
+            {
+                return;
+            }
+            map[name] = YAML::Node(YAML::NodeType::Map);
+            inner.reset(map[name]);
+        }
+        set(inner, path.substr(dot + 1), value);
+        if (inner.size() == 0)
+        {
+            map.remove(name);
+        }
+    };
+    try
+    {
+        auto candidate = YAML::Clone(m_scene);
+        for (const auto &[path, value] : fields)
+        {
+            set(candidate, "environment." + path, value);
+        }
+        SceneEnvironment::FromScene(candidate); // Throws if it can't be read any more.
+        if (YAML::Dump(m_scene) != YAML::Dump(candidate))
+        {
+            m_scene = candidate;
+            m_dirty = true;
+        }
+        m_error.clear();
+        return true;
+    }
+    catch (const YAML::Exception &error)
+    {
+        m_error = error.msg + ".";
+        return false;
+    }
+}

@@ -61,7 +61,7 @@ An object whose Lua script lists its settings gets a Settings tab in the inspect
 - Save writes the value to the object's component in the scene file. Reset takes it out again, so the script's own value counts.
 - The mouse wheel over the inspector scrolls a long group.
 
-The scene view shows sky and ground, because their scripts ask for it with `editorPreview`. It shows nothing else that scripts add when the game runs, such as VaporQube's playing field and flying shapes. The light, exposure and other `environment` settings have no controls yet, apart from the [screen effects](#screen-effects).
+The scene view shows sky and ground, because their scripts ask for it with `editorPreview`. It shows nothing else that scripts add when the game runs, such as VaporQube's playing field and flying shapes.
 
 ## Saving
 
@@ -76,6 +76,15 @@ Save changes only the lines of the scene file that you edited. Comments, order, 
 Save starts from the file as it was when you opened it, so changes made to it in another program since then are overwritten. Open the scene again after editing its file by hand.
 
 Before writing, the new text is read back and compared with the scene. If it doesn't match, the whole file is written from the data instead, without comments, so no scene data is lost. `YamlText::Update` in `include/util/YamlText.h` does this for any YAML file.
+
+## Light
+
+The inspector's Light tab (also Tools > Light) sets the [scene's light](API_CONTRACTS.md#light-and-color): the sun's height, side, strength, shadows and color, the light from the surroundings, and the brightness. The controls work like [script settings](#script-settings), and any scene has them.
+
+- **Light comes from**: *The sun in the sky* makes the light follow the sun that the sky shows. Then move that sun in the settings of the sky's object.
+- **Height** and **Around** stand for `sun.direction`; Reset takes both out.
+- Touching a sun setting in a scene without a sun gives it one.
+- Lamps are objects, so set them there.
 
 ## Screen effects
 
@@ -123,6 +132,7 @@ The viewport is hidden when the active view is not `scene`. Its size follows the
 - `src/editor/TransformGizmo.cpp` — the selected object's arrows and rings, and what dragging them does.
 - `src/editor/ScreenLines.cpp` and `res/shaders/ScreenLines.shader` — lines over the scene view.
 - `src/editor/ScriptPreview.cpp` — reads scripts' settings and runs the previews.
+- `src/editor/LightSettings.cpp` — turns the scene's light into controls and back.
 - `src/editor/EffectSettings.cpp` — reads effect shaders' settings. `SettingControl.cpp` has what it shares with scripts.
 - `src/editor/SelectionOutline.cpp` and `res/shaders/SelectionMask.shader`, `SelectionOutline.shader` — selection outline.
 - `src/editor/SceneDocument.cpp`, `SceneSession.cpp`, and `PlaySession.cpp` — scene files, edits, and owned game process.

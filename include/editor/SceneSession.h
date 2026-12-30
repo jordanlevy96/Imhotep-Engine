@@ -148,6 +148,9 @@ public:
     bool RemoveEffect(size_t index);
     bool MoveEffect(size_t index, size_t to);
     bool SetEffect(const std::string &resourceRoot, size_t index, const YAML::Node &fields);
+    /// Changes to the scene's light; see SceneDocument::SetEnvironment. Changes with the same @p setting are one undo step
+    /// until EndEditGroup(), and setting what is there changes nothing.
+    bool SetEnvironment(const std::string &setting, const std::map<std::string, std::optional<std::string>> &fields);
     /// The scene's effects in drawing order, empty if its list can't be read.
     std::vector<SceneEffect> GetEffects() const;
     void DiscardInvalidTransformDrafts(const std::string &name);
