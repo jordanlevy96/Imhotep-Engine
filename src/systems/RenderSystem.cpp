@@ -2,6 +2,7 @@
 #include "systems/DrawPlan.h"
 #include "systems/InstanceBuffer.h"
 #include "systems/ShadowMap.h"
+#include "systems/SpriteSystem.h"
 #include "controllers/Registry.h"
 #include "components/WorldTransform.h"
 #include "util/TransformUtils.h"
@@ -21,8 +22,10 @@
 static Registry *registry = &Registry::GetInstance();
 static SceneEnvironment environment;
 static std::optional<SkySun> skySun;
+static bool skyInWorld = false;
 static glm::vec3 sunDirection(0.0f, -1.0f, 0.0f); // Of the picture being drawn
 static ShadowMap shadowMap;
+static std::string brokenShaderPath; // Stands in for shaders with a problem; empty: none does
 static std::optional<ShadowView> shadowView; // What shadowMap holds for the next Update(), if anything
 
 /// Texture unit for the shadow map, away from the first ones that backgrounds and UI use.
@@ -71,11 +74,32 @@ const std::optional<SkySun> &RenderSystem::GetSkySun()
     return skySun;
 }
 
+void RenderSystem::SetSkyInWorld(bool inWorld)
+{
+    skyInWorld = inWorld;
+}
+
+bool RenderSystem::IsSkyInWorld()
+{
+    return skyInWorld;
+}
+
 glm::vec3 RenderSystem::GetSunDirection(const Camera &cam)
 {
-    return environment.sunFollowsSky && skySun
-               ? skySun->LightDirection(cam.Projection * ViewMatrix(cam), environment.sunRaise)
-               : environment.sunDirection;
+    // A place on the screen is in no particular direction without perspective.
+    if (!environment.sunFollowsSky || !skySun || (!skySun->direction && cam.IsOrthographic()))
+    {
+        return environment.sunDirection;
+    }
+    // Untouched, a camera looks along -Z.
+    const glm::mat4 view = skyInWorld ? glm::mat4(1.0f) : ViewMatrix(cam);
+    return skySun->LightDirection(cam.Projection * view, environment.sunRaise);
+}
+
+void RenderSystem::InitializeBrokenShader(const std::string &resourcePath)
+{
+    brokenShaderPath = resourcePath + "shaders/BrokenShader.shader";
+    ResourceManager::GetInstance().GetShader(brokenShaderPath);
 }
 
 void RenderSystem::InitializeShadows(const std::string &resourcePath, int mapSize)
@@ -88,7 +112,9 @@ void RenderSystem::Shutdown()
 {
     shadowView.reset();
     shadowMap.Shutdown();
+    brokenShaderPath.clear();
     objectBuffer.Shutdown();
+    SpriteSystem::Shutdown();
 }
 
 void RenderSystem::DrawShadows(const Camera &cam, std::optional<float> groundHeight)
@@ -158,7 +184,8 @@ void RenderSystem::SetFrameUniforms(const Shader &shader, const Camera &cam)
 {
     shader.SetMat4("view", ViewMatrix(cam));
     shader.SetMat4("projection", cam.Projection);
-    shader.SetVec3("viewPos", cam.transform.Pos);
+    // Without perspective every object is seen from the same direction, as if from very far away.
+    shader.SetVec3("viewPos", cam.transform.Pos - (cam.IsOrthographic() ? cam.front * 100000.0f : glm::vec3(0.0f)));
     shader.SetVec3("sunColor", environment.sunColor);
     shader.SetFloat("sunIntensity", environment.sunIntensity);
     shader.SetVec3("ambientSky", environment.ambientSky);
@@ -180,9 +207,9 @@ std::string RenderSystem::FindShaderProblem(const RenderComponent &object)
         glGetUniformfv(object.shader->ID, location, value);
         if (std::all_of(std::begin(value), std::end(value), [](float number) { return number == 0.0f; }))
         {
-            return std::filesystem::path(object.shader->path).filename().string() + " draws nothing: it expects the uniform " +
-                   name + ", and nothing sets it. Use #include \"include/Object.glsl\" instead: " +
-                   "see \"Shaders for scene objects\" in API_CONTRACTS.md.";
+            return std::filesystem::path(object.shader->path).filename().string() +
+                   " can't draw its objects, so they are pink: it expects the uniform " + name + ", and nothing sets it. " +
+                   "Use #include \"include/Object.glsl\" instead: see \"Shaders for scene objects\" in API_CONTRACTS.md.";
         }
     }
     return "";
@@ -240,22 +267,27 @@ void RenderSystem::DrawObjects(const Camera &cam)
         const std::size_t index = plan.Order()[batch.first];
         const DrawItem &item = items[index];
         RenderComponent &rc = *components[index];
-        rc.shader->Use();
-        if (ready.insert(item.shader).second)
+        Shader *shader = rc.shader.get();
+        if (const std::string problem = FindShaderProblem(rc); !problem.empty())
         {
-            SetFrameUniforms(*item.shader, cam);
-            static std::unordered_set<std::string> checked;
-            if (checked.insert(item.shader->path).second)
+            static std::unordered_set<std::string> logged;
+            if (logged.insert(shader->path).second)
             {
-                if (const std::string problem = FindShaderProblem(rc); !problem.empty())
-                {
-                    LOG_WARNING("{}", problem);
-                }
+                LOG_WARNING("{}", problem);
             }
+            if (!brokenShaderPath.empty())
+            {
+                shader = ResourceManager::GetInstance().GetShader(brokenShaderPath).get();
+            }
+        }
+        shader->Use();
+        if (ready.insert(shader).second)
+        {
+            SetFrameUniforms(*shader, cam);
         }
         if (item.alone)
         {
-            rc.shader->SetUniforms(rc.uniforms);
+            shader->SetUniforms(rc.uniforms);
         }
         objectBuffer.Draw(*item.mesh, batch.first, batch.count);
     }
@@ -280,6 +312,7 @@ void RenderSystem::Update(Camera *cam, float delta)
 
     sunDirection = GetSunDirection(*cam);
     DrawObjects(*cam);
+    SpriteSystem::Draw(*cam);
 
     // Disable blending after rendering
     glDisable(GL_BLEND);

@@ -217,6 +217,31 @@ void SelectionOutline::AddMesh(GLuint vao, GLsizei indexCount, const glm::mat4 &
     // Without bounds the outline pass must cover the whole rectangle.
     m_boundsUnlimited = true;
 
+    DrawIntoMask([&]()
+    {
+        m_maskShader->Use();
+        m_maskShader->SetMat4("model", model);
+        glBindVertexArray(vao);
+        glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0);
+        glBindVertexArray(0);
+    });
+}
+
+void SelectionOutline::AddShape(const std::vector<glm::vec3> &corners, const std::function<void()> &draw)
+{
+    if (!m_active)
+    {
+        return;
+    }
+    for (const glm::vec3 &corner : corners)
+    {
+        GrowBounds(glm::mat4(1.0f), corner, corner);
+    }
+    DrawIntoMask(draw);
+}
+
+void SelectionOutline::DrawIntoMask(const std::function<void()> &draw)
+{
     // The silhouette ignores depth so the full outline shows even when partly hidden.
     GLboolean prevDepth = glIsEnabled(GL_DEPTH_TEST);
     GLboolean prevBlend = glIsEnabled(GL_BLEND);
@@ -230,11 +255,7 @@ void SelectionOutline::AddMesh(GLuint vao, GLsizei indexCount, const glm::mat4 &
 
     glBindFramebuffer(GL_FRAMEBUFFER, m_maskFramebuffer);
     glViewport(0, 0, m_fbWidth, m_fbHeight);
-    m_maskShader->Use();
-    m_maskShader->SetMat4("model", model);
-    glBindVertexArray(vao);
-    glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0);
-    glBindVertexArray(0);
+    draw();
     ++m_meshCount;
 
     if (prevDepth)

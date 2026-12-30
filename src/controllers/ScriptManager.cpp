@@ -29,6 +29,7 @@
 #include "components/Lighting.h"
 #include "util/SceneTraversal.h"
 #include "util/TransformUtils.h"
+#include "systems/SpriteSystem.h"
 #include "systems/ReactiveUI.h"
 #include "systems/HTMLRendererMT.h"
 #include "systems/TiledBackgroundRenderer.h"
@@ -363,6 +364,18 @@ namespace LuaBindings
                                 "elapsed", &Tween::elapsed,
                                 "isActive", &Tween::isActive);
 
+        lua.new_usertype<Sprite>("Sprite",
+                                 "frame", sol::property([](const Sprite &sprite) { return sprite.settings.frame; },
+                                                        [](Sprite &sprite, int frame) { sprite.Play(frame, 1, sprite.settings.fps, sprite.settings.loop); }),
+                                 "flip", sol::property([](const Sprite &sprite) { return sprite.settings.flip; },
+                                                       [](Sprite &sprite, bool flip) { sprite.settings.flip = flip; }),
+                                 "layer", sol::property([](const Sprite &sprite) { return sprite.settings.layer; },
+                                                        [](Sprite &sprite, int layer) { sprite.settings.layer = layer; }),
+                                 "shadow", sol::property([](const Sprite &sprite) { return sprite.settings.shadow; },
+                                                         [](Sprite &sprite, float shadow) { sprite.settings.shadow = shadow; }),
+                                 "Play", &Sprite::Play,
+                                 "IsOver", &Sprite::IsOver);
+
         // The camera should be constructed before initializing Lua
         lua.new_usertype<Camera>("Camera",
                                  "transform", &Camera::transform,
@@ -371,6 +384,8 @@ namespace LuaBindings
                                  "front", &Camera::front,
                                  // casting is necessary here because the function is overloaded, which Lua does not support
                                  "SetPerspective", std::function<void(Camera *, float)>(static_cast<void (Camera::*)(float)>(&Camera::SetPerspective)),
+                                 "SetOrthographic", &Camera::SetOrthographic,
+                                 "viewHeight", sol::readonly(&Camera::viewHeight),
                                  "Move", &Camera::Move,
                                  "SetYawPitch", &Camera::SetYawPitch,
                                  "RotateByMouse", &Camera::RotateByMouse);
@@ -484,6 +499,32 @@ namespace LuaBindings
         // Component Registration
         lua.set_function("RegisterRenderComponent", [](EntityID id, std::shared_ptr<RenderComponent> rc)
                          { Registry::GetInstance().RegisterComponent<RenderComponent>(id, *rc); });
+
+        // Takes the fields of a scene file's Sprite component: { picture = "textures/figure.png", columns = 4 }
+        lua.set_function("RegisterSprite", [](EntityID id, sol::table fields)
+                         {
+            YAML::Node component;
+            for (const auto &[key, value] : fields)
+            {
+                const auto name = key.as<std::string>();
+                if (value.get_type() == sol::type::boolean)
+                {
+                    component[name] = value.as<bool>();
+                }
+                else if (value.get_type() == sol::type::number)
+                {
+                    component[name] = value.as<double>();
+                }
+                else
+                {
+                    component[name] = value.as<std::string>();
+                }
+            }
+            Sprite sprite = SpriteSystem::Create(Game::GetInstance().conf.ResourcePath, SpriteSettings::Read(component));
+            Registry::GetInstance().RegisterComponent<Sprite>(id, sprite); });
+
+        lua.set_function("GetSprite", [](EntityID id) -> Sprite &
+                         { return Registry::GetInstance().GetComponent<Sprite>(id); });
 
         lua.set_function("RegisterLighting", [](EntityID id, EntityID lightID)
                          {

@@ -66,3 +66,6 @@ res/terrain/
 # Debug captures written to the repo root
 /*.png
 Testing/
+
+# Plain shapes that the build draws for the pictures demo (src/tools/PlaceholderPictures.cpp)
+res/textures/placeholders/

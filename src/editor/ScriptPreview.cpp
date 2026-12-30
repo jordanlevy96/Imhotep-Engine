@@ -293,6 +293,12 @@ void ScriptPreview::Show(const YAML::Node &scene, const std::string &resourceRoo
     }
 }
 
+bool ScriptPreview::IsShown(const std::string &object) const
+{
+    const auto found = m_scripts.find(object);
+    return found != m_scripts.end() && found->second.preview && found->second.error.empty();
+}
+
 std::vector<EntityID> ScriptPreview::GetCreated(const std::string &object) const
 {
     const auto found = m_scripts.find(object);
