@@ -21,6 +21,7 @@
 static Registry *registry = &Registry::GetInstance();
 static SceneEnvironment environment;
 static std::optional<SkySun> skySun;
+static bool skyInWorld = false;
 static glm::vec3 sunDirection(0.0f, -1.0f, 0.0f); // Of the picture being drawn
 static ShadowMap shadowMap;
 static std::optional<ShadowView> shadowView; // What shadowMap holds for the next Update(), if anything
@@ -71,11 +72,25 @@ const std::optional<SkySun> &RenderSystem::GetSkySun()
     return skySun;
 }
 
+void RenderSystem::SetSkyInWorld(bool inWorld)
+{
+    skyInWorld = inWorld;
+}
+
+bool RenderSystem::IsSkyInWorld()
+{
+    return skyInWorld;
+}
+
 glm::vec3 RenderSystem::GetSunDirection(const Camera &cam)
 {
-    return environment.sunFollowsSky && skySun
-               ? skySun->LightDirection(cam.Projection * ViewMatrix(cam), environment.sunRaise)
-               : environment.sunDirection;
+    if (!environment.sunFollowsSky || !skySun)
+    {
+        return environment.sunDirection;
+    }
+    // Untouched, a camera looks along -Z.
+    const glm::mat4 view = skyInWorld ? glm::mat4(1.0f) : ViewMatrix(cam);
+    return skySun->LightDirection(cam.Projection * view, environment.sunRaise);
 }
 
 void RenderSystem::InitializeShadows(const std::string &resourcePath, int mapSize)

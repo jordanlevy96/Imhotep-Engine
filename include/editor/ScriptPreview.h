@@ -48,6 +48,9 @@ public:
     /// Why an object's preview failed, or empty.
     std::string GetError(const std::string &object) const;
 
+    /// The object's script shows itself in the scene view, with things it created or by telling a renderer what to draw.
+    bool IsShown(const std::string &object) const;
+
     /// What an object's script created in the scene view.
     std::vector<EntityID> GetCreated(const std::string &object) const;
 

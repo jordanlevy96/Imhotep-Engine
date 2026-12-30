@@ -71,7 +71,7 @@ environment:
 
 | | |
 |---|---|
-| `SkySun.SetOnScreen(x, y)` | For a sky that stays put on the screen: 0, 0 is bottom left, 1, 1 top right |
+| `SkySun.SetOnScreen(x, y)` | For a sky that stays put on the screen: 0, 0 is bottom left, 1, 1 top right. In the editor it stays put in the scene |
 | `SkySun.SetDirection(x, y, z)` | For a sky that turns with the world: from the scene to the sun |
 | `SkySun.Clear()` | The sky shows no sun |
 
