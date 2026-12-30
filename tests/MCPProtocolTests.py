@@ -1,6 +1,7 @@
 import asyncio
 import json
 import pathlib
+import subprocess
 import tempfile
 import sys
 
@@ -341,10 +342,51 @@ async def main():
                 assert expired.isError
         assert (resources / "scenes/valid.yaml").read_bytes() == saved_bytes
 
+        await check_game_root(project, resources, stderr)
+
         # The SDK could only complete initialization and all requests if stdout contained
         # valid MCP framing exclusively; diagnostic output is captured separately.
         stderr.close()
         print(f"MCP protocol tests passed (negotiated {initialized.protocolVersion})")
+
+
+async def check_game_root(project, resources, stderr):
+    """A game in its own folder: its scenes are read and saved there, with the files of both folders."""
+    with tempfile.TemporaryDirectory(prefix="imhotep-mcp-game-") as temp:
+        game = pathlib.Path(temp)
+        for folder in ("conf", "scenes", "shaders"):
+            (game / folder).mkdir()
+        (game / "shaders/Own.shader").write_text("// fixture\n", encoding="utf-8")
+        arguments = [str(server), "--project-root", str(project), "--resource-root", str(resources),
+                     "--scene-helper", str(helper), "--session-module-dir", str(helper.parent), "--game-root", str(game)]
+        refused = subprocess.run([sys.executable, *arguments], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        assert refused.returncode == 2 and "conf/settings.yaml" in refused.stderr, refused.stderr
+        (game / "conf/settings.yaml").write_text("", encoding="utf-8")
+        async with stdio_client(StdioServerParameters(command=sys.executable, args=arguments), errlog=stderr) as (read, write):
+            async with ClientSession(read, write) as client:
+                await client.initialize()
+
+                async def call(tool, **values):
+                    result = await client.call_tool(tool, values)
+                    assert not result.isError, result.content[0].text
+                    return result.content[0].text
+
+                listed = json.loads(await call("list_resources"))["resources"]
+                assert "shaders/Own.shader" in listed and "shaders/Basic.shader" in listed, listed
+                state = json.loads(await call("create_edit_session", scene_name="Main"))
+                session = {"session_id": state["session_id"]}
+                state = json.loads(await call("add_scene_object", **session, expected_revision=state["revision"], name="Thing"))
+                state = json.loads(await call("set_scene_component", **session, expected_revision=state["revision"],
+                                              object_handle=state["objects"][0]["handle"], component_type="RenderComponent",
+                                              fields={"shader": "Own.shader", "model": "cube.obj"}))
+                state = json.loads(await call("add_scene_effect", **session, expected_revision=state["revision"], effect="Dim"))
+                state = json.loads(await call("save_edit_session", **session, expected_revision=state["revision"],
+                                              scene_path="scenes/Main.yaml"))
+                assert state["scene_path"] == "scenes/Main.yaml" and (game / "scenes/Main.yaml").is_file(), state
+                assert (await call("check_scene", scene_path="scenes/Main.yaml")) == "scenes/Main.yaml: OK\n"
+                assert (await call("check_scene", scene_path="scenes/valid.yaml")).startswith("scenes/valid.yaml:")
+                assert "Own.shader" in await call("inspect_scene", scene_path="scenes/Main.yaml")
+                assert (await client.call_tool("inspect_scene", {"scene_path": "../" + game.name + "x.yaml"})).isError
 
 
 asyncio.run(main())

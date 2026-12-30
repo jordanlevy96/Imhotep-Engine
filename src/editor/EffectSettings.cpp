@@ -3,11 +3,9 @@
 
 #include "controllers/ScriptManager.h"
 
-#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <exception>
-#include <filesystem>
 #include <fstream>
 
 namespace
@@ -50,25 +48,14 @@ namespace
     }
 }
 
-std::vector<std::string> EffectSettings::ListEffects(const std::string &resourceRoot)
+std::vector<std::string> EffectSettings::ListEffects(const ResourceFolders &resources)
 {
-    std::vector<std::string> names;
-    std::error_code error;
-    const auto folder = std::filesystem::path(SceneEffect::FileFor(resourceRoot, "")).parent_path();
-    for (const auto &file : std::filesystem::directory_iterator(folder, error))
-    {
-        if (file.path().extension() == ".shader")
-        {
-            names.push_back(file.path().stem().string());
-        }
-    }
-    std::sort(names.begin(), names.end());
-    return names;
+    return resources.List("shaders/effects", ".shader");
 }
 
-std::string EffectSettings::Describe(const std::string &resourceRoot, const std::string &name)
+std::string EffectSettings::Describe(const ResourceFolders &resources, const std::string &name)
 {
-    std::ifstream file(SceneEffect::FileFor(resourceRoot, name));
+    std::ifstream file(SceneEffect::FileFor(resources, name));
     std::string line;
     std::getline(file, line);
     const std::string start = "// " + name + ": ";
@@ -81,7 +68,7 @@ std::string EffectSettings::Describe(const std::string &resourceRoot, const std:
     return line;
 }
 
-const EffectSettings::File &EffectSettings::Read(const std::string &name, const std::string &resourceRoot)
+const EffectSettings::File &EffectSettings::Read(const std::string &name, const ResourceFolders &resources)
 {
     const auto known = m_files.find(name);
     if (known != m_files.end())
@@ -92,7 +79,7 @@ const EffectSettings::File &EffectSettings::Read(const std::string &name, const 
     std::vector<ShaderSetting> settings;
     try
     {
-        settings = ShaderSetting::ReadFile(SceneEffect::FileFor(resourceRoot, name));
+        settings = ShaderSetting::ReadFile(SceneEffect::FileFor(resources, name));
     }
     catch (const std::exception &)
     {
@@ -116,10 +103,10 @@ const EffectSettings::File &EffectSettings::Read(const std::string &name, const 
     return file;
 }
 
-std::vector<EditorSetting> EffectSettings::Get(const SceneEffect &effect, const std::string &resourceRoot)
+std::vector<EditorSetting> EffectSettings::Get(const SceneEffect &effect, const ResourceFolders &resources)
 {
     std::vector<EditorSetting> settings;
-    const File &file = Read(effect.name, resourceRoot);
+    const File &file = Read(effect.name, resources);
     for (const SettingControl &control : file.controls)
     {
         const auto given = effect.settings.find(control.key);
@@ -129,12 +116,12 @@ std::vector<EditorSetting> EffectSettings::Get(const SceneEffect &effect, const 
     return settings;
 }
 
-std::string EffectSettings::GetError(const SceneEffect &effect, const std::string &resourceRoot)
+std::string EffectSettings::GetError(const SceneEffect &effect, const ResourceFolders &resources)
 {
     std::string text;
-    for (const auto &problem : effect.FindProblems(resourceRoot))
+    for (const auto &problem : effect.FindProblems(resources))
     {
         text += (text.empty() ? "" : " ") + problem.message + ".";
     }
-    return text.empty() ? Read(effect.name, resourceRoot).error : text;
+    return text.empty() ? Read(effect.name, resources).error : text;
 }

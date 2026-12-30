@@ -24,7 +24,7 @@
 - `src/` — implementations; `include/` — public headers. Mirror the structure.
 - `res/` — runtime assets; `external/` — third-party submodules (don't edit).
 - `build/` — gitignored CMake output. Always run the engine from `build/`.
-- Resource paths use `../res/` prefix from `build/` (e.g. `../res/shaders/Composite.shader`).
+- Resource paths use `../res/` prefix from `build/` (e.g. `../res/shaders/Composite.shader`). Look up what a scene, script or config names with `conf.GetResources().Find()`, because a game can have its own folder.
 - Commit messages follow Conventional Commits: `feat(vaporqube): ...`, `fix: ...`, `docs: ...`.
 - When adding a dependency: update **README.md** (install) and **REFERENCES.md** (license).
 - Pull requests: open every PR with the format in `.github/pull_request_template.md` (What changed, Why, Before / After, How to try it, Risk, Checks), filled in plainly and short enough to read on a phone. Put extra detail below the line.
@@ -142,7 +142,7 @@ res/
   scenes/         Engine scene YAML files
   conf/           Engine config (editor_settings.yaml, tetriminos.yaml)
   scripts/        Engine Lua scripts
-  games/
+  games/          Games kept with the engine; a game can also live in any folder (examples/game-folder)
     vaporqube/
       conf/       settings.yaml
       scenes/     Scene.yaml

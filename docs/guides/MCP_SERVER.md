@@ -19,6 +19,8 @@ uv run --project tools/mcp python tools/mcp/imhotep_server.py \
 
 `--project-root` bounds scene paths and `--resource-root` must lie inside it. Both are resolved at startup; per-call paths that traverse or symlink outside them are rejected.
 
+For a game [in its own folder](WORKFLOWS.md#make-a-game-in-its-own-folder), add `--game-root <folder>` (any mode). Scenes are then read and saved in that folder, files are looked up there before the resource root, and `play_scene` and `capture_game_frame` run that game.
+
 ## Session mode
 
 Omit `--read-only` and add `--session-module-dir "$PWD/build"` to also expose headless, revision-checked, in-memory scene edit sessions. This needs the Python-enabled build and the `imhotep_scene_session` module built against the same Python ABI as the MCP environment. Find that interpreter with `uv python find --project tools/mcp` and configure CMake with `-DPython3_EXECUTABLE=<it>` if needed.

@@ -36,6 +36,8 @@ For any game's scenes, by hand or through the [MCP tools](../guides/MCP_SERVER.m
 ./imhotep --scene scenes/tests/PlayScriptError.yaml --play 300    # 300 ticks (5 s), then a report
 ```
 
+For a game [in its own folder](../guides/WORKFLOWS.md#make-a-game-in-its-own-folder), add the folder: `./imhotep-scene-inspect --check ../res scenes/Main.yaml <folder>` and `./imhotep --game <folder> --play 300`.
+
 The check covers YAML and scene structure, component types and fields, missing files, light names and Lua syntax. Each line is `file:line: object: message`.
 
 ### Play runs
@@ -48,7 +50,7 @@ The check covers YAML and scene structure, component types and fields, missing f
 - **Repeats**: a message logged on consecutive ticks is written once and counted at the end.
 - **Needs OpenGL**: loading compiles shaders, so headless Linux needs `xvfb-run -a`. To see the scene, use `--capture-frame`.
 
-`mcp.scene-inspect-boundaries` and `render.play-runs` test these on the scenes in `res/scenes/tests/`.
+`mcp.scene-inspect-boundaries` and `render.play-runs` test these on the scenes in `res/scenes/tests/`, and on a copy of `examples/game-folder` outside the repository.
 
 ## Render tests
 
@@ -61,6 +63,7 @@ Golden-image tests (CTest label `render`) draw a fixed frame and compare it with
 | `render.graphics-demo` | Shapes turning over a floor under a lamp and a sun that casts shadows, tick 160 (`--config ../res/conf/graphics_demo.yaml`; run it without `--capture-frame` to watch) |
 | `render.many-lights` | Shapes with a lamp each, a floor without one and a glass pane, tick 80 (`--config ../res/conf/many_lights.yaml`) |
 | `render.grid-demo` | Belts, miners and chests on a small grid, tick 240 (`--config ../res/conf/grid_demo.yaml`; run it without `--capture-frame` to watch) |
+| `render.game-folder` | `examples/game-folder`, whose model and shader are its own, tick 40 (`--game ../examples/game-folder`) |
 | `render.editor-selection` | Editor with `EditorTest.yaml` open and Cube1 selected (`imhotep-editor --render-capture`) |
 | `render.effects-demo` | Shapes with the presets Neon glow and Old TV, tick 60 (`--config ../res/conf/effects_demo.yaml`) |
 | `render.editor-effects` | The same scene in the editor, with the Effects tab open (`--render-capture-tab effects`) |

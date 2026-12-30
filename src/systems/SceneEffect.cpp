@@ -5,7 +5,6 @@
 
 #include <yaml-cpp/yaml.h>
 
-#include <algorithm>
 #include <cmath>
 #include <exception>
 #include <filesystem>
@@ -55,9 +54,9 @@ namespace
     }
 }
 
-std::string SceneEffect::FileFor(const std::string &resourceRoot, const std::string &name)
+std::string SceneEffect::FileFor(const ResourceFolders &resources, const std::string &name)
 {
-    return (std::filesystem::path(resourceRoot) / "shaders" / "effects" / (name + ".shader")).generic_string();
+    return resources.Find("shaders/effects/" + name + ".shader");
 }
 
 std::vector<SceneEffect> SceneEffect::ListFromScene(const YAML::Node &scene)
@@ -91,10 +90,10 @@ std::vector<SceneEffect> SceneEffect::ListFromScene(const YAML::Node &scene)
     return effects;
 }
 
-std::vector<SceneEffect::Problem> SceneEffect::FindProblems(const std::string &resourceRoot) const
+std::vector<SceneEffect::Problem> SceneEffect::FindProblems(const ResourceFolders &resources) const
 {
     std::error_code error;
-    const std::string file = FileFor(resourceRoot, name);
+    const std::string file = FileFor(resources, name);
     if (name.empty() || name.find_first_of("/\\") != std::string::npos || !std::filesystem::is_regular_file(file, error))
     {
         return {{"", "There is no effect '" + name + "': shaders/effects/" + name + ".shader is missing"}};
@@ -127,27 +126,21 @@ std::vector<SceneEffect::Problem> SceneEffect::FindProblems(const std::string &r
     return problems;
 }
 
-std::string EffectPreset::FileFor(const std::string &resourceRoot, const std::string &id)
+std::string EffectPreset::FileFor(const ResourceFolders &resources, const std::string &id)
 {
-    return (std::filesystem::path(resourceRoot) / "shaders" / "effects" / "presets" / (id + ".yaml")).generic_string();
+    return resources.Find("shaders/effects/presets/" + id + ".yaml");
 }
 
-std::vector<EffectPreset> EffectPreset::List(const std::string &resourceRoot)
+std::vector<EffectPreset> EffectPreset::List(const ResourceFolders &resources)
 {
     std::vector<EffectPreset> presets;
-    std::error_code error;
-    const auto folder = std::filesystem::path(FileFor(resourceRoot, "")).parent_path();
-    for (const auto &file : std::filesystem::directory_iterator(folder, error))
+    for (const std::string &id : resources.List("shaders/effects/presets", ".yaml"))
     {
-        if (file.path().extension() != ".yaml")
-        {
-            continue;
-        }
         EffectPreset preset;
-        preset.id = preset.label = file.path().stem().string();
+        preset.id = preset.label = id;
         try
         {
-            const YAML::Node content = YAML::LoadFile(file.path().string());
+            const YAML::Node content = YAML::LoadFile(FileFor(resources, id));
             preset.label = content["name"].as<std::string>(preset.id);
             preset.hint = content["hint"].as<std::string>("");
         }
@@ -157,6 +150,5 @@ std::vector<EffectPreset> EffectPreset::List(const std::string &resourceRoot)
         }
         presets.push_back(std::move(preset));
     }
-    std::sort(presets.begin(), presets.end(), [](const auto &a, const auto &b) { return a.id < b.id; });
     return presets;
 }

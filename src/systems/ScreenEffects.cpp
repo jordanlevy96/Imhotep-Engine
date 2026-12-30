@@ -1,9 +1,9 @@
 /** @file ScreenEffects.cpp Loads effect shaders and passes the picture from one to the next. */
 
 #include "systems/ScreenEffects.h"
+#include "controllers/Game.h"
 #include "systems/FullScreenPass.h"
 #include "util/Logger.h"
-#include "util/PathResolver.h"
 #include "util/Shader.h"
 #include "util/ShaderSettings.h"
 
@@ -57,7 +57,7 @@ namespace
     }
 }
 
-ScreenEffects::ScreenEffects(const std::string &resourceRoot) : m_resourceRoot(resourceRoot)
+ScreenEffects::ScreenEffects(const ResourceFolders &resources) : m_resources(resources)
 {
 }
 
@@ -146,7 +146,7 @@ const ScreenEffects::Effect *ScreenEffects::Find(const SceneEffect &asked)
         return known->second.shader ? &known->second : nullptr;
     }
     Effect &effect = m_effects[asked.name];
-    const std::string resources = m_resourceRoot.empty() ? PathResolver::GetResourcePath() : m_resourceRoot;
+    const ResourceFolders resources = m_resources.IsEmpty() ? Game::GetInstance().conf.GetResources() : m_resources;
     for (const SceneEffect::Problem &problem : asked.FindProblems(resources))
     {
         if (problem.setting.empty())

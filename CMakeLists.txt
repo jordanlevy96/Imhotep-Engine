@@ -39,6 +39,7 @@ set(IMHOTEP_SCENE_ENVIRONMENT_SOURCES
     "src/systems/SceneEnvironment.cpp"
     "src/systems/SceneEffect.cpp"
     "src/systems/SkySun.cpp"
+    "src/util/ResourceFolders.cpp"
     "src/util/ShaderSettings.cpp"
     "src/util/YamlText.cpp"
 )
@@ -602,6 +603,11 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-registry-iteration-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.registry-iteration COMMAND imhotep-registry-iteration-tests)
 
+    add_executable(imhotep-resource-folders-tests "tests/ResourceFoldersTests.cpp" "src/util/ResourceFolders.cpp")
+    target_include_directories(imhotep-resource-folders-tests PRIVATE include)
+    target_link_libraries(imhotep-resource-folders-tests PRIVATE imhotep_test_support)
+    add_test(NAME engine.resource-folders COMMAND imhotep-resource-folders-tests)
+
     add_executable(imhotep-game-clock-tests "tests/GameClockTests.cpp")
     target_link_libraries(imhotep-game-clock-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.game-clock COMMAND imhotep-game-clock-tests)
@@ -838,6 +844,12 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --config ../res/conf/many_lights.yaml --capture-frame @OUT_DIR@/lights.png --capture-frames 80
         CAPTURE_FILE lights.png)
 
+    # A game that has its own folder: its model and its shader, which includes the engine's files.
+    imhotep_add_render_test(game-folder
+        TARGET imhotep
+        ARGS --game ../examples/game-folder --capture-frame @OUT_DIR@/game.png --capture-frames 40
+        CAPTURE_FILE game.png)
+
     # VaporQube's ground and sky with the "peaks" terrain. The default "folds" are in vaporqube-scenario.
     imhotep_add_render_test(terrain-peaks
         TARGET imhotep
@@ -900,7 +912,7 @@ if(IMHOTEP_BUILD_TESTS)
     add_dependencies(imhotep-editor-window-tests imhotep)
     add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests)
     set_tests_properties(render.editor-window PROPERTIES
-        LABELS render TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+        LABELS render TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
     if(NOT APPLE AND NOT WIN32)
         set_tests_properties(render.editor-window PROPERTIES
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")

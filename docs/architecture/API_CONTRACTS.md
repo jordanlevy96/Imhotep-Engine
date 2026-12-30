@@ -8,6 +8,21 @@ The game loads `IMHOTEP_GAME_CONFIG` (CMake, default `games/vaporqube/conf/setti
 
 Paths inside game settings and scene YAML are resource-relative unless an API explicitly says otherwise.
 
+### Where files are looked up
+
+A game is in `res/games/<name>/`, or in a folder of its own anywhere on disk (`--game <folder>`, [how to make one](../guides/WORKFLOWS.md#make-a-game-in-its-own-folder)). `ResourceFolders` looks files up:
+
+1. In the game's own folder, if it has one.
+2. In the engine's `res/`.
+
+So `shader: "Lighting.shader"` is the game's `shaders/Lighting.shader` if there is one, and the engine's otherwise. This goes for scenes, scripts, shaders, effects and their presets, models and the UI files a config names. In detail:
+
+- **Shader includes**: a file that isn't beside the shader comes from the same place in the engine's `shaders/`, so a game's shader can use `include/Object.glsl`.
+- **In Lua**: `GameManager.conf:findResource("scripts/Levels.lua")` is the path of a file, looked up the same way. `GameManager.conf.gamePath` is the game's folder, or `""` for a game in `res/`. `GameManager.conf.resPath` is always the engine's `res/`.
+- **Python** modules come from the game's `scripts/`, then the engine's.
+- **What the engine draws and runs itself** (the sky, ground and glow shaders, `scripts/init.lua`, the editor's page) always comes from `res/`.
+- **Logs** go to the engine's `logs/`, not into the game's folder. The terrain sliders' **Save as mine** writes `conf/TerrainMine.lua` in the game's folder.
+
 ## Scene YAML
 
 VaporQube’s `res/games/vaporqube/scenes/Scene.yaml` is the canonical example:
@@ -186,7 +201,7 @@ The format isn't tied to effects (`ShaderSettings.h` reads any shader file), but
 - `mountainSource` is the noise the heights are made of, `"folds"` or `"peaks"`.
 - A new source, such as a height map image, is a function from world X and Z to a height between 0 and 1 (`TerrainHeights` in `TerrainHeight.h`). The valley, height tiles and drawing work on any source.
 
-**Sliders.** From `build/`: `./imhotep --config ../res/conf/terrain_demo.yaml` shows the ground from VaporQube's camera, with a button per look and a slider for each of eight settings. Moving one changes nothing on disk. **Save as mine** writes `res/scripts/backgrounds/TerrainMine.lua`, which a game uses only when its scene says `terrain: "mine"`. Its sliders are the mountain settings in `TiledBackground.lua`'s `controls` list, which the [editor](EDITOR.md#script-settings) shows too, and saves in the scene.
+**Sliders.** From `build/`: `./imhotep --config ../res/conf/terrain_demo.yaml` shows the ground from VaporQube's camera, with a button per look and a slider for each of eight settings. Moving one changes nothing on disk. **Save as mine** writes `res/scripts/backgrounds/TerrainMine.lua` (or `conf/TerrainMine.lua` of a [game with its own folder](#where-files-are-looked-up)), which a game uses only when its scene says `terrain: "mine"`. Its sliders are the mountain settings in `TiledBackground.lua`'s `controls` list, which the [editor](EDITOR.md#script-settings) shows too, and saves in the scene.
 
 `BackgroundTiles.Configure` can be called every frame. It rebuilds only what changed: most settings go straight to the shader, those that shape the mountains refill the height tiles in view, and tile sizes and counts rebuild all tiles.
 
