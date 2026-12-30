@@ -728,7 +728,7 @@ std::vector<SceneProblem> SceneDocument::ComponentProblems(const std::string &ob
         {
             const auto picture = SpriteSettings::Read(component).picture;
             const auto &kinds = PictureExtensions();
-            if (std::none_of(kinds.begin(), kinds.end(), [&](const auto &kind) { return IsResourceFile(resourceRoot, picture, kind); }))
+            if (std::none_of(kinds.begin(), kinds.end(), [&](const auto &kind) { return resources.Has("", picture, kind); }))
             {
                 report(component["picture"], "'picture' must be an existing .png or .jpg file inside the resource directory; '" +
                                                  picture + "' is not.");

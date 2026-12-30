@@ -328,7 +328,7 @@ bool Registry::LoadScene(const std::string &src)
                     }
                     else if (componentType == "Sprite")
                     {
-                        Sprite sprite = SpriteSystem::Create(res, SpriteSettings::Read(componentNode));
+                        Sprite sprite = SpriteSystem::Create(resources, SpriteSettings::Read(componentNode));
                         RegisterComponent<Sprite>(id, sprite);
                     }
                     else if (componentType == "LuaScript")

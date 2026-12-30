@@ -2731,7 +2731,7 @@ bool Editor::ApplySceneOperation(const std::function<bool(const SceneSession::Pr
                         const auto type = component["type"].as<std::string>();
                         if (type == "Sprite")
                         {
-                            Sprite sprite = SpriteSystem::Create(conf.ResourcePath, SpriteSettings::Read(component));
+                            Sprite sprite = SpriteSystem::Create(conf.GetResources(), SpriteSettings::Read(component));
                             m_registry->RegisterComponent<Sprite>(id, sprite);
                             continue;
                         }

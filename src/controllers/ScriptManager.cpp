@@ -527,7 +527,7 @@ namespace LuaBindings
                     component[name] = value.as<std::string>();
                 }
             }
-            Sprite sprite = SpriteSystem::Create(Game::GetInstance().conf.ResourcePath, SpriteSettings::Read(component));
+            Sprite sprite = SpriteSystem::Create(Game::GetInstance().conf.GetResources(), SpriteSettings::Read(component));
             Registry::GetInstance().RegisterComponent<Sprite>(id, sprite); });
 
         lua.set_function("GetSprite", [](EntityID id) -> Sprite &
