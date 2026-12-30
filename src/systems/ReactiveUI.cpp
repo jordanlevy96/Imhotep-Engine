@@ -23,8 +23,7 @@
 #include "controllers/ScriptManager.h"
 #include "systems/HTMLRendererMT.h"
 #include "util/Logger.h"
-#include <fstream>
-#include <sstream>
+#include "util/SourceText.h"
 
 // === Legacy API Implementation ===
 // TODO: Remove legacy API?
@@ -380,16 +379,15 @@ void ReactiveUI::DispatchEvent(const std::string &eventType,
 
 std::string ReactiveUI::LoadTextFile(const std::string &path)
 {
-    std::ifstream file(path);
-    if (!file.is_open())
+    try
     {
-        LOG_ERROR("[ReactiveUI] Failed to open file: {}", path);
+        return SourceText::Read(path); // Or what the editor has for it, unsaved.
+    }
+    catch (const std::exception &e)
+    {
+        LOG_ERROR("[ReactiveUI] {}", e.what());
         return "";
     }
-
-    std::stringstream buffer;
-    buffer << file.rdbuf();
-    return buffer.str();
 }
 
 std::string ReactiveUI::LoadTemplateFromFiles(

@@ -1,0 +1,24 @@
+# What the words of a style file mean, for the notes under the code in the editor (CodePanel). First those that the
+# engine does not draw as a browser does (docs/architecture/UI_SYSTEM.md).
+box-shadow: The engine doesn't draw this.
+text-shadow: The engine doesn't draw this.
+transition: The engine doesn't do this. Changes show at once.
+opacity: The engine doesn't do this. Give the color itself less, as in rgba(0, 0, 0, 0.5).
+gap: The engine doesn't do this. Give the children a margin.
+hover: The engine doesn't do this. Use @mouseenter and @mouseleave in the HTML to change a class.
+z-index: What lies over what. Higher is in front, also for clicks.
+position: With absolute, the element goes where top, left, right and bottom say, and takes no room from others.
+display: With flex, the children stand in a row, or below each other with flex-direction column.
+flex-direction: Which way the children of a flex element go, row or column.
+justify-content: Where the children go along the direction of a flex element, such as center or space-between.
+align-items: Where the children go across the direction of a flex element.
+rgba: Red, green and blue from 0 to 255, and how solid the color is, from 0 to 1.
+background: Color or picture behind the element. With transparent, the game shows through.
+margin: Room around the outside of the element's border.
+padding: Room between the element's border and what is in it. Use px, because em counts as 0 here.
+border-radius: How round the corners are.
+border: Width, style and color of the line around the element.
+font-family: The engine has two fonts, one for monospace and one for everything else.
+font-size: Height of the letters.
+font-weight: From 600 on, or bold, the letters are bold.
+text-align: Where the text goes in its element.

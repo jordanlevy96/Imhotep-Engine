@@ -365,17 +365,21 @@ set_target_properties(imhotep PROPERTIES ENABLE_EXPORTS ON)
 set(IMHOTEP_EDITOR_SOURCES
     "src/editor/Editor.cpp"
     "src/editor/EditorCamera.cpp"
+    "src/editor/EditorUIView.cpp"
     "src/editor/SceneViewport.cpp"
     "src/editor/CodeBox.cpp"
-    "src/editor/EffectCodePanel.cpp"
+    "src/editor/CodeLanguage.cpp"
+    "src/editor/CodePanel.cpp"
     "src/editor/EffectSettings.cpp"
     "src/editor/LightSettings.cpp"
+    "src/editor/PageSource.cpp"
     "src/editor/PictureSettings.cpp"
     "src/editor/ScriptPreview.cpp"
     "src/editor/SettingControl.cpp"
     "src/editor/SelectionOutline.cpp"
     "src/editor/ScreenLines.cpp"
     "src/editor/TransformGizmo.cpp"
+    "src/editor/UIPage.cpp"
     "src/editor/UITemplateManager.cpp"
     "src/editor/SceneDocument.cpp"
     "src/editor/SceneSession.cpp"
@@ -779,6 +783,19 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-ui-template-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.ui-templates COMMAND imhotep-ui-template-tests)
 
+    add_executable(imhotep-ui-page-tests
+        "tests/UIPageTests.cpp"
+        "src/editor/CodeBox.cpp"
+        "src/editor/CodeLanguage.cpp"
+        "src/editor/PageSource.cpp"
+        "src/editor/SceneDocument.cpp"
+        "src/editor/SettingControl.cpp"
+        "src/editor/UIPage.cpp"
+    )
+    target_link_libraries(imhotep-ui-page-tests PRIVATE imhotep_test_support core)
+    target_compile_definitions(imhotep-ui-page-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    add_test(NAME editor.ui-page COMMAND imhotep-ui-page-tests)
+
     add_executable(imhotep-editor-runtime-contract-tests
         "tests/EditorRuntimeContractTests.cpp"
         "src/editor/PlaySession.cpp"
@@ -949,6 +966,12 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --scene ../res/scenes/tests/EffectsDemo.yaml --render-capture @OUT_DIR@/editor.ppm --render-capture-tab code
         CAPTURE_FILE editor.ppm)
 
+    # VaporQube's page with its code, values and screens. The scene that is open is another one, so none shows behind it.
+    imhotep_add_render_test(editor-ui
+        TARGET imhotep-editor
+        ARGS --render-capture @OUT_DIR@/editor.ppm --render-capture-tab ui
+        CAPTURE_FILE editor.ppm)
+
     # Play runs with a log (--play). Draws nothing, but loading needs OpenGL, so it runs with the render tests.
     if(Python3_Interpreter_FOUND)
         add_test(NAME render.play-runs
@@ -974,16 +997,17 @@ if(IMHOTEP_BUILD_TESTS)
     target_compile_definitions(imhotep-editor-window-tests PRIVATE
         IMHOTEP_PLAY_EXECUTABLE="$<TARGET_FILE:imhotep>")
     add_dependencies(imhotep-editor-window-tests imhotep)
-    # In two parts, so that they can run side by side.
-    add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests "--test-suite-exclude=shader panel")
+    # In parts, so that they can run side by side.
+    add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests "--test-suite-exclude=shader panel,UI pages")
     add_test(NAME render.editor-shader-panel COMMAND imhotep-editor-window-tests "--test-suite=shader panel")
-    set_tests_properties(render.editor-window render.editor-shader-panel PROPERTIES
+    add_test(NAME render.editor-ui-pages COMMAND imhotep-editor-window-tests "--test-suite=UI pages")
+    set_tests_properties(render.editor-window render.editor-shader-panel render.editor-ui-pages PROPERTIES
         LABELS render TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
     # The shader panel's tests keep an effect of their own in res/ for a moment. Tests that read the whole folder wait.
     set_tests_properties(render.editor-shader-panel editor.script-preview editor.scene-document PROPERTIES
         RESOURCE_LOCK effects-folder)
     if(NOT APPLE AND NOT WIN32)
-        set_tests_properties(render.editor-window render.editor-shader-panel PROPERTIES
+        set_tests_properties(render.editor-window render.editor-shader-panel render.editor-ui-pages PROPERTIES
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
     endif()
 

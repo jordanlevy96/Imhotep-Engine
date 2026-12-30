@@ -11,19 +11,19 @@ local menus = {
     { id = "file", label = "File", items = {
         { id = "new", label = "New scene", action = "newScene", view = "scene", tab = "scene" },
         { id = "open", label = "Open scene path", action = "openScene", key = "O", view = "scene", tab = "scene" },
-        { id = "save", label = "Save", action = "saveScene", key = "S" },
+        { id = "save", label = "Save", action = "save", key = "S" },
         { id = "saveAs", label = "Save as scene path", action = "saveSceneAs", view = "scene", tab = "scene" },
         { id = "quit", label = "Quit", action = "requestQuit", key = "Q" },
     } },
     { id = "edit", label = "Edit", items = {
-        { id = "undo", label = "Undo", action = "undoScene", key = "Z", needs = { "scene", "canUndo" } },
-        { id = "redo", label = "Redo", action = "redoScene", key = "Y", needs = { "scene", "canRedo" } },
+        { id = "undo", label = "Undo", action = "undo", key = "Z", needs = { "edit", "canUndo" } },
+        { id = "redo", label = "Redo", action = "redo", key = "Y", needs = { "edit", "canRedo" } },
         { id = "rename", label = "Rename object", action = "editObjectName", plainKey = "F2", view = "scene", needs = { "scene", "objectSelected" } },
         { id = "delete", label = "Delete object", action = "deleteObject", plainKey = "Del", view = "scene", needs = { "scene", "objectSelected" } },
     } },
     { id = "view", label = "View", items = {
         { id = "viewScene", label = "Scene", view = "scene" },
-        { id = "viewUI", label = "UI templates", view = "ui" },
+        { id = "viewUI", label = "UI pages", view = "ui" },
         { id = "lookAt", label = "Look at selected", action = "lookAtSelected", plainKey = "F", view = "scene", needs = { "scene", "objectSelected" } },
         { id = "resetView", label = "Reset view", action = "resetView", plainKey = "Home", view = "scene" },
         { id = "perspective", label = "Perspective on/off", action = "togglePerspective", view = "scene" },
@@ -82,6 +82,11 @@ return {
             running = false,
             status = "Play Saved Scene runs the saved scene with the configuration above."
         },
+        -- What Undo and Redo in the menu would do something to: the scene, or the code of a UI page.
+        edit = {
+            canUndo = false,
+            canRedo = false
+        },
         scene = {
             name = "Scene",
             canUndo = false,
@@ -120,19 +125,23 @@ return {
             selected = 0,
             upTo = -1          -- how many of them the scene view draws, or -1 for all
         },
-        -- The shader panel under the scene view: the selected effect's code, filled by EffectCodePanel.
+        -- The code under the view, filled by CodePanel: the selected effect's, or that of a UI page.
         code = {
-            open = false,
-            effect = "",       -- whose code it is, or "" if there is none to show
+            open = false,      -- the user wants to see the selected effect's code
+            shown = false,     -- there is code on the page
+            tabs = {},         -- path, label, on, unsaved, wrong: the files that belong together
             file = "",
             html = "",         -- the rows that show
             fontSize = 13,
             barHeight = 36,    -- of the buttons above the code, in pixels
             areaHeight = 260,  -- of the code itself; the notes get the rest
             line = 1,          -- where the cursor is
+            hasNotes = false,  -- there are any for this kind of file
             notes = {},        -- word, meaning: what is on that line
             mistakes = {},     -- line (0 if unknown), text
-            unsaved = false,
+            unsaved = false,   -- one of the tabs has unsaved changes
+            changed = false,   -- the one that shows has
+            saveNote = "",     -- what saving changes
             outside = false,   -- another program saved the file while there are unsaved changes here
             message = "",      -- about saving or opening the file
             allUnsaved = ""    -- every file with unsaved changes, for the quit dialog
@@ -170,9 +179,6 @@ return {
         -- Display values with cursor inserted (for focused field only)
         inspectorDisplay = "",
 
-        -- Button press state (using @mousedown/@mouseup)
-        pressedButton = "",
-
         -- Hover state (using @mouseenter/@mouseleave)
         hovered = {
             entityId = nil,        -- ID of hovered entity in scene tree
@@ -180,18 +186,18 @@ return {
             inspectorField = ""    -- path of hovered inspector field
         },
 
-        -- UI Editor state
-        uiEditor = {
-            currentTemplate = "",
-            templates = {},
-            htmlCode = "",
-            cssCode = "",
-            luaCode = "",
-            previewHTML = "",
-            isDirty = false,
-            activeTab = "html",
-            errorMessage = "",
-            newTemplateName = ""
+        -- The UI view: a game's pages, filled by Editor::ShowUIPage.
+        ui = {
+            pages = {},        -- name, path
+            folder = "",
+            page = "",         -- path of the open one
+            screens = {},      -- index, name, shown
+            behind = "scene",  -- or "nothing"
+            sceneOpen = false, -- the scene that the game starts with is open
+            sharpDisplay = false, -- a Retina display, where normalSize matters
+            normalSize = false,   -- the game sets the size of its page for such a display
+            newName = "",
+            error = ""
         }
     },
 
@@ -328,13 +334,6 @@ return {
             end
         end,
 
-        selectTemplate = function(self, name)
-            self.data.uiEditor.currentTemplate = name
-            self.data.uiEditor.errorMessage = ""
-            self.data.uiEditor.activeTab = "html"
-            if name ~= "" then self.methods.loadTemplate(self) end
-        end,
-
         noop = function(self)
             -- Intentionally empty (used to consume clicks on splitters/overlays)
         end,
@@ -390,19 +389,6 @@ return {
         endResize = function(self)
             self.data.resizing.active = false
             self.data.resizing.target = ""
-        end,
-
-        switchTab = function(self, tabName)
-            self.data.uiEditor.activeTab = tabName
-        end,
-
-        -- Button press handlers (dogfooding @mousedown/@mouseup)
-        onButtonPress = function(self, buttonName)
-            self.data.pressedButton = buttonName
-        end,
-
-        onButtonRelease = function(self)
-            self.data.pressedButton = ""
         end,
 
         -- Hover handlers (dogfooding @mouseenter/@mouseleave)

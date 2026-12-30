@@ -13,7 +13,6 @@
 #include "systems/RenderSystem.h"
 #include "systems/SceneTransform.h"
 #include "systems/SpriteSystem.h"
-#include "systems/TemplateParser.h"
 #include "controllers/Game.h"
 #include "controllers/ScriptManager.h"
 #include "util/FileIO.h"
@@ -158,30 +157,17 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
 
     // Create the shell first, then project authored objects. Only scripts that ask for it run (ScriptPreview).
     LoadEditorUI();
-    EffectCodePanel::Host host;
+    CodePanel::Host host;
     host.getResources = [this]() { return conf.GetResources(); };
     host.state = m_reactiveUI->GetLuaState();
-    host.getEffects = [this]()
+    host.isWanted = [this]()
     {
-        std::vector<std::string> names;
-        for (const auto &effect : m_sceneSession.GetEffects())
-        {
-            names.push_back(effect.name);
-        }
-        return names;
+        const bool open = m_reactiveUI->GetLuaState()->GetValue("data.code.open").as<bool>();
+        return IsUIViewOpen() ? m_uiPage.IsOpen() : open && IsSceneViewOpen() && IsEffectsTabOpen();
     };
-    host.getError = [this](const std::string &name)
-    {
-        for (const auto &effect : m_sceneSession.GetEffects())
-        {
-            if (effect.name == name)
-            {
-                return GetEffectError(effect);
-            }
-        }
-        return std::string();
-    };
-    host.changed = [this](const std::string &name) { OnEffectCodeChanged(name); };
+    host.getWatched = [this]() { return GetWatchedCode(); };
+    host.getMistakes = [this](const std::string &path) { return GetCodeMistakes(path); };
+    host.changed = [this](const std::string &path) { OnCodeChanged(path); };
     m_codePanel.Attach(std::move(host));
     if (!scenePath.empty())
     {
@@ -194,10 +180,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         return false;
     }
 
-    // Initialize UI Editor (populates templates in Lua state)
-    InitializeUIEditor();
-
-    // Force UI re-render to show templates in dropdown
+    // Draw the page with the scene's names in it
     if (m_reactiveUI && m_reactiveUI->GetLuaState())
     {
         m_reactiveUI->GetLuaState()->MarkDirty();
@@ -377,7 +360,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         if (!IsInCode())
         {
             m_reactiveUI->DispatchEvent("click", "focusInput('')", {}); // Ends what was typed elsewhere.
-            m_focusedInputField = EffectCodePanel::Field;
+            m_focusedInputField = CodePanel::Field;
             m_reactiveUI->GetLuaState()->SetValue("data.focusedField", m_focusedInputField);
         }
         const bool shift = m_windowManager->IsKeyPressed("LEFT_SHIFT") || m_windowManager->IsKeyPressed("RIGHT_SHIFT");
@@ -392,17 +375,22 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         }
     };
     methods["releaseCode"] = [this](sol::table) { m_codeHeld = false; };
-    methods["measureCode"] = [](sol::table) {}; // Marks the letters that EffectCodePanel measures.
+    methods["measureCode"] = [](sol::table) {}; // Marks the letters that CodePanel measures.
     methods["saveCode"] = [this](sol::table) { m_codePanel.Save(); };
     methods["discardCode"] = [this](sol::table) { m_codePanel.Discard(); };
     methods["takeCodeFile"] = [this](sol::table) { m_codePanel.TakeFile(); };
     methods["openCodeOutside"] = [this](sol::table) { m_codePanel.OpenOutside(); };
+    methods["showCodeTab"] = [this](sol::table, const std::string &path) { m_codePanel.ShowTab(path); };
     methods["goToCodeLine"] = [this](sol::table, int line) { m_codePanel.GoTo(line); };
 
     methods["openScene"] = [this](sol::table) { OpenSceneDocument(); };
     methods["discardAndOpenScene"] = [this](sol::table) { OpenSceneDocument(true); };
     methods["saveScene"] = [this](sol::table) { SaveSceneDocument(); };
     methods["saveSceneAs"] = [this](sol::table) { SaveSceneDocument(true); };
+    // The menu's Save, Undo and Redo go to what the open view edits.
+    methods["save"] = [this](sol::table) { IsUIViewOpen() ? void(m_codePanel.Save()) : SaveSceneDocument(); };
+    methods["undo"] = [this](sol::table) { StepHistory(false); };
+    methods["redo"] = [this](sol::table) { StepHistory(true); };
     methods["undoScene"] = [this](sol::table) { StepSceneHistory(false); };
     methods["redoScene"] = [this](sol::table) { StepSceneHistory(true); };
     methods["newScene"] = [this](sol::table) { CreateSceneDocument(); };
@@ -469,7 +457,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     {
         if (!m_codePanel.SaveAll())
         {
-            m_reactiveUI->GetLuaState()->SetValue("data.scene.error", "The code of an effect can't be saved.");
+            m_reactiveUI->GetLuaState()->SetValue("data.scene.error", "The code can't be saved.");
             m_reactiveUI->GetLuaState()->MarkDirty();
             return;
         }
@@ -488,9 +476,9 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     };
     methods["startScenePlay"] = [this](sol::table)
     {
-        if (const auto unsaved = m_codePanel.GetUnsavedInScene(); !unsaved.empty())
+        if (const auto unsaved = m_codePanel.GetUnsavedWatched(); !unsaved.empty())
         {
-            m_playSession.Refuse("Save the code of " + unsaved.front() + " before Play: the game reads the file.");
+            m_playSession.Refuse("Save " + unsaved.front() + " before Play: the game reads the file.");
         }
         else if (SelectGameConfig())
         {
@@ -511,64 +499,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         UpdateSceneStatus();
     };
 
-    // Register UI Editor methods
-    methods["loadTemplate"] = [this](sol::table self)
-    {
-        // Read template name from Lua state (v-model will have already updated it)
-        auto luaState = m_reactiveUI->GetLuaState();
-        if (luaState)
-        {
-            sol::object nameObj = luaState->GetValue("data.uiEditor.currentTemplate");
-            if (nameObj.valid() && nameObj.get_type() == sol::type::string)
-            {
-                std::string templateName = nameObj.as<std::string>();
-                if (!templateName.empty())
-                {
-                    LoadUITemplate(templateName);
-                }
-            }
-        }
-    };
-
-    methods["onCodeChange"] = [this](sol::table self)
-    {
-        // Mark preview as needing update (debounced)
-        m_previewNeedsUpdate = true;
-        m_lastCodeChange = std::chrono::steady_clock::now();
-    };
-
-    methods["saveTemplate"] = [this](sol::table self)
-    {
-        SaveUITemplate();
-    };
-
-    methods["previewTemplate"] = [this](sol::table self)
-    {
-        UpdatePreview();
-        m_reactiveUI->GetLuaState()->SetValue("data.uiEditor.activeTab", "preview");
-    };
-
-    methods["createTemplate"] = [this](sol::table self)
-    {
-        // Read template name from Lua state
-        auto luaState = m_reactiveUI->GetLuaState();
-        if (luaState)
-        {
-            sol::object nameObj = luaState->GetValue("data.uiEditor.newTemplateName");
-            if (nameObj.valid() && nameObj.get_type() == sol::type::string)
-            {
-                std::string templateName = nameObj.as<std::string>();
-                if (templateName.empty())
-                {
-                    luaState->SetValue("data.uiEditor.errorMessage", "Template name is empty");
-                    luaState->MarkDirty();
-                    return;
-                }
-
-                CreateUITemplate(templateName);
-            }
-        }
-    };
+    AddUIPageMethods(methods);
 
     // Marks the element that shows the scene. HandleUIClick() and HandleViewDrag() get the mouse there first.
     methods["onViewportClick"] = [](sol::table, sol::table) {};
@@ -895,13 +826,7 @@ bool Editor::RunFrame()
     m_viewport->AdvanceTime(m_delta / 1000.0);
     SpriteSystem::AdvanceClock(m_delta / 1000.0);
 
-    m_codePanel.Update();
-
-    // Update UI Editor (handles debounced preview updates)
-    {
-        imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "UIEditorPreview");
-        UpdateUIEditor(m_delta);
-    }
+    UpdateCode();
 
     // Render editor frame (viewport + UI)
     Render();
@@ -939,9 +864,9 @@ void Editor::SetQuitDialogOpen(bool open)
         state->SetValue("data.openMenu", "");
         state->SetValue("data.scene.error", "");
         std::string code;
-        for (const auto &effect : m_codePanel.GetUnsaved())
+        for (const auto &file : m_codePanel.GetUnsaved())
         {
-            code += (code.empty() ? "" : ", ") + effect + ".shader";
+            code += (code.empty() ? "" : ", ") + file;
         }
         state->SetValue("data.code.allUnsaved", code);
     }
@@ -988,7 +913,11 @@ bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &
         }
         SelectEntity(match);
     }
-    if (!inspectorTab.empty())
+    if (inspectorTab == "ui")
+    {
+        m_reactiveUI->GetLuaState()->SetValue("data.activeView", inspectorTab);
+    }
+    else if (!inspectorTab.empty())
     {
         m_reactiveUI->GetLuaState()->SetValue("data.code.open", inspectorTab == "code");
         CallUIMethod("showInspectorTab", inspectorTab == "code" ? "effects" : inspectorTab);
@@ -1001,7 +930,7 @@ bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &
     {
         m_windowManager->PollEvents();
         UpdateSystems(fixedDelta);
-        m_codePanel.Update();
+        UpdateCode();
         Render();
         m_windowManager->SwapBuffers();
     }
@@ -1016,7 +945,12 @@ bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &
             std::cerr << "[RenderCapture] FAIL: UI did not finish rendering within 5 s\n";
             return false;
         }
-        m_codePanel.Update();
+        UpdateCode();
+    }
+    if (m_pageRenderer)
+    {
+        const std::uint64_t revision = m_pageRenderer->LoadHTMLAndGetRevision(m_uiPage.GetHTML());
+        m_pageRenderer->WaitForHTMLRevision(revision, std::chrono::milliseconds(5000));
     }
     Render();
 
@@ -1080,6 +1014,11 @@ void Editor::Shutdown()
         delete m_viewport;
         m_viewport = nullptr;
     }
+    m_pageRenderer.reset(); // Its texture goes with the window.
+    m_uiPage.Close();
+    m_uiViewShown = false;
+    m_viewBefore.reset();
+    m_cameraBefore.reset();
     m_codePanel.Close();
     m_scriptPreview.Clear(); // Its scripts must go before their Lua state.
     m_core.Shutdown();
@@ -1110,17 +1049,8 @@ void Editor::Render()
     glClearColor(0.15f, 0.15f, 0.15f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    bool shouldRenderViewport = true;
-    if (m_reactiveUI && m_reactiveUI->GetLuaState())
-    {
-        auto luaState = m_reactiveUI->GetLuaState();
-
-        sol::object viewObj = luaState->GetValue("data.activeView");
-        if (viewObj.valid() && viewObj.get_type() == sol::type::string)
-        {
-            shouldRenderViewport = (viewObj.as<std::string>() == "scene");
-        }
-    }
+    const bool uiView = IsUIViewOpen();
+    const bool shouldRenderViewport = uiView || IsSceneViewOpen();
 
     // Use current viewport bounds from the UI layout. This keeps rendering and picking aligned.
     if (shouldRenderViewport && m_viewport)
@@ -1133,6 +1063,10 @@ void Editor::Render()
             iyCandidate = std::max(0, std::min(iyCandidate, fbHeight - 1));
             iwCandidate = std::max(1, std::min(iwCandidate, fbWidth - ixCandidate));
             ihCandidate = std::max(1, std::min(ihCandidate, fbHeight - iyCandidate));
+            if (uiView)
+            {
+                FitUIPage(ixCandidate, iyCandidate, iwCandidate, ihCandidate);
+            }
 
             m_viewportRectValid = true;
             m_viewportRectX = ixCandidate;
@@ -1157,7 +1091,8 @@ void Editor::Render()
         ih = std::max(1, std::min(ih, fbHeight - iy));
 
         // Keep SceneViewport sized to the UI viewport rect (camera aspect + picking buffer).
-        if (std::abs(iw - m_viewport->GetWidth()) > 1 || std::abs(ih - m_viewport->GetHeight()) > 1)
+        const bool drawsScene = !uiView || IsGameSceneShown();
+        if (drawsScene && (std::abs(iw - m_viewport->GetWidth()) > 1 || std::abs(ih - m_viewport->GetHeight()) > 1))
         {
             m_viewport->Resize(iw, ih);
         }
@@ -1166,10 +1101,16 @@ void Editor::Render()
         int fbX = ix;
         int fbY = fbHeight - (iy + ih);
         m_viewport->SetPixelScale(pixelRatio);
+        if (drawsScene)
         {
             imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "SceneViewport");
             ShowHandles();
+            m_viewport->SetMarksShown(!uiView);
             m_viewport->RenderToScreen(fbX, fbY, iw, ih);
+        }
+        if (uiView)
+        {
+            DrawUIPage(fbX, fbY, iw, ih, drawsScene);
         }
         if (m_viewport->GetEffects().GetErrors() != m_knownEffectErrors)
         {
@@ -1357,9 +1298,8 @@ bool Editor::HandleScroll(const InputEvent &event)
     };
     const float inspector = std::min(state->GetValue("data.layout.inspectorWidth").as<float>(),
                                      state->GetValue("data.layout.maxPanelWidth").as<float>());
-    if (state->GetValue("data.activeView").as<std::string>() == "scene" &&
-        (IsEffectsTabOpen() || IsLightTabOpen() ||
-         state->GetValue("data.scene.assignmentMode").as<std::string>() == "settings") &&
+    if ((IsUIViewOpen() || IsEffectsTabOpen() || IsLightTabOpen() ||
+         (IsSceneViewOpen() && state->GetValue("data.scene.assignmentMode").as<std::string>() == "settings")) &&
         m_cursor.x >= m_windowManager->GetSize().x - inspector)
     {
         return scroll("scrollControls");
@@ -1562,8 +1502,14 @@ bool Editor::HandleEditorInput(const InputEvent &event)
         return true;
     }
 
+    const bool command = (event.mods & (InputMods::Control | InputMods::Super)) != 0;
     // Scene shortcuts use the same commands as the visible Open/Save controls.
-    if (key == "S" && (event.mods & (InputMods::Control | InputMods::Super)))
+    if (IsUIViewOpen() && command && !IsOverlayOpen() && (key == "S" || key == "Z" || key == "Y"))
+    {
+        m_codePanel.Key(key, event.mods); // Also with the cursor elsewhere: this view edits nothing else.
+        return true;
+    }
+    if (key == "S" && command)
     {
         SaveSceneDocument();
         return true;
@@ -1575,7 +1521,6 @@ bool Editor::HandleEditorInput(const InputEvent &event)
     }
 
     // Undo: Ctrl/Cmd+Z. Redo: Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y. Both act on the authored scene.
-    const bool command = (event.mods & (InputMods::Control | InputMods::Super)) != 0;
     if (key == "Z" && command)
     {
         StepSceneHistory((event.mods & InputMods::Shift) != 0);
@@ -2481,325 +2426,6 @@ void Editor::ShowViewMoved()
     }
 }
 
-void Editor::InitializeUIEditor()
-{
-    // Initialize template manager
-    m_templateManager = &UITemplateManager::GetInstance();
-    const std::string ui = (conf.GamePath.empty() ? "../res" : conf.GamePath) + "/ui/";
-    m_templateManager->Initialize(ui + "templates/", ui + "styles/", ui + "state/");
-
-    // Populate template list in Lua state
-    auto luaState = m_reactiveUI->GetLuaState();
-    if (!luaState)
-    {
-        LOG_ERROR("[Editor] Cannot initialize UI Editor - Lua state not available");
-        return;
-    }
-
-    ScriptManager &scriptManager = ScriptManager::GetInstance();
-    sol::state &lua = scriptManager.GetLuaState();
-
-    std::vector<TemplateInfo> templates = m_templateManager->ListTemplates();
-    sol::table templatesTable = lua.create_table();
-
-    for (size_t i = 0; i < templates.size(); i++)
-    {
-        sol::table tplTable = lua.create_table();
-        tplTable["name"] = templates[i].name;
-        tplTable["hasHTML"] = templates[i].hasHTML;
-        tplTable["hasCSS"] = templates[i].hasCSS;
-        tplTable["hasLua"] = templates[i].hasLua;
-        templatesTable[i + 1] = tplTable; // Lua arrays are 1-indexed
-    }
-
-    luaState->SetValue("data.uiEditor.templates", templatesTable);
-    luaState->MarkDirty();
-
-    if (templates.size() > 0)
-    {
-        LOG_INFO("[Editor] UI Editor: {} template(s) loaded", templates.size());
-    }
-}
-
-void Editor::UpdateUIEditor(double deltaTime)
-{
-    if (!m_previewNeedsUpdate)
-    {
-        return;
-    }
-
-    // Check if debounce time has elapsed
-    auto now = std::chrono::steady_clock::now();
-    auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastCodeChange);
-
-    if (elapsed.count() >= PREVIEW_DEBOUNCE_MS)
-    {
-        UpdatePreview();
-        m_previewNeedsUpdate = false;
-    }
-}
-
-void Editor::LoadUITemplate(const std::string &templateName)
-{
-    if (!m_templateManager)
-    {
-        LOG_ERROR("[Editor] Cannot load template - template manager not initialized");
-        return;
-    }
-
-    std::string html, css, lua;
-    if (!m_templateManager->LoadTemplate(templateName, html, css, lua))
-    {
-        LOG_ERROR("[Editor] Failed to load template: {}", templateName);
-        auto luaState = m_reactiveUI->GetLuaState();
-        if (luaState)
-        {
-            luaState->SetValue("data.uiEditor.errorMessage", "Failed to load template: " + templateName);
-            luaState->MarkDirty();
-        }
-        return;
-    }
-
-    // Update Lua state with template content
-    auto luaState = m_reactiveUI->GetLuaState();
-    if (luaState)
-    {
-        luaState->SetValue("data.uiEditor.currentTemplate", templateName);
-        luaState->SetValue("data.uiEditor.htmlCode", html);
-        luaState->SetValue("data.uiEditor.cssCode", css);
-        luaState->SetValue("data.uiEditor.luaCode", lua);
-        luaState->SetValue("data.uiEditor.isDirty", false);
-        luaState->SetValue("data.uiEditor.errorMessage", "");
-        luaState->MarkDirty();
-
-        // Update preview immediately
-        UpdatePreview();
-    }
-
-    LOG_INFO("[Editor] Loaded template: {}", templateName);
-}
-
-void Editor::SaveUITemplate()
-{
-    if (!m_templateManager)
-    {
-        LOG_ERROR("[Editor] Cannot save template - template manager not initialized");
-        return;
-    }
-
-    auto luaState = m_reactiveUI->GetLuaState();
-    if (!luaState)
-    {
-        LOG_ERROR("[Editor] Cannot save template - Lua state not available");
-        return;
-    }
-
-    // Get current template name
-    sol::object currentTemplateObj = luaState->GetValue("data.uiEditor.currentTemplate");
-    if (!currentTemplateObj.valid() || currentTemplateObj.get_type() != sol::type::string)
-    {
-        LOG_ERROR("[Editor] Cannot save - no template selected");
-        luaState->SetValue("data.uiEditor.errorMessage", "No template selected");
-        luaState->MarkDirty();
-        return;
-    }
-
-    std::string templateName = currentTemplateObj.as<std::string>();
-    if (templateName.empty())
-    {
-        LOG_ERROR("[Editor] Cannot save - template name is empty");
-        luaState->SetValue("data.uiEditor.errorMessage", "Template name is empty");
-        luaState->MarkDirty();
-        return;
-    }
-
-    // Get code content from Lua state
-    sol::object htmlObj = luaState->GetValue("data.uiEditor.htmlCode");
-    sol::object cssObj = luaState->GetValue("data.uiEditor.cssCode");
-    sol::object luaObj = luaState->GetValue("data.uiEditor.luaCode");
-
-    std::string html = htmlObj.valid() && htmlObj.get_type() == sol::type::string ? htmlObj.as<std::string>() : "";
-    std::string css = cssObj.valid() && cssObj.get_type() == sol::type::string ? cssObj.as<std::string>() : "";
-    std::string lua = luaObj.valid() && luaObj.get_type() == sol::type::string ? luaObj.as<std::string>() : "";
-
-    // Save template
-    if (m_templateManager->SaveTemplate(templateName, html, css, lua))
-    {
-        LOG_INFO("[Editor] Saved template: {}", templateName);
-        luaState->SetValue("data.uiEditor.isDirty", false);
-        luaState->SetValue("data.uiEditor.errorMessage", "");
-    }
-    else
-    {
-        LOG_ERROR("[Editor] Failed to save template: {}", templateName);
-        luaState->SetValue("data.uiEditor.errorMessage", "Failed to save template");
-    }
-
-    luaState->MarkDirty();
-}
-
-void Editor::CreateUITemplate(const std::string &templateName)
-{
-    if (!m_templateManager)
-    {
-        LOG_ERROR("[Editor] Cannot create template - template manager not initialized");
-        return;
-    }
-
-    if (templateName.empty())
-    {
-        auto luaState = m_reactiveUI ? m_reactiveUI->GetLuaState() : nullptr;
-        if (luaState)
-        {
-            luaState->SetValue("data.uiEditor.errorMessage", "Template name is empty");
-            luaState->MarkDirty();
-        }
-        return;
-    }
-
-    if (m_templateManager->TemplateExists(templateName))
-    {
-        LOG_WARNING("[Editor] Template already exists: {}", templateName);
-        auto luaState = m_reactiveUI->GetLuaState();
-        if (luaState)
-        {
-            luaState->SetValue("data.uiEditor.errorMessage", "Template already exists: " + templateName);
-            luaState->MarkDirty();
-        }
-        return;
-    }
-
-    if (m_templateManager->CreateTemplate(templateName))
-    {
-        LOG_INFO("[Editor] Created template: {}", templateName);
-
-        // Reload template list
-        InitializeUIEditor();
-
-        // Load the newly created template
-        LoadUITemplate(templateName);
-    }
-    else
-    {
-        LOG_ERROR("[Editor] Failed to create template: {}", templateName);
-        auto luaState = m_reactiveUI->GetLuaState();
-        if (luaState)
-        {
-            luaState->SetValue("data.uiEditor.errorMessage", "Failed to create template");
-            luaState->MarkDirty();
-        }
-    }
-}
-
-void Editor::UpdatePreview()
-{
-    if (!m_reactiveUI)
-    {
-        return;
-    }
-
-    auto luaState = m_reactiveUI->GetLuaState();
-    if (!luaState)
-    {
-        return;
-    }
-
-    // Get code content from Lua state
-    sol::object htmlObj = luaState->GetValue("data.uiEditor.htmlCode");
-    sol::object cssObj = luaState->GetValue("data.uiEditor.cssCode");
-    sol::object luaObj = luaState->GetValue("data.uiEditor.luaCode");
-
-    std::string html = htmlObj.valid() && htmlObj.get_type() == sol::type::string ? htmlObj.as<std::string>() : "";
-    std::string css = cssObj.valid() && cssObj.get_type() == sol::type::string ? cssObj.as<std::string>() : "";
-    std::string lua = luaObj.valid() && luaObj.get_type() == sol::type::string ? luaObj.as<std::string>() : "";
-
-    if (html.empty())
-    {
-        luaState->SetValue("data.uiEditor.previewHTML", "<p>No HTML content to preview</p>");
-        luaState->SetValue("data.uiEditor.errorMessage", "");
-        luaState->MarkDirty();
-        return;
-    }
-
-    try
-    {
-        // Inject CSS into HTML
-        std::string htmlWithCSS = html;
-        size_t stylePos = htmlWithCSS.find("</head>");
-        if (stylePos != std::string::npos)
-        {
-            std::string styleTag = "    <style>\n" + css + "    </style>\n";
-            htmlWithCSS.insert(stylePos, styleTag);
-        }
-        else
-        {
-            // No </head> tag, prepend with style
-            htmlWithCSS = "<style>\n" + css + "</style>\n" + htmlWithCSS;
-        }
-
-        // Try to process template directives if Lua code is provided
-        std::string processedHTML = htmlWithCSS;
-
-        if (!lua.empty())
-        {
-            try
-            {
-                ScriptManager &scriptManager = ScriptManager::GetInstance();
-                sol::state &luaVM = scriptManager.GetLuaState();
-
-                // Execute Lua code to get state table
-                sol::load_result loadResult = luaVM.load(lua);
-                if (loadResult.valid())
-                {
-                    sol::protected_function_result result = loadResult();
-                    if (result.valid() && result.return_count() > 0 && result[0].is<sol::table>())
-                    {
-                        // TODO: Add SetStateTable to LuaUIState to avoid temp file workaround
-                        std::string tempLuaFile = "../res/ui/state/.preview_temp.lua";
-                        FileIO::WriteTextFile(tempLuaFile, lua);
-
-                        TemplateParser parser;
-                        parser.Parse(htmlWithCSS);
-
-                        auto previewLuaState = std::make_shared<LuaUIState>();
-                        if (previewLuaState->LoadStateFile(tempLuaFile))
-                        {
-                            processedHTML = parser.Evaluate(*previewLuaState);
-                        }
-
-                        std::filesystem::remove(tempLuaFile);
-                    }
-                }
-            }
-            catch (const std::exception &e)
-            {
-                LOG_WARNING("[Editor] Failed to process template directives in preview: {}", e.what());
-                // Fall through to show HTML+CSS without directive processing
-            }
-        }
-
-        // The preview numbers its event ids from zero like this page does. Rename them, or clicks on
-        // the preview would run the editor's own handlers.
-        const std::string eventId = "data-event-id=";
-        for (size_t at = 0; (at = processedHTML.find(eventId, at)) != std::string::npos;)
-        {
-            processedHTML.replace(at, eventId.size(), "data-preview-id=");
-        }
-
-        // Update preview HTML
-        luaState->SetValue("data.uiEditor.previewHTML", processedHTML);
-        luaState->SetValue("data.uiEditor.errorMessage", "");
-        luaState->MarkDirty();
-    }
-    catch (const std::exception &e)
-    {
-        LOG_ERROR("[Editor] Exception while updating preview: {}", e.what());
-        luaState->SetValue("data.uiEditor.errorMessage", "Preview error: " + std::string(e.what()));
-        luaState->SetValue("data.uiEditor.previewHTML", "<p style='color: #f48771;'>Error: " + std::string(e.what()) + "</p>");
-        luaState->MarkDirty();
-    }
-}
-
 void Editor::UpdateSceneStatus()
 {
     if (m_reactiveUI && m_reactiveUI->GetLuaState())
@@ -3017,6 +2643,7 @@ void Editor::OpenSceneDocument(bool discardEdits)
             m_effectSettings.Clear();
             m_viewport->GetEffects().Reload();
             PlaceCamera();
+            m_viewBefore.reset(); // It looked at another scene.
             return true;
         });
         if (!opened)
@@ -3048,12 +2675,12 @@ void Editor::ShowGame(const std::string &before)
     }
     state->SetValue("data.play.gamePath", conf.GamePath);
     state->SetValue("data.play.configPath", conf.GamePath.empty() ? m_engineGameConfig : ResourceFolders::GameConfig);
-    for (const char *field : {"currentTemplate", "htmlCode", "cssCode", "luaCode"})
+    m_uiPage.Close(); // The game has its own pages.
+    m_uiPages.clear();
+    if (m_uiViewShown)
     {
-        state->SetValue(std::string("data.uiEditor.") + field, std::string());
+        OpenUIPages();
     }
-    state->SetValue("data.uiEditor.isDirty", false);
-    InitializeUIEditor(); // The game has its own templates.
 }
 
 void Editor::CreateSceneDocument(bool discardEdits)
@@ -3240,7 +2867,7 @@ void Editor::SaveSceneDocument(bool saveAs)
                 ShowGame(before);
                 if (conf.GamePath != before)
                 {
-                    OnEffectCodeChanged(""); // The game can have its own version of an effect.
+                    ReloadEffects(); // The game can have its own version of an effect.
                 }
             }
         }
@@ -3335,6 +2962,10 @@ bool Editor::IsSceneViewOpen() const
 
 std::string Editor::GetInspectorTab() const
 {
+    if (IsUIViewOpen())
+    {
+        return "page"; // The UI view has the values of its page there.
+    }
     const auto tab = m_reactiveUI->GetLuaState()->GetValue("data.inspectorTab");
     return tab.is<std::string>() ? tab.as<std::string>() : "";
 }
@@ -3377,12 +3008,7 @@ void Editor::UpdateEffects()
     state->SetValue("data.effects.upTo", upTo);
     m_viewport->SetEffectsShown(IsEffectsTabOpen() && upTo >= 0 ? std::make_optional(static_cast<size_t>(upTo)) : std::nullopt);
 
-    const auto shown = GetSelectedEffect();
-    m_codePanel.Show(shown ? effects[*shown].name : std::string());
-    if (IsInCode() && !m_codePanel.IsShown())
-    {
-        m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
-    }
+    ShowCode();
 }
 
 void Editor::ShowEffectChoices(const std::string &kind)
@@ -3417,17 +3043,118 @@ std::string Editor::GetEffectError(const SceneEffect &effect)
     return error.empty() && drawing != errors.end() ? drawing->second : error;
 }
 
-void Editor::OnEffectCodeChanged(const std::string &name)
+void Editor::ShowCode()
+{
+    if (IsUIViewOpen())
+    {
+        const UIPage::Files &files = m_uiPage.GetFiles();
+        m_codePanel.Show(m_uiPage.IsOpen() ? std::vector<CodePanel::Tab>{{files.html, "HTML"}, {files.css, "CSS"}, {files.lua, "State"}}
+                                           : std::vector<CodePanel::Tab>(),
+                         "The game gets these files when you save them.");
+    }
+    else if (const auto selected = GetSelectedEffect())
+    {
+        const std::string name = m_sceneSession.GetEffects()[*selected].name;
+        m_codePanel.Show({{SceneEffect::FileFor(conf.GetResources(), name), name}}, "Saving changes " + name + " in every scene that has it.");
+    }
+    else
+    {
+        m_codePanel.Show({});
+    }
+    if (IsInCode() && !m_codePanel.IsShown())
+    {
+        m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
+    }
+}
+
+std::vector<std::string> Editor::GetWatchedCode() const
+{
+    std::vector<std::string> paths;
+    const ResourceFolders resources = conf.GetResources();
+    for (const auto &effect : m_sceneSession.GetEffects())
+    {
+        paths.push_back(SceneEffect::FileFor(resources, effect.name));
+    }
+    std::error_code error; // Any effect may include these.
+    for (const auto &folder : resources.GetFolders())
+    {
+        for (const auto &entry : std::filesystem::directory_iterator(std::filesystem::path(folder) / "shaders/include", error))
+        {
+            paths.push_back(entry.path().generic_string());
+        }
+    }
+    for (const auto &[name, files] : m_uiPages)
+    {
+        paths.insert(paths.end(), {files.html, files.css, files.lua});
+    }
+    std::sort(paths.begin(), paths.end()); // Pages can share a style.
+    paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+    return paths;
+}
+
+std::vector<CodeMistake> Editor::GetCodeMistakes(const std::string &path)
+{
+    if (m_uiPage.HasFile(path))
+    {
+        return m_uiPage.GetMistakes(path);
+    }
+    std::vector<CodeMistake> mistakes;
+    for (const auto &effect : m_sceneSession.GetEffects())
+    {
+        if (SceneEffect::FileFor(conf.GetResources(), effect.name) == path)
+        {
+            for (const auto &mistake : ShaderMistake::Read(GetEffectError(effect)))
+            {
+                mistakes.push_back({mistake.line, mistake.text});
+            }
+            break;
+        }
+    }
+    return mistakes;
+}
+
+void Editor::OnCodeChanged(const std::string &path)
+{
+    if (m_uiPage.HasFile(path))
+    {
+        m_uiPage.Reload();
+        ShowUIPage();
+        return;
+    }
+    // Any effect may use an included file.
+    ReloadEffects(std::filesystem::path(path).parent_path().filename() == "include" ? std::string() : path);
+}
+
+void Editor::ReloadEffects(const std::string &path)
 {
     m_effectSettings.Clear();
     for (const auto &effect : m_sceneSession.GetEffects())
     {
-        if (name.empty() || name == effect.name)
+        if (path.empty() || SceneEffect::FileFor(conf.GetResources(), effect.name) == path)
         {
             m_viewport->GetEffects().Reload(effect.name);
         }
     }
     UpdateControls();
+}
+
+void Editor::UpdateCode()
+{
+    UpdateUIView();
+    m_codePanel.Update();
+    auto state = m_reactiveUI->GetLuaState();
+    state->SetValue("data.edit.canUndo", IsUIViewOpen() ? m_codePanel.CanUndo() : m_sceneSession.CanUndo());
+    state->SetValue("data.edit.canRedo", IsUIViewOpen() ? m_codePanel.CanRedo() : m_sceneSession.CanRedo());
+}
+
+void Editor::StepHistory(bool redo)
+{
+    if (IsUIViewOpen())
+    {
+        m_codePanel.Key(redo ? "Y" : "Z", InputMods::Control);
+        return;
+    }
+    StepSceneHistory(redo);
 }
 
 void Editor::EditEffects(bool changed, size_t selected)
@@ -3443,6 +3170,10 @@ void Editor::EditEffects(bool changed, size_t selected)
 
 std::vector<EditorSetting> Editor::GetShownSettings()
 {
+    if (IsUIViewOpen())
+    {
+        return m_uiPage.GetValues();
+    }
     if (IsEffectsTabOpen())
     {
         const auto selected = GetSelectedEffect();
@@ -3470,7 +3201,11 @@ void Editor::UpdateControls()
     auto state = m_reactiveUI->GetLuaState();
     std::string owner;
     std::string problem;
-    if (const auto selected = GetSelectedEffect(); IsEffectsTabOpen())
+    if (IsUIViewOpen())
+    {
+        owner = "page " + m_uiPage.GetFiles().html;
+    }
+    else if (const auto selected = GetSelectedEffect(); IsEffectsTabOpen())
     {
         const auto effects = m_sceneSession.GetEffects();
         owner = selected ? "effect " + std::to_string(*selected) + " " + effects[*selected].name : "effects";
@@ -3568,6 +3303,14 @@ std::optional<SettingControl> Editor::FindControl(const std::string &key)
 
 bool Editor::SetControl(const std::string &key, const std::optional<std::string> &value)
 {
+    if (IsUIViewOpen())
+    {
+        std::string error;
+        const bool set = m_uiPage.SetValue(key, value, error);
+        ShowUIPage();
+        m_reactiveUI->GetLuaState()->SetValue("data.controls.error", error);
+        return set;
+    }
     if (const auto effect = GetSelectedEffect(); IsEffectsTabOpen())
     {
         YAML::Node fields;

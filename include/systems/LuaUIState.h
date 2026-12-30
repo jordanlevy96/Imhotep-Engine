@@ -100,13 +100,22 @@ public:
 
     /**
      * @brief Load UI state from Lua file
-     * @param path Path to Lua file (e.g., "../res/ui/state/fps.lua")
+     * @param path Path to Lua file (e.g., "../res/ui/state/fps.lua"). The editor's unsaved text for it (SourceText) goes first.
      * @return true if loaded successfully, false on error
      * @note File must return a Lua table
      * @note Marks state as dirty and ready after successful load
      * @note Uses ScriptManager's Lua VM (must be initialized first)
      */
     bool LoadStateFile(const std::string &path);
+
+    /**
+     * @brief The same for a text that is not in a file, or not yet
+     * @param name What Lua calls it in its messages
+     */
+    bool LoadStateText(const std::string &text, const std::string &name);
+
+    /// Why the last load failed, as Lua says it: `name:line: message`. Empty after one that worked.
+    const std::string &GetError() const { return m_error; }
 
     /**
      * @brief Get value from state using dot notation
@@ -231,6 +240,7 @@ private:
     sol::table m_stateTable; ///< Root state table loaded from file
     bool m_isDirty;          ///< Change detection flag
     bool m_isReady;          ///< LoadStateFile() success flag
+    std::string m_error;     ///< Of the last load
 
     std::unique_ptr<ExpressionCache> m_exprCache; ///< Compiled expression cache (Phase 1)
     std::vector<sol::table> m_scopes;             ///< Nested evaluation scopes (v-for)

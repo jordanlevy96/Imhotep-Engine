@@ -1,7 +1,8 @@
-/** @file EffectCodePanel.h The shader panel: the code of a screen effect under the scene view, to read and to change. */
+/** @file CodePanel.h The code under the view: the files that make what shows there, to read and to change. */
 #pragma once
 
 #include "editor/CodeBox.h"
+#include "util/CodeMistake.h"
 #include "util/ResourceFolders.h"
 
 #include <glm/glm.hpp>
@@ -16,20 +17,19 @@
 #include <utility>
 #include <vector>
 
-class HTMLRendererMT;
 class LuaUIState;
-class WindowManager;
 
 /**
- * @brief Keeps the code of effects that are open, and shows one of them in the page (`data.code`)
+ * @brief Keeps source files that are open, and shows one of them in the page (`data.code`)
  *
  * What is typed becomes a draft (SourceText) a moment after the last key, so the picture and the controls follow while
  * the file stays as it is until Save(). It also looks at the files on disk twice a second, for changes from elsewhere,
- * such as another code editor.
+ * such as another code editor. What the files are for is the Host's matter: the shader of a screen effect, or the page
+ * of a game's menu. CodeLanguage has what depends on the kind of file.
  *
  * @note Main thread only. Attach() comes first.
  */
-class EffectCodePanel
+class CodePanel
 {
 public:
     /// The rest of the editor
@@ -37,10 +37,17 @@ public:
     {
         std::function<ResourceFolders()> getResources; ///< Of the open game, which changes with the scene
         std::shared_ptr<LuaUIState> state;
-        std::function<std::vector<std::string>()> getEffects; ///< Names in the scene's list, whose files are watched
-        std::function<std::string(const std::string &effect)> getError;
-        /// The code of an effect is another one now. Without a name: that of a file that any effect may include.
-        std::function<void(const std::string &effect)> changed;
+        std::function<bool()> isWanted;                      ///< Whether the page has room for code now
+        std::function<std::vector<std::string>()> getWatched; ///< Files that matter also while they are not open
+        std::function<std::vector<CodeMistake>(const std::string &path)> getMistakes;
+        std::function<void(const std::string &path)> changed; ///< The text of a file is another one now.
+    };
+
+    /// A file that can be shown
+    struct Tab
+    {
+        std::string path;
+        std::string label;
     };
 
     /// Lua path that Editor uses as the focused field while the cursor is in the code
@@ -51,8 +58,13 @@ public:
     /// Forgets every open file, its unsaved changes and the host.
     void Close();
 
-    /// Shows an effect's code when the panel is open. Empty for none.
-    void Show(const std::string &effect);
+    /**
+     * @brief Offers these files, which belong together, and keeps showing the one it does if that is one of them
+     * @param saveNote What saving them changes, to say while there are unsaved changes
+     */
+    void Show(const std::vector<Tab> &tabs, const std::string &saveNote = "");
+    /// Shows one of the files offered.
+    void ShowTab(const std::string &path);
 
     /// Runs every frame: hands on what was typed, looks for changed files, and follows the page's size.
     void Update();
@@ -67,17 +79,21 @@ public:
     bool Scroll(const glm::vec2 &at, const glm::vec2 &offset); ///< False if the mouse is not over the code
     void GoTo(int line);
 
+    /// Every file that is offered. False if one can't be written, and then shows that one with the reason.
     bool Save();
-    void Discard();
+    void Discard(); ///< Only what shows
     /// Takes the file as someone else saved it, instead of what is typed here.
     void TakeFile();
     void OpenOutside();
 
-    /// Effects whose code has unsaved changes
+    bool CanUndo() const;
+    bool CanRedo() const;
+
+    /// Names of files with unsaved changes, also of those that are not offered now
     std::vector<std::string> GetUnsaved() const;
-    /// Those of them that the open scene uses
-    std::vector<std::string> GetUnsavedInScene() const;
-    /// False if one of them can't be written. That one shows then, with the reason.
+    /// Those of them that matter now: Host::getWatched
+    std::vector<std::string> GetUnsavedWatched() const;
+    /// The same as Save() for all of them
     bool SaveAll();
 
     /// Whether the panel is on the page and has something in it
@@ -86,7 +102,6 @@ public:
 private:
     struct File
     {
-        std::string effect;
         CodeBox box;
         std::string saved;        ///< As on disk, without carriage returns
         std::string handedOn;     ///< What the picture shows
@@ -99,13 +114,16 @@ private:
     };
     /// When and how large a file was. Another one means that someone saved it.
     using Stamp = std::pair<std::filesystem::file_time_type, std::uintmax_t>;
+    using Notes = std::vector<std::pair<std::string, std::string>>; ///< What words mean
 
     File *GetShown();
-    std::string PathOf(const std::string &effect) const;
+    const File *GetShown() const;
+    void Open(const std::string &path);
+    const Notes &GetNotes(const std::string &file);
     static std::optional<Stamp> Look(const std::string &path);
     void HandOn(const std::string &path, File &file);
     void WatchFiles();
-    void OnSavedElsewhere(const std::string &path, const std::string &effect);
+    void OnSavedElsewhere(const std::string &path);
     bool Write(const std::string &path, File &file);
     /// Rows and columns that fit, from what the page has drawn. True if that changed.
     bool Measure();
@@ -114,13 +132,15 @@ private:
     void ShowNotes(const File &file);
 
     Host m_host;
-    std::map<std::string, File> m_files; ///< Open ones, by path: a game can have its own version of an effect
-    std::string m_shown;                 ///< Path of one of them, or empty
+    std::map<std::string, File> m_files; ///< Open ones, by path
+    std::vector<Tab> m_tabs;
+    std::string m_saveNote;
+    std::string m_path;                  ///< Of the file that shows, or empty
     std::map<std::string, Stamp> m_stamps; ///< By path
     std::chrono::steady_clock::time_point m_lastTyped;
     std::chrono::steady_clock::time_point m_lastLook;
     bool m_waiting = false; ///< Something typed is not in the picture yet
-    std::vector<std::pair<std::string, std::string>> m_words; ///< What words of the code mean
+    std::map<std::string, Notes> m_notes; ///< By their file
 
     glm::vec2 m_corner{0.0f}; ///< Of the code, in window units
     glm::vec2 m_size{0.0f};

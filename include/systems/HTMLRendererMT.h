@@ -33,7 +33,10 @@
 #include <map>
 
 /**
- * @brief Multi-threaded HTML/CSS renderer singleton
+ * @brief Multi-threaded HTML/CSS renderer
+ *
+ * GetInstance() is the window's own page, which gets the mouse. The editor has one more to show a game's page in; each
+ * has its thread, style sheet and texture.
  *
  * Renders HTML/CSS on a background thread using litehtml + FreeType,
  * then composites result to screen via OpenGL texture. Prevents UI
@@ -53,14 +56,15 @@
 class HTMLRendererMT {
 public:
     /**
-     * @brief Get singleton instance
-     * @return Reference to HTMLRendererMT singleton
+     * @brief Get the renderer of the window's own page
      */
     static HTMLRendererMT &GetInstance() {
         static HTMLRendererMT instance;
         return instance;
     }
 
+    HTMLRendererMT() = default;
+    ~HTMLRendererMT() { Shutdown(); }
     HTMLRendererMT(HTMLRendererMT const &) = delete;
     void operator=(HTMLRendererMT const &) = delete;
 
@@ -97,7 +101,7 @@ public:
     void UpdateHTML(const std::string& html);
 
     /**
-     * @brief Composite rendered UI texture to screen (call per frame)
+     * @brief Composite rendered UI texture to the current glViewport (call per frame)
      * @note Must be called from main thread with active OpenGL context
      */
     void Render();
@@ -214,9 +218,6 @@ public:
     }
 
 private:
-    HTMLRendererMT() = default;
-    ~HTMLRendererMT() { Shutdown(); }
-
     /**
      * @brief Main render thread loop (blocks until shutdown)
      * @note Runs on background thread, woken by m_cv

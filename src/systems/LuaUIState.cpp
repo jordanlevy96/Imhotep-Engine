@@ -16,6 +16,7 @@
 
 #include "systems/LuaUIState.h"
 #include "util/Logger.h"
+#include "util/SourceText.h"
 #include "controllers/ScriptManager.h"
 #include <vector>
 
@@ -33,6 +34,22 @@ LuaUIState::LuaUIState()
 
 bool LuaUIState::LoadStateFile(const std::string &path)
 {
+    try
+    {
+        LOG_INFO("[LuaUIState] Loading state file: {}", path);
+        return LoadStateText(SourceText::Read(path), path);
+    }
+    catch (const std::exception &e)
+    {
+        m_error = e.what();
+        LOG_ERROR("[LuaUIState] Failed to load file: {}", m_error);
+        return false;
+    }
+}
+
+bool LuaUIState::LoadStateText(const std::string &text, const std::string &name)
+{
+    m_error.clear();
     if (!m_lua)
     {
         LOG_ERROR("[LuaUIState] Lua state not initialized");
@@ -41,15 +58,14 @@ bool LuaUIState::LoadStateFile(const std::string &path)
 
     try
     {
-        LOG_INFO("[LuaUIState] Loading state file: {}", path);
-
-        // Execute the Lua file which should return a table
-        sol::load_result loadResult = m_lua->load_file(path);
+        // Execute the text, which should return a table. The @ makes Lua name the file in its messages.
+        sol::load_result loadResult = m_lua->load(text, "@" + name);
 
         if (!loadResult.valid())
         {
             sol::error err = loadResult;
-            LOG_ERROR("[LuaUIState] Failed to load file: {}", err.what());
+            m_error = err.what();
+            LOG_ERROR("[LuaUIState] Failed to load file: {}", m_error);
             return false;
         }
 
@@ -59,13 +75,15 @@ bool LuaUIState::LoadStateFile(const std::string &path)
         if (!result.valid())
         {
             sol::error err = result;
-            LOG_ERROR("[LuaUIState] Failed to execute file: {}", err.what());
+            m_error = err.what();
+            LOG_ERROR("[LuaUIState] Failed to execute file: {}", m_error);
             return false;
         }
 
         // The result should be a table
         if (!result[0].is<sol::table>())
         {
+            m_error = "The file has to return a table.";
             LOG_ERROR("[LuaUIState] File did not return a table");
             return false;
         }
