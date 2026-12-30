@@ -75,6 +75,8 @@ On Linux without a display the script uses `xvfb-run`. The virtual display needs
 
 `render.vaporqube-glow` is the VaporQube frame again with `--glow 2`, and `render.screen-effects` checks effects by numbers on simple shapes. `./imhotep-screen-effects-tests -ns -tc="Cost*"` (from `build/`) prints what Bloom and the preset Old TV cost per frame on your machine.
 
+`render.window-mode` opens a window, fills the screen with it for a moment and changes the size of its UI.
+
 - **References per platform**: `tests/render/references/<linux|macos|windows>/<test>.png`. macOS draws with a different GPU, fonts and Retina scale, so its frames can't match Linux's. A platform with no reference yet reports the test as skipped; run `--update` there once and commit the images.
 - **Linux uses software OpenGL** (Mesa llvmpipe, forced through `LIBGL_ALWAYS_SOFTWARE`), the same renderer as CI, so results don't depend on the local GPU. Runs are pixel-exact; the default tolerance (channel change over 8 on more than 0.02% of pixels) only absorbs small driver updates.
 - **Intended visual changes** (new UI style, shader changes): run `--update` and commit the new references in the same PR, so the reviewer sees the image change.

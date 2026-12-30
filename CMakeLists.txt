@@ -772,6 +772,16 @@ if(IMHOTEP_BUILD_TESTS)
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
     endif()
 
+    # Full screen and UI size in a window that really opens.
+    add_executable(imhotep-window-mode-tests "tests/WindowModeTests.cpp")
+    target_link_libraries(imhotep-window-mode-tests PRIVATE imhotep_test_support core)
+    add_test(NAME render.window-mode COMMAND imhotep-window-mode-tests)
+    set_tests_properties(render.window-mode PROPERTIES LABELS render TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    if(NOT APPLE AND NOT WIN32)
+        set_tests_properties(render.window-mode PROPERTIES
+            ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+    endif()
+
     # Editor with the default test scene open and Cube1 selected.
     imhotep_add_render_test(editor-selection
         TARGET imhotep-editor

@@ -319,7 +319,69 @@ void WindowManager::SwapBuffers()
 
 void WindowManager::SetVSync(bool enabled)
 {
+    m_vsync = enabled;
     glfwSwapInterval(enabled ? 1 : 0);
+}
+
+namespace
+{
+    /// The display that shows most of a window. nullptr if there is no display.
+    GLFWmonitor *FindMonitor(glm::ivec2 position, glm::ivec2 size)
+    {
+        int count = 0;
+        GLFWmonitor **monitors = glfwGetMonitors(&count);
+        GLFWmonitor *best = count > 0 ? monitors[0] : nullptr;
+        int bestArea = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            const GLFWvidmode *mode = glfwGetVideoMode(monitors[i]);
+            if (mode == nullptr)
+            {
+                continue;
+            }
+            glm::ivec2 corner(0);
+            glfwGetMonitorPos(monitors[i], &corner.x, &corner.y);
+            const glm::ivec2 end = glm::min(position + size, corner + glm::ivec2(mode->width, mode->height));
+            const glm::ivec2 shared = glm::max(end - glm::max(position, corner), glm::ivec2(0));
+            if (shared.x * shared.y > bestArea)
+            {
+                best = monitors[i];
+                bestArea = shared.x * shared.y;
+            }
+        }
+        return best;
+    }
+} // namespace
+
+void WindowManager::SetFullscreen(bool enabled)
+{
+    if (m_window == nullptr || m_hidden || enabled == IsFullscreen())
+    {
+        return;
+    }
+    if (enabled)
+    {
+        glfwGetWindowPos(m_window, &m_windowedPosition.x, &m_windowedPosition.y);
+        glfwGetWindowSize(m_window, &m_windowedSize.x, &m_windowedSize.y);
+        GLFWmonitor *monitor = FindMonitor(m_windowedPosition, m_windowedSize);
+        const GLFWvidmode *mode = monitor != nullptr ? glfwGetVideoMode(monitor) : nullptr;
+        if (mode == nullptr)
+        {
+            return;
+        }
+        glfwSetWindowMonitor(m_window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+    }
+    else
+    {
+        glfwSetWindowMonitor(m_window, nullptr, m_windowedPosition.x, m_windowedPosition.y, m_windowedSize.x,
+                             m_windowedSize.y, GLFW_DONT_CARE);
+    }
+    SetVSync(m_vsync); // Some drivers forget it when the window changes.
+}
+
+bool WindowManager::IsFullscreen() const
+{
+    return m_window != nullptr && glfwGetWindowMonitor(m_window) != nullptr;
 }
 
 glm::vec2 WindowManager::GetSize() const

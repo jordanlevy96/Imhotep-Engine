@@ -42,4 +42,6 @@ TEST_CASE("Without a window, WindowManager answers safely")
     window.CancelClose();
     window.CloseWindow();
     CHECK(window.ShouldClose());
+    window.SetFullscreen(true);
+    CHECK(!window.IsFullscreen());
 }

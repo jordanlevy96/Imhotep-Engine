@@ -404,12 +404,17 @@ namespace LuaBindings
         lua.new_usertype<HTMLRendererMT>("HTMLRendererMT",
                                          "HandleClickEvent", &HTMLRendererMT::HandleClickEvent,
                                          "HandleMouseButtonEvent", &HTMLRendererMT::HandleMouseButtonEvent,
-                                         "UpdateHoverState", &HTMLRendererMT::UpdateHoverState);
+                                         "UpdateHoverState", &HTMLRendererMT::UpdateHoverState,
+                                         "SetPixelRatio", &HTMLRendererMT::SetPixelRatio,
+                                         "GetPixelRatio", &HTMLRendererMT::GetPixelRatio);
 
         lua.new_usertype<Config>("Config",
                                  "resPath", &Config::ResourcePath);
 
         lua.new_usertype<WindowManager>("Window",
+                                        "GetPixelRatio", &WindowManager::GetPixelRatio,
+                                        "SetFullscreen", &WindowManager::SetFullscreen,
+                                        "IsFullscreen", &WindowManager::IsFullscreen,
                                         "CloseWindow", &WindowManager::CloseWindow,
                                         "GetSize", &WindowManager::GetSize,
                                         "IsKeyPressed", &WindowManager::IsKeyPressed);

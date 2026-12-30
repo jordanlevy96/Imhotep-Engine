@@ -102,6 +102,14 @@ public:
     void SetVSync(bool enabled);
 
     /**
+     * @brief Fill the display the window is on, or go back to the window as it was
+     * @note Keeps the display's resolution. Does nothing without a window, or for a hidden one.
+     */
+    void SetFullscreen(bool enabled);
+
+    bool IsFullscreen() const;
+
+    /**
      * @brief Get current window dimensions
      * @return vec2 (width, height) in window coordinates, the units of mouse positions; (0, 0) without a window
      */
@@ -239,6 +247,11 @@ private:
     /// Next handler ID for registration
     size_t m_nextHandlerId = 0;
 
+    /// Place and size to go back to from full screen, in the window library's units
+    glm::ivec2 m_windowedPosition = glm::ivec2(0);
+    glm::ivec2 m_windowedSize = glm::ivec2(0);
+
     bool m_isShutdown = false;
     bool m_hidden = false;
+    bool m_vsync = true;
 };

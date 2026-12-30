@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Smooth edges**: the 3D scene is drawn with 4 samples per pixel; `window.antiAliasing` in the game config changes or turns it off
 - Shaders can share code with `#include "include/Lighting.glsl"`
 - **A second terrain**: `terrain: "peaks"` gives the tiled background separate peaks in place of long folds, and near mountains hide the ones behind them ([settings](docs/architecture/API_CONTRACTS.md#terrain)). The first terrain stays the default and looks the same
+- **Full screen and UI size from Lua**: `GameManager.window:SetFullscreen(true)`, and `GameManager.htmlRenderer:SetPixelRatio(...)` for larger menus or full-size ones on Retina displays ([how](docs/architecture/API_CONTRACTS.md#window-and-ui-size))
 - **Terrain sliders**: drag mountain height, ruggedness and six more settings and see the land change, switch between looks, and save one as `mine`. Run `imhotep --config ../res/conf/terrain_demo.yaml`
 - **Script settings in the editor**: a Lua script lists its settings in a `controls` table, one line each, and the editor shows them as sliders, colors, buttons or text, with undo, saved in the scene file ([format](docs/architecture/API_CONTRACTS.md#script-settings)). The sky, the tiled ground and the flying props have them. This replaces the FlyingProps-only property list
 - The editor's scene view shows a scene's sky and ground, from the place `editorCamera` names, and `imhotep-editor --scene <file>` opens a scene at the start
@@ -81,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - The editor's object list no longer jumps down at the first change: Undo, Redo and the discard buttons keep their place and turn gray when there is nothing to do
+- A page whose event handler names a field of a loop value that has none, as in `@click="select(name.id)"` over a list of texts, no longer crashes the program
 - The sky's sun stays where it is in the scene when the editor's view turns, and so does a light that follows it. The game draws its sky as before
 - The editor shows no arrows and rings on objects whose script puts everything in places of its own, such as VaporQube's board, sky and ground
 - Saving a scene in the editor or through MCP keeps its comments and layout: only the edited lines change ([details](docs/architecture/EDITOR.md#saving)). It used to rewrite the whole file
