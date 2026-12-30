@@ -39,6 +39,7 @@ set(IMHOTEP_SCENE_ENVIRONMENT_SOURCES
     "src/systems/SceneEnvironment.cpp"
     "src/systems/SceneEffect.cpp"
     "src/util/ShaderSettings.cpp"
+    "src/util/YamlText.cpp"
 )
 
 add_library(core SHARED
@@ -605,6 +606,11 @@ if(IMHOTEP_BUILD_TESTS)
     target_include_directories(imhotep-editor-template-tests PRIVATE include)
     target_link_libraries(imhotep-editor-template-tests PRIVATE imhotep_test_support quill::quill)
     add_test(NAME editor.templates COMMAND imhotep-editor-template-tests)
+
+    add_executable(imhotep-yaml-text-tests "tests/YamlTextTests.cpp" "src/util/YamlText.cpp")
+    target_include_directories(imhotep-yaml-text-tests PRIVATE include)
+    target_link_libraries(imhotep-yaml-text-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
+    add_test(NAME engine.yaml-text COMMAND imhotep-yaml-text-tests)
 
     add_executable(imhotep-editor-scene-tests
         "tests/EditorSceneDocumentTests.cpp"

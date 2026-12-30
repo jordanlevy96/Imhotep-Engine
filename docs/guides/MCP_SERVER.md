@@ -30,7 +30,7 @@ Session tools:
 - `set_scene_component` adds a `RenderComponent`, `LuaScript` or `Lighting`, or changes fields on the existing one; a `null` field value removes that field. Resource paths and Lighting lights are validated. `remove_scene_component` removes one.
 - `add_scene_effect`, `use_scene_effect_preset`, `set_scene_effect` (settings, and `enabled`), `move_scene_effect` and `remove_scene_effect` edit the scene's [screen effects](../architecture/API_CONTRACTS.md#screen-effects), by their place in the `effects` that every edit returns.
 - `undo_scene_edit`, `redo_scene_edit` (every edit above), `undo_scene_position` (older, position only)
-- `save_edit_session` writes the scene: to its own file, or to `scene_path` (a `.yaml` under the project root whose folder exists). Replacing a different existing file needs `overwrite: true`. Undo history survives a save.
+- `save_edit_session` writes the scene: to its own file, or to `scene_path` (a `.yaml` under the project root whose folder exists). Replacing a different existing file needs `overwrite: true`. Undo history survives a save. Comments and layout stay ([Saving](../architecture/EDITOR.md#saving)).
 
 Every edit and save takes the current `expected_revision`; object tools take the session's opaque object handle. Edits go through the same `SceneSession` as the Editor and stay in memory until saved. A deleted object that is restored by undo gets a new handle.
 

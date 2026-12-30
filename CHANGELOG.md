@@ -73,6 +73,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Systems loop over packed component arrays with `Registry::ForEach` instead of copying ID lists; entities destroyed mid-loop are dead at once and removed when the loop ends. At 50k entities a tick is about 11% faster (tweens 34%, hierarchy 17%; `imhotep-stress-bench`, #33)
 
 ### Fixed
+- Saving a scene in the editor or through MCP keeps its comments and layout: only the edited lines change ([details](docs/architecture/EDITOR.md#saving)). It used to rewrite the whole file
 - Lighting ignored rotation: a turned object kept the shading it had before, and `OutlinedCube.shader` hid faces of turned cubes. Shading now follows rotation and uneven scale. See it with `imhotep --config ../res/conf/graphics_demo.yaml`
 - Games ran slower than real time because each frame dropped its fraction of a millisecond: 4% at 60 and 120 Hz, 13% at 144 Hz. VaporQube now runs that much faster at normal speed
 - After a stall, a game no longer runs every missed tick at once; one frame adds at most 250 ms of game time
