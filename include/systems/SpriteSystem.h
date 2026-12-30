@@ -3,7 +3,11 @@
 
 #include "Camera.h"
 #include "components/Sprite.h"
+#include "components/Transform.h"
+#include "systems/SpritePlan.h"
 
+#include <functional>
+#include <optional>
 #include <string>
 
 /**
@@ -32,6 +36,19 @@ public:
 
     static void Draw(const Camera &cam);
 
+    /**
+     * @brief Draw the shapes of pictures in plain colors, as Draw() places them. Blending is the caller's.
+     * @param colorOf The color for an entity, or nothing to leave it out. See-through parts of a picture stay out.
+     */
+    static void DrawShapes(const Camera &cam, const std::function<std::optional<glm::vec4>(EntityID)> &colorOf);
+
+    /// Where an entity's picture is, for a camera that looks from there. Only for an entity with a Sprite.
+    static SpriteQuad GetQuad(EntityID entity, const Camera &cam);
+
     /// Frees what drawing needs. Call while the OpenGL context is current.
     static void Shutdown();
+
+private:
+    /// Sorts, uploads and draws the pictures that colorOf has a color for, or all of them in their own colors.
+    static void DrawAll(const Camera &cam, const std::function<std::optional<glm::vec4>(EntityID)> *colorOf);
 };

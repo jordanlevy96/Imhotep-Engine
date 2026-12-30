@@ -748,12 +748,28 @@ bool SceneSession::RenameObject(const std::string &name, const std::string &newN
 }
 
 bool SceneSession::SetComponent(const std::string &name, const std::string &resourceRoot, const std::string &type,
-                                const YAML::Node &fields, const PreparePreview &prepare)
+                                const YAML::Node &fields, const PreparePreview &prepare, const std::string &setting)
 {
     return Edit([&](SceneDocument &document)
     {
         return document.SetComponent(name, resourceRoot, type, fields);
-    }, prepare);
+    }, prepare, setting.empty() ? "" : name + "/" + type + "/" + setting);
+}
+
+YAML::Node SceneSession::GetComponent(const std::string &name, const std::string &type) const
+{
+    const auto scene = m_document.Snapshot();
+    for (const auto &object : scene["scene"]["objects"])
+    {
+        for (const auto &component : object["components"])
+        {
+            if (object["name"].as<std::string>() == name && component["type"].as<std::string>("") == type)
+            {
+                return component;
+            }
+        }
+    }
+    return YAML::Node(YAML::NodeType::Undefined);
 }
 
 bool SceneSession::RemoveComponent(const std::string &name, const std::string &type, const PreparePreview &prepare)

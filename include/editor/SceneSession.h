@@ -52,9 +52,12 @@ public:
     bool RemoveObject(const std::string &name, const PreparePreview &prepare = {});
     /// See SceneDocument::RenameObject. The renamed object gets a new handle; its own name changes nothing.
     bool RenameObject(const std::string &name, const std::string &newName, const PreparePreview &prepare = {});
-    /// See SceneDocument::SetComponent; a null field value removes that field.
+    /// See SceneDocument::SetComponent; a null field value removes that field. Changes with the same @p setting are one
+    /// undo step until EndEditGroup(); without one, each is.
     bool SetComponent(const std::string &name, const std::string &resourceRoot, const std::string &type,
-                      const YAML::Node &fields, const PreparePreview &prepare = {});
+                      const YAML::Node &fields, const PreparePreview &prepare = {}, const std::string &setting = "");
+    /// An object's component of this type, or an undefined node
+    YAML::Node GetComponent(const std::string &name, const std::string &type) const;
     bool RemoveComponent(const std::string &name, const std::string &type, const PreparePreview &prepare = {});
     /// shader/model are relative to resourceRoot/shaders and /models.
     bool AssignRenderComponent(const std::string &name, const std::string &resourceRoot,

@@ -161,6 +161,12 @@ private:
     /// Takes over the typed name. False when the scene refuses it, which leaves the field open.
     bool ApplyObjectName();
     void AssignSceneComponent(bool luaScript);
+    /// Gives the selected object this picture, in place of the one it has.
+    void AssignPicture(const std::string &file);
+    /// Lists the pictures in the resource folder while the Picture tab shows, or those with the typed text in their name.
+    void UpdatePictureChoices();
+    /// Changes one setting of the selected object's picture. No value takes it out of the scene.
+    bool SetPictureControl(const std::string &key, const std::optional<std::string> &value);
     /// Lists the settings the inspector shows: those of the light, of the selected effect, or of the selected object's script.
     void UpdateControls();
     std::vector<EditorSetting> GetShownSettings();
@@ -289,6 +295,8 @@ private:
     bool m_previewNeedsUpdate = false;
     static constexpr double PREVIEW_DEBOUNCE_MS = 500.0; // 500ms debounce for preview updates
     
+    std::optional<std::string> m_pictureFilter; ///< What the Picture tab lists files for, or nothing while it is closed
+
     // Text input state
     std::string m_focusedInputField; // Lua path to focused input field (e.g., "uiEditor.newTemplateName")
     size_t m_cursorPos = 0;          // Cursor position within focused field

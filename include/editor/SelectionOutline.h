@@ -8,6 +8,9 @@
 #include <glad/glad.h>
 #include <glm/glm.hpp>
 
+#include <functional>
+#include <vector>
+
 class Shader;
 
 /**
@@ -81,6 +84,13 @@ public:
                  const glm::vec3 &localMin, const glm::vec3 &localMax);
 
     /**
+     * @brief Add any shape
+     * @param corners Points around the shape in the world, so that only pixels near it are shaded
+     * @param draw Draws it in white, with the shader and matrices it needs
+     */
+    void AddShape(const std::vector<glm::vec3> &corners, const std::function<void()> &draw);
+
+    /**
      * @brief Draw the outline into the framebuffer that was bound at Begin
      * @param style Color, width and optional fill
      */
@@ -91,6 +101,7 @@ public:
 private:
     bool EnsureMaskSize(int width, int height);
     void GrowBounds(const glm::mat4 &model, const glm::vec3 &localMin, const glm::vec3 &localMax);
+    void DrawIntoMask(const std::function<void()> &draw);
     void DeleteMask();
 
     bool m_initialized = false;

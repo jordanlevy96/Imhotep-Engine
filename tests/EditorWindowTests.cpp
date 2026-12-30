@@ -8,6 +8,7 @@
 #include "systems/HTMLRendererMT.h"
 #include "systems/ReactiveUI.h"
 #include "systems/RenderSystem.h"
+#include "systems/SpriteSystem.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -1222,6 +1223,113 @@ TEST_CASE_FIXTURE(EditorWindow, "What scripts show can be picked, dragged, looke
     CHECK(RenderSystem::GetSunDirection(*editor.GetCamera()) == light);
     Click("saveScene");
     CHECK(ReadFile(path) == original);
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "Pictures are picked by their shape, placed, chosen and set in the editor, with undo")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    std::string still = ReadFile("../res/scenes/tests/PicturesDemo.yaml");
+    for (size_t at = 0; (at = still.find("fps: 8", at)) != std::string::npos;)
+    {
+        still.replace(at, 6, "fps: 0"); // Frames play in the scene view too. Standing still, its captures can be compared.
+    }
+    WriteFile(folder.Path() / "Still.yaml", still);
+    OpenCopy(path, (folder.Path() / "Still.yaml").string());
+    Registry &registry = Registry::GetInstance();
+    const auto selected = [&]() { return Get<std::string>("data.selectedEntityName"); };
+    /// Where a point of an object's picture is in the window. 0, 0 is the picture's bottom left and 1, 1 its top right.
+    const auto spot = [&](const std::string &object, const glm::vec2 &part)
+    {
+        const Box view = Find("onViewportClick($event)");
+        const Camera &camera = *editor.GetCamera();
+        const auto quad = SpriteSystem::GetQuad(registry.GetEntityByName(object), camera);
+        const glm::vec4 clip = camera.Projection *
+                               glm::lookAt(camera.transform.Pos, camera.transform.Pos + camera.front, camera.up) *
+                               glm::vec4(quad.corner + quad.right * part.x + quad.up * part.y, 1.0f);
+        const glm::vec2 across = glm::vec2(clip.x, -clip.y) / clip.w * 0.5f + 0.5f;
+        return (glm::vec2(view.x, view.y) + across * glm::vec2(view.width, view.height)) / window.GetPixelRatio();
+    };
+    const auto clickAt = [&](const glm::vec2 &place)
+    {
+        window.SendTestCursor(place);
+        window.SendTestMouseButton(place, true);
+        window.SendTestMouseButton(place, false);
+        Settle();
+    };
+
+    // The empty corner of a picture's frame belongs to what shows through it.
+    clickAt(spot("BeforeCrate", {0.5f, 0.45f}));
+    CHECK(selected() == "BeforeCrate");
+    clickAt(spot("Tower", {0.05f, 0.97f}));
+    CHECK(selected() == "Floor");
+    clickAt(spot("BehindBlock", {0.5f, 0.1f}));
+    CHECK_MESSAGE(selected() == "Block", "what covers a picture is what a click reaches");
+
+    // Its settings are there at once, and one drag is one undo step.
+    Select("Tower");
+    REQUIRE(Get<std::string>("data.scene.assignmentMode") == "settings");
+    REQUIRE(Setting("picture/pixelsPerUnit") == "64");
+    const std::string before = Picture();
+    Drag("picture/pixelsPerUnit", 0.23f, 0.6f);
+    CHECK(std::stoi(Setting("picture/pixelsPerUnit")) > 100);
+    CHECK(Picture() != before);
+    Key("Z", InputMods::Control);
+    CHECK_MESSAGE(Setting("picture/pixelsPerUnit") == "64", "one drag must be one step");
+    CHECK(Picture() == before);
+    CHECK_FALSE(Get<bool>("data.scene.dirty"));
+
+    // Dragging the picture moves its object.
+    const double x = std::stod(Get<std::string>("data.inspector.posX"));
+    const glm::vec2 wall = spot("Tower", {0.2f, 0.6f});
+    DragMouse(wall, wall + glm::vec2(40.0f, 0.0f), MouseButtons::Left);
+    CHECK(std::stod(Get<std::string>("data.inspector.posX")) > x + 0.1);
+    Key("Z", InputMods::Control);
+
+    // Another file, found by a part of its name.
+    Click("setAssignmentMode('picture')");
+    REQUIRE(Has("choosePicture(\"textures/placeholders/crate.png\")"));
+    Click("focusInput('data.scene.picture')");
+    Key("A", InputMods::Control);
+    Type("figure");
+    CHECK_FALSE(Has("choosePicture(\"textures/placeholders/crate.png\")"));
+    Click("choosePicture(\"textures/placeholders/figure.png\")");
+    CHECK(Setting("picture/picture") == "textures/placeholders/figure.png");
+    CHECK(Get<std::string>("data.scene.error").empty());
+    CHECK(Picture() != before);
+
+    // The sheet holds 4 by 3 figures. Cutting it into 5 isn't possible, and says why.
+    Click("showControlGroup(\"Frames\")");
+    const auto type = [&](const std::string &key, const std::string &value)
+    {
+        Click("editControl(\"" + key + "\")");
+        Key("A", InputMods::Control);
+        Type(value);
+        Key("ENTER");
+    };
+    type("picture/columns", "5");
+    CHECK(Get<std::string>("data.controls.error") == doctest::Contains("192 x 216"));
+    CHECK(Setting("picture/columns") == "1");
+    type("picture/columns", "4");
+    CHECK(Get<std::string>("data.controls.error").empty());
+    type("picture/rows", "3");
+    type("picture/frame", "8");
+    CHECK(Setting("picture/frame") == "8");
+    type("picture/rows", "1");
+    CHECK_MESSAGE(Setting("picture/frame") == "3", "a frame that is gone can't play");
+    Key("Z", InputMods::Control);
+    CHECK_MESSAGE(Setting("picture/frame") == "8", "one change must be one step");
+    Click("saveScene");
+    CHECK(ReadFile(path) == doctest::Contains("frame: 8"));
+
+    // An object without anything to show gets a picture.
+    State()->SetValue("data.scene.objectName", std::string("Sign"));
+    Click("addSceneObject");
+    REQUIRE(selected() == "Sign");
+    Click("setAssignmentMode('picture')");
+    Click("choosePicture(\"textures/placeholders/crate.png\")");
+    CHECK(registry.HasComponent<Sprite>(registry.GetEntityByName("Sign")));
+    CHECK(Setting("picture/columns") == "1");
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "A preview that can't run says so on its object")
