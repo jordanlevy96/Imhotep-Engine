@@ -112,6 +112,7 @@ bool EngineCore::Initialize(const std::string &configPath, Config &conf, Camera 
     stbi_set_flip_vertically_on_load(true);
     glEnable(GL_DEPTH_TEST);
     glFrontFace(GL_CW);
+    RenderSystem::InitializeBrokenShader(conf.ResourcePath);
     RenderSystem::InitializeShadows(conf.ResourcePath, conf.ShadowMapSize);
 
     // Load scene at the end of initialization (after all systems are ready)

@@ -7,6 +7,7 @@
 #include "systems/RenderSystem.h"
 #include "systems/ScriptSystem.h"
 #include "systems/SkyBackgroundRenderer.h"
+#include "systems/SpriteSystem.h"
 #include "systems/TweenSystem.h"
 #include "systems/TiledBackgroundRenderer.h"
 #include "util/TransformUtils.h"
@@ -108,7 +109,7 @@ bool Game::Initialize(const std::string& configPath)
             const glm::ivec2 windowSize(windowManager->GetSize());
             if (windowSize.x > 0 && windowSize.y > 0)
             {
-                cam->SetPerspective(cam->fov, windowSize.x, windowSize.y);
+                cam->SetViewport(windowSize.x, windowSize.y);
             }
             return false; // other handlers need the event too
         });
@@ -293,6 +294,8 @@ void Game::AdvanceSimulation(const FrameStep &step)
     }
     // Starts over once an hour, because a shader's floats lose their small steps in large numbers.
     m_effectSeconds = std::fmod(m_effectSeconds + gameDelta / 1000.0, 3600.0);
+
+    SpriteSystem::AdvanceClock(gameDelta / 1000.0);
 
     HierarchySystem::Update();
 }

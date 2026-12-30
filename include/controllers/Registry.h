@@ -12,6 +12,7 @@
 #include "components/Lighting.h"
 #include "components/RenderComponent.h"
 #include "components/ScriptComponent.h"
+#include "components/Sprite.h"
 #include "components/Transform.h"
 #include "components/Tween.h"
 #include "components/WorldTransform.h"
@@ -32,6 +33,7 @@
  * - Transform (position, rotation, scale)
  * - RenderComponent (mesh, shader, material)
  * - ScriptComponent (Lua/Python behaviors)
+ * - Sprite (a picture in the scene)
  * - HierarchyComponent (parent/child relationships)
  * - Tween (animation/interpolation)
  * - Lighting (light properties)
@@ -341,6 +343,7 @@ private:
     SparseSet<Lighting> LightingComponents;             ///< Light properties
     SparseSet<RenderComponent> RenderComponents;        ///< Mesh/shader/material
     SparseSet<ScriptComponent> ScriptComponents;        ///< Lua/Python behaviors
+    SparseSet<Sprite> SpriteComponents;                 ///< Pictures
     SparseSet<Transform> TransformComponents;           ///< Position/rotation/scale
     SparseSet<Tween> TweenComponents;                   ///< Animation tweens
     SparseSet<WorldTransform> WorldTransformComponents; ///< Computed world matrices

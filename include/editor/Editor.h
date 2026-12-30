@@ -114,6 +114,7 @@ private:
     /// The same place in window units from the scene view's top left corner, also outside of it.
     glm::vec2 InView(const glm::vec2 &at) const;
     /// Where the scene file has the selected object, or none.
+    /// Where the selected object is, if moving it would show.
     std::optional<ObjectPlace> GetSelectedPlace();
     /// Starts to drag the selected object, if that or one of its handles is under the mouse.
     bool GrabObject(const glm::vec2 &at);
@@ -129,7 +130,11 @@ private:
     /// Around all of that, for the selected object.
     SceneViewport::Ball GetSelectedBall() const;
     void LookAtSelected();
-    /// Back to where the scene opened: its editorCamera, or the usual place.
+    /// Between a view with perspective and one without.
+    void TogglePerspective();
+    /// Writes the view's place into the scene as the one the game starts with, or takes that out of the scene.
+    void SetGameCamera(bool on);
+    /// Back to where the scene opened: its editorCamera, its camera, or the usual place.
     void ResetView();
     /// Tells the page whether there is a way back to offer.
     void ShowViewMoved();
@@ -138,6 +143,8 @@ private:
     void SelectEntity(EntityID entityId);
     /// The scene's object that an entity stands for: the object itself, or the one whose script made it.
     EntityID GetAuthoredEntity(EntityID entityId) const;
+    /// Nothing in the scene view moves with this object, because its script puts what it shows in a place of its own.
+    bool IsPlacedByScript(EntityID authored) const;
     /// Selects what someone clicked on, and shows it in the inspector. What a script created stands for its object.
     void PickEntity(EntityID entityId);
     void UpdateInspector();
@@ -157,6 +164,12 @@ private:
     /// Takes over the typed name. False when the scene refuses it, which leaves the field open.
     bool ApplyObjectName();
     void AssignSceneComponent(bool luaScript);
+    /// Gives the selected object this picture, in place of the one it has.
+    void AssignPicture(const std::string &file);
+    /// Lists the pictures in the resource folder while the Picture tab shows, or those with the typed text in their name.
+    void UpdatePictureChoices();
+    /// Changes one setting of the selected object's picture. No value takes it out of the scene.
+    bool SetPictureControl(const std::string &key, const std::optional<std::string> &value);
     /// Lists the settings the inspector shows: those of the light, of the selected effect, or of the selected object's script.
     void UpdateControls();
     std::vector<EditorSetting> GetShownSettings();
@@ -188,7 +201,7 @@ private:
     /// Puts the camera where the scene file wants the editor to look from.
     void PlaceCamera();
     /// Where the scene file wants the editor to look from, which is where its game does.
-    glm::vec3 GetSceneCamera() const;
+    SceneCamera GetSceneCamera() const;
     /// Shows what the scene's scripts have for the scene view, as the scene is now.
     void ShowScripts();
     // Swap authored preview entities only after the session accepts the candidate.
@@ -285,6 +298,8 @@ private:
     bool m_previewNeedsUpdate = false;
     static constexpr double PREVIEW_DEBOUNCE_MS = 500.0; // 500ms debounce for preview updates
     
+    std::optional<std::string> m_pictureFilter; ///< What the Picture tab lists files for, or nothing while it is closed
+
     // Text input state
     std::string m_focusedInputField; // Lua path to focused input field (e.g., "uiEditor.newTemplateName")
     size_t m_cursorPos = 0;          // Cursor position within focused field

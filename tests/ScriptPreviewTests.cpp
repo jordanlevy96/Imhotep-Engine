@@ -6,6 +6,7 @@
 #include "controllers/ScriptManager.h"
 #include "editor/EffectSettings.h"
 #include "editor/LightSettings.h"
+#include "editor/PictureSettings.h"
 #include "editor/ScriptPreview.h"
 #include "support/LoggedTestMain.h"
 #include "support/TestFiles.h"
@@ -13,6 +14,8 @@
 #include "systems/ScriptFields.h"
 #include "systems/SkySun.h"
 
+#include <algorithm>
+#include <filesystem>
 #include <map>
 #include <string>
 
@@ -592,4 +595,49 @@ TEST_CASE_FIXTURE(PreviewFixture, "A script that requires the scene's modules ge
     scene["scripts"] = YAML::Load("[Missing.lua]");
     Show(scene);
     CHECK(preview.GetError("Thing") == doctest::Contains("Missing.lua"));
+}
+
+TEST_CASE("A picture's component becomes controls, and a changed control becomes fields of it")
+{
+    const auto component = YAML::Load("{ type: Sprite, picture: walk.png, columns: 4, rows: 3, frame: 8, frames: 4, facing: ground }");
+    const auto settings = PictureSettings::Get(component);
+    const auto find = [&](const std::string &key)
+    {
+        const auto at = std::find_if(settings.begin(), settings.end(), [&](const auto &one) { return one.control.key == key; });
+        REQUIRE(at != settings.end());
+        return *at;
+    };
+    CHECK(find("picture/picture").value == "walk.png");
+    CHECK(find("picture/facing").value == "ground");
+    CHECK(find("picture/frame").value == "8");
+    CHECK_MESSAGE(find("picture/frame").control.max == 11, "4 by 3 frames count from 0 to 11");
+    CHECK(find("picture/columns").authored);
+    CHECK_FALSE(find("picture/fps").authored);
+    CHECK(PictureSettings::Get(YAML::Node()).empty());
+    CHECK_MESSAGE(PictureSettings::Get(YAML::Load("{ type: Sprite }")).empty(), "a broken component must not stop the editor");
+
+    CHECK(PictureSettings::IsKey("picture/fps"));
+    CHECK_FALSE(PictureSettings::IsKey("fps"));
+    const auto faster = PictureSettings::Change(component, "picture/fps", "12");
+    CHECK(faster.size() == 1);
+    CHECK(faster["fps"].as<std::string>() == "12");
+    CHECK_MESSAGE(PictureSettings::Change(component, "picture/fps", std::nullopt)["fps"].IsNull(), "going back takes the field out");
+
+    // With one row left, frames 8 to 11 are gone.
+    const auto oneRow = PictureSettings::Change(component, "picture/rows", "1");
+    CHECK(oneRow["frame"].as<int>() == 3);
+    CHECK(oneRow["frames"].as<int>() == 1);
+}
+
+TEST_CASE("Every picture in the resource folder is offered, and nothing else")
+{
+    TemporaryDirectory folder("picture-files");
+    std::filesystem::create_directories(folder.Path() / "art" / "people");
+    for (const char *file : {"b.png", "a.txt", "art/people/walk.png", "art/wall.jpg"})
+    {
+        WriteFile(folder.Path() / file, "");
+    }
+    CHECK(PictureSettings::ListFiles(folder.Path().string()) ==
+          std::vector<std::string>{"art/people/walk.png", "art/wall.jpg", "b.png"});
+    CHECK(PictureSettings::ListFiles((folder.Path() / "missing").string()).empty());
 }
