@@ -88,7 +88,9 @@ private:
 class TransformDrag
 {
 public:
-    TransformDrag(const GizmoView &view, const ObjectPlace &start, const GizmoHandle &handle, const glm::vec2 &mouse);
+    /// @param held What the mouse holds when that is a part away from the object itself; it stays under the mouse.
+    TransformDrag(const GizmoView &view, const ObjectPlace &start, const GizmoHandle &handle, const glm::vec2 &mouse,
+                  const std::optional<glm::vec3> &held = std::nullopt);
 
     /// Where the object goes with the mouse here. Rounded to what the eye can tell apart at this distance, and to whole
     /// degrees, so that the scene file stays readable.
@@ -102,6 +104,7 @@ private:
 
     GizmoView m_view;
     ObjectPlace m_start;
+    glm::vec3 m_held; ///< The object's place, or that of the held part
     ObjectPlace m_place;
     GizmoHandle m_handle;
     glm::vec2 m_mouse;     ///< Where it went down

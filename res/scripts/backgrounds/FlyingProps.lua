@@ -67,7 +67,6 @@ end
 
 FlyingProps = {
     -- The settings the editor offers, one line each (docs/architecture/API_CONTRACTS.md, Script settings).
-    -- The shapes themselves only fly in the game, because ready() adds objects to the scene.
     controls = {
         { group = "Shapes", key = "models", label = "Shapes", files = "models/*.obj",
           hint = "Files in res/models, with commas between them." },
@@ -91,6 +90,14 @@ FlyingProps = {
         { group = "Where", key = "baseYOffset", label = "Height", min = -100, max = 100, digits = 0,
           hint = "Moves the whole swarm up or down." }
     },
+
+    -- What the editor's scene view shows: the shapes as they are 45 seconds into the game, standing still.
+    editorPreview = function(self)
+        self:ready()
+        for _ = 1, 45 do
+            self:process(1000)
+        end
+    end,
 
     enabled = true,
 

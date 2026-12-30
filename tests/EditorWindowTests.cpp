@@ -1,4 +1,6 @@
 /** @file EditorWindowTests.cpp The editor in a real window, driven through its input handlers. Needs a display. */
+#include "controllers/Registry.h"
+#include "components/WorldTransform.h"
 #include "controllers/WindowManager.h"
 #include "editor/Editor.h"
 #include "support/LoggedTestMain.h"
@@ -9,6 +11,7 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -1063,6 +1066,152 @@ TEST_CASE_FIXTURE(EditorWindow, "Moving the sun in the sky moves a light that fo
     CHECK(around() == doctest::Approx(113.6).epsilon(0.01));
     Click("showInspectorTab('light')");
     CHECK(Setting("sun.height") == "30");
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "VaporQube's board, blocks and flying shapes show, and never get into its scene")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    OpenVaporQube(path, "FlyingProps");
+    CHECK_MESSAGE(Get<std::string>("data.controls.error").empty(), Get<std::string>("data.controls.error"));
+    CHECK(Get<sol::table>("data.entities").size() == 5);
+    // 5 authored; 66 border blocks; 6 landed pieces of 4; a falling piece and its landing place of 5 each; 24 shapes.
+    Registry &registry = Registry::GetInstance();
+    CHECK(registry.GetEntityCount() == 5 + 66 + 24 + 10 + 24);
+    const std::string before = Picture();
+
+    // A click on a block of the board selects the object whose script made it.
+    const Box scene = Find("onViewportClick($event)");
+    const glm::vec2 border = glm::vec2(scene.x + scene.width / 2.0f, scene.y + scene.height - 10.0f) / window.GetPixelRatio();
+    window.SendTestCursor(border);
+    window.SendTestMouseButton(border, true);
+    window.SendTestMouseButton(border, false);
+    Settle();
+    CHECK(Get<std::string>("data.selectedEntityName") == "GameGrid");
+    CHECK_MESSAGE(Picture() != before, "what is selected must have an outline");
+
+    Select("FlyingProps");
+    CHECK_MESSAGE(Picture() == before, "looking at an object must not change what its script shows");
+    Drag("maxProps", 0.24f, 0.05f);
+    const int most = std::stoi(Setting("maxProps"));
+    CHECK(registry.GetEntityCount() == 5 + 66 + 24 + 10 + most);
+    Click("saveScene");
+    CHECK(YAML::LoadFile(path.string())["scene"]["objects"].size() == 5);
+    CHECK(ReadFile(path) == doctest::Contains("maxProps: " + std::to_string(most)));
+    Key("Z", InputMods::Control);
+    CHECK(registry.GetEntityCount() == 5 + 66 + 24 + 10 + 24);
+    CHECK_MESSAGE(Picture() == before, "the same settings must show the same shapes in the same places");
+
+    State()->SetValue("data.scene.path", std::string("../res/scenes/EditorTest.yaml"));
+    Click("discardAndOpenScene");
+    CHECK(registry.GetEntityCount() == Get<sol::table>("data.entities").size());
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "What scripts show can be picked, dragged, looked at, deleted and brought back with its object")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    OpenVaporQube(path, "FlyingProps");
+    Registry &registry = Registry::GetInstance();
+    const std::string original = ReadFile(path);
+    const auto everything = registry.GetEntityCount();
+    const auto at = [&](const std::string &field) { return std::stod(Get<std::string>("data.inspector." + field)); };
+    const auto inWindow = [&](const glm::vec3 &place)
+    {
+        const Box view = Find("onViewportClick($event)");
+        const Camera &camera = *editor.GetCamera();
+        const glm::vec4 clip = camera.Projection *
+                               glm::lookAt(camera.transform.Pos, camera.transform.Pos + camera.front, camera.up) *
+                               glm::vec4(place, 1.0f);
+        const glm::vec2 across = glm::vec2(clip.x, -clip.y) / clip.w * 0.5f + 0.5f;
+        return (glm::vec2(view.x, view.y) + across * glm::vec2(view.width, view.height)) / window.GetPixelRatio();
+    };
+
+    // The view turns around the board, not around the shapes far behind it.
+    const glm::vec2 left = inWindow({9.0f, 10.0f, 0.0f});
+    DragMouse(left, left + glm::vec2(60.0f, 0.0f), MouseButtons::Right, InputMods::Shift);
+    Key("HOME");
+    Select("GameGrid");
+    Key("F");
+    CHECK_MESSAGE(glm::distance(inWindow({9.0f, 19.0f, 0.0f}), Center(Find("onViewportClick($event)"))) < 60.0f,
+                  "looking at the board must show its middle");
+    Key("HOME");
+
+    // Pressing on a flying shape of the selected object drags that object, and all its shapes with it.
+    const std::string before = Picture();
+    Select("FlyingProps");
+    EntityID shape = ENTITY_NULL;
+    for (EntityID id = 0; id < registry.GetNextEntityID() && shape == ENTITY_NULL; ++id)
+    {
+        // One that nothing covers
+        if (registry.IsEntityAlive(id) && registry.HasComponent<WorldTransform>(id) &&
+            registry.GetComponent<WorldTransform>(id).matrix[3].z < -20.0f)
+        {
+            const glm::vec2 place = inWindow(glm::vec3(registry.GetComponent<WorldTransform>(id).matrix[3]));
+            window.SendTestCursor(place);
+            window.SendTestMouseButton(place, true);
+            window.SendTestMouseButton(place, false);
+            Settle();
+            shape = Get<std::string>("data.selectedEntityName") == "FlyingProps" ? id : ENTITY_NULL;
+            Select("FlyingProps");
+        }
+    }
+    REQUIRE(shape != ENTITY_NULL);
+    const glm::vec3 place(registry.GetComponent<WorldTransform>(shape).matrix[3]);
+    const double x = at("posX");
+    DragMouse(inWindow(place), inWindow(place) + glm::vec2(40.0f, 0.0f), MouseButtons::Left);
+    CHECK(at("posX") > x + 0.5);
+    REQUIRE(editor.RunFrame());
+    CHECK(registry.GetComponent<WorldTransform>(shape).matrix[3].x == doctest::Approx(place.x + at("posX") - x).epsilon(0.02));
+    CHECK_MESSAGE(glm::distance(inWindow(glm::vec3(registry.GetComponent<WorldTransform>(shape).matrix[3])),
+                                inWindow(place) + glm::vec2(40.0f, 0.0f)) < 2.0f, "the shape must stay under the mouse");
+    CHECK(registry.GetEntityCount() == everything);
+    Key("Z", InputMods::Control);
+    CHECK(at("posX") == doctest::Approx(x));
+
+    // Deleting an object takes what its script made with it. Undo brings all of it back.
+    Select("GameGrid");
+    Key("DELETE");
+    CHECK(Names().find("GameGrid") == std::string::npos);
+    CHECK(registry.GetEntityCount() == everything - 1 - 66 - 24 - 10);
+    Key("Z", InputMods::Control);
+    CHECK(registry.GetEntityCount() == everything);
+    Select("GameGrid");
+    CHECK(Picture() == before);
+
+    // The sun's own settings, then undo through all of it: the file is as it was, comments included.
+    Select("SkyBackground");
+    const glm::vec3 light = RenderSystem::GetSunDirection(*editor.GetCamera());
+    Drag("sunPos.x", 0.5f, 0.8f);
+    CHECK(RenderSystem::GetSunDirection(*editor.GetCamera()) != light);
+    Click("saveScene");
+    CHECK(Get<std::string>("data.scene.error").empty());
+    const std::string saved = ReadFile(path);
+    CHECK(YAML::Load(saved)["scene"]["objects"].size() == 5);
+    CHECK(std::count(saved.begin(), saved.end(), '#') == std::count(original.begin(), original.end(), '#'));
+    while (Get<bool>("data.scene.canUndo"))
+    {
+        Key("Z", InputMods::Control);
+    }
+    CHECK(RenderSystem::GetSunDirection(*editor.GetCamera()) == light);
+    Click("saveScene");
+    CHECK(ReadFile(path) == original);
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "A preview that can't run says so on its object")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    std::string scene = ReadFile("../res/games/vaporqube/scenes/Scene.yaml");
+    const std::string lamp = "- name: \"light\"";
+    REQUIRE(scene.find(lamp) != std::string::npos);
+    WriteFile(path, scene.replace(scene.find(lamp), lamp.size(), "- name: \"lamp\""));
+    State()->SetValue("data.scene.path", path.string());
+    Click("openScene");
+    Select("GameGrid");
+    CHECK(Get<std::string>("data.controls.error") == doctest::Contains("needs an object for its light"));
+    CHECK(ReactiveUI::GetInstance().GetRenderedHTML() == doctest::Contains("needs an object for its light"));
+    Picture();
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "Screen effects are added, tuned, reordered and switched off in the editor, with undo")

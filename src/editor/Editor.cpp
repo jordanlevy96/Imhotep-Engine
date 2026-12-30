@@ -19,6 +19,7 @@
 
 #include <sol/sol.hpp>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cctype>
 #include <chrono>
@@ -1782,6 +1783,7 @@ void Editor::SelectEntity(EntityID entityId)
     if (m_viewport)
     {
         m_viewport->SetSelectedEntity(entityId);
+        m_viewport->SetSelectedParts(m_scriptPreview.GetCreated(m_registry->GetEntityName(entityId)));
     }
 
     UpdateInspector();
@@ -1792,8 +1794,24 @@ void Editor::SelectEntity(EntityID entityId)
     }
 }
 
+EntityID Editor::GetAuthoredEntity(EntityID entityId) const
+{
+    if (const std::string owner = m_scriptPreview.GetOwner(entityId); !owner.empty())
+    {
+        for (const auto &[id, name] : m_authoredEntities)
+        {
+            if (name == owner)
+            {
+                return id;
+            }
+        }
+    }
+    return entityId;
+}
+
 void Editor::PickEntity(EntityID entityId)
 {
+    entityId = GetAuthoredEntity(entityId);
     if (entityId != ENTITY_NULL)
     {
         m_reactiveUI->GetLuaState()->SetValue("data.inspectorTab", "object");
@@ -2130,17 +2148,23 @@ bool Editor::GrabObject(const glm::vec2 &at)
         return false;
     }
     const GizmoView view = GetGizmoView();
+    std::optional<glm::vec3> held;
     auto handle = TransformGizmo(view, *place).HandleAt(InView(at));
     if (!handle)
     {
         const auto pixel = ToViewport(at);
-        if (!pixel || m_viewport->PickEntityAt(pixel->x, pixel->y) != m_selectedEntityId)
+        const EntityID picked = pixel ? m_viewport->PickEntityAt(pixel->x, pixel->y) : ENTITY_NULL;
+        if (picked == ENTITY_NULL || GetAuthoredEntity(picked) != m_selectedEntityId)
         {
             return false;
         }
         handle = GizmoHandle{};
+        if (picked != m_selectedEntityId)
+        {
+            held = m_viewport->GetEntityBall(picked).center;
+        }
     }
-    m_objectDrag = ObjectDrag{TransformDrag(view, *place, *handle, InView(at)), at};
+    m_objectDrag = ObjectDrag{TransformDrag(view, *place, *handle, InView(at), held), at};
     return true;
 }
 
@@ -2192,32 +2216,73 @@ void Editor::ShowHandles()
     m_viewport->SetLines(std::move(lines));
 }
 
+std::vector<EntityID> Editor::GetShownParts(EntityID authored) const
+{
+    std::vector<EntityID> parts = m_scriptPreview.GetCreated(m_registry->GetEntityName(authored));
+    if (m_registry->HasComponent<RenderComponent>(authored))
+    {
+        parts.push_back(authored);
+    }
+    return parts;
+}
+
+SceneViewport::Ball Editor::GetSelectedBall() const
+{
+    std::vector<SceneViewport::Ball> balls;
+    glm::vec3 least(std::numeric_limits<float>::max());
+    glm::vec3 most(-least);
+    for (const EntityID id : GetShownParts(m_selectedEntityId))
+    {
+        balls.push_back(m_viewport->GetEntityBall(id));
+        least = glm::min(least, balls.back().center);
+        most = glm::max(most, balls.back().center);
+    }
+    if (balls.empty())
+    {
+        return m_viewport->GetEntityBall(m_selectedEntityId);
+    }
+    SceneViewport::Ball around{(least + most) / 2.0f, 0.0f};
+    for (const auto &ball : balls)
+    {
+        around.radius = std::max(around.radius, glm::distance(around.center, ball.center) + ball.radius);
+    }
+    return around;
+}
+
 glm::vec3 Editor::GetViewTarget() const
 {
     if (m_selectedEntityId != ENTITY_NULL)
     {
-        return m_viewport->GetEntityBall(m_selectedEntityId).center;
+        return GetSelectedBall().center;
     }
-    // The middle of everything the scene shows.
-    glm::vec3 least(std::numeric_limits<float>::max());
-    glm::vec3 most(-least);
-    for (const auto &[id, name] : m_authoredEntities)
+    // Where most of what the scene shows is: the median, which a few far things such as flying shapes don't pull away.
+    std::array<std::vector<float>, 3> places;
+    for (const auto &[authored, name] : m_authoredEntities)
     {
-        if (m_registry->HasComponent<RenderComponent>(id))
+        for (const EntityID id : GetShownParts(authored))
         {
-            const glm::vec3 place = m_registry->GetComponent<Transform>(id).Pos;
-            least = glm::min(least, place);
-            most = glm::max(most, place);
+            const glm::vec3 center = m_viewport->GetEntityBall(id).center;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                places[axis].push_back(center[axis]);
+            }
         }
     }
-    return least.x <= most.x ? (least + most) / 2.0f : glm::vec3(0.0f);
+    glm::vec3 target(0.0f);
+    for (int axis = 0; axis < 3 && !places[axis].empty(); ++axis)
+    {
+        const auto middle = places[axis].begin() + places[axis].size() / 2;
+        std::nth_element(places[axis].begin(), middle, places[axis].end());
+        target[axis] = *middle;
+    }
+    return target;
 }
 
 void Editor::LookAtSelected()
 {
     if (m_selectedEntityId != ENTITY_NULL)
     {
-        const auto ball = m_viewport->GetEntityBall(m_selectedEntityId);
+        const auto ball = GetSelectedBall();
         m_view->LookAt(ball.center, ball.radius);
         ShowViewMoved();
     }
@@ -2665,12 +2730,12 @@ bool Editor::ApplySceneOperation(const std::function<bool(const SceneSession::Pr
     if (opened)
     {
         RenderSystem::SetEnvironment(environment);
-        m_scriptPreview.Show(m_sceneSession.Snapshot(), conf.ResourcePath);
         for (const auto &[id, name] : m_authoredEntities)
         {
             m_registry->DestroyEntity(id);
         }
         m_authoredEntities = std::move(staged);
+        ShowScripts();
         EntityID selected = ENTITY_NULL;
         for (const auto &[id, name] : m_authoredEntities)
         {
@@ -2911,7 +2976,10 @@ void Editor::EditSceneModules(int index, int direction)
             std::swap(modules[index], modules[index + direction]);
         }
     }
-    m_sceneSession.SetModules(conf.ResourcePath, modules);
+    if (m_sceneSession.SetModules(conf.ResourcePath, modules))
+    {
+        ShowScripts();
+    }
     UpdateSceneStatus();
 }
 
@@ -3179,7 +3247,7 @@ bool Editor::SetControl(const std::string &key, const std::optional<std::string>
     const bool set = m_sceneSession.SetScriptField(selected->second, conf.ResourcePath, key, value);
     if (set)
     {
-        m_scriptPreview.Show(m_sceneSession.Snapshot(), conf.ResourcePath);
+        ShowScripts();
     }
     UpdateSceneStatus();
     UpdateControls();
@@ -3238,6 +3306,24 @@ bool Editor::ApplyTypedText()
 
 void Editor::PlaceCamera()
 {
+    m_view->SetHome(GetSceneCamera());
+    ShowViewMoved();
+}
+
+void Editor::ShowScripts()
+{
+    ScriptPreview::Surroundings surroundings;
+    surroundings.camera = GetSceneCamera();
+    for (const auto &[id, name] : m_authoredEntities)
+    {
+        surroundings.objects[name] = id;
+    }
+    m_scriptPreview.Show(m_sceneSession.Snapshot(), conf.ResourcePath, surroundings);
+    m_viewport->SetSelectedParts(m_scriptPreview.GetCreated(m_registry->GetEntityName(m_selectedEntityId)));
+}
+
+glm::vec3 Editor::GetSceneCamera() const
+{
     glm::vec3 position = SceneViewport::DefaultCameraPosition;
     const auto wanted = m_sceneSession.Snapshot()["editorCamera"];
     const char *axes[] = {"x", "y", "z"};
@@ -3245,6 +3331,5 @@ void Editor::PlaceCamera()
     {
         position[i] = wanted[axes[i]].as<float>(position[i]);
     }
-    m_view->SetHome(position);
-    ShowViewMoved();
+    return position;
 }

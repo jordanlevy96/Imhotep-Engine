@@ -50,9 +50,6 @@ local function RequireModules()
     end
 end
 
-InitModules(nil)
-RequireModules()
-
 -- ============================================================================
 -- HELPER FUNCTIONS
 -- ============================================================================
@@ -93,8 +90,8 @@ GameGrid = {
     activeTetrimino = nil,  -- Tetrimino instance (OOP)
     nextPieceType = nil,     -- Next piece to spawn
 
-    -- Static
-    borderColor = C.BORDER_COLOR,
+    -- Static, from the constants module
+    borderColor = nil,
 
     -- Dynamic
     timeSinceLastMove = 0,
@@ -165,8 +162,34 @@ GameGrid = {
     end,
 
     ready = function(self)
+        InitModules(nil)
         RequireModules()
+        self.borderColor = C.BORDER_COLOR
         self.cube = CreateRenderComponent(self.shader, self.model)
+    end,
+
+    -- What the editor's scene view shows: a game a few pieces in. Made with the game's own moves, so it can't differ
+    -- from the game. The game doesn't call this.
+    editorPreview = function(self)
+        self:ready()
+        self:setupPlayfield()
+        local function spawn(shape)
+            self.activeTetrimino = self:createTetrimino(shape)
+            self.activeTetrimino:move(vec2(C.SPAWN_COLUMN, C.SPAWN_ROW))
+        end
+        -- Shape, how often it turns, columns to the right of where it appears
+        for _, piece in ipairs({ { "I", 0, -3 }, { "O", 0, 0 }, { "L", 0, 3 }, { "J", 0, -3 }, { "Z", 0, 2 }, { "T", 2, -1 } }) do
+            spawn(piece[1])
+            for _ = 1, piece[2] do
+                self:rotateTetrimino(Rotations.CW)
+            end
+            for _ = 1, math.abs(piece[3]) do
+                self:moveTetriminoLateral(vec2(piece[3] < 0 and -1 or 1, 0))
+            end
+            self:hardDrop()
+        end
+        spawn("S")
+        self:updateGhostPreview()
     end,
 
     setupPlayfield = function(self)

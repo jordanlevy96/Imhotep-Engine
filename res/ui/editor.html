@@ -918,7 +918,7 @@
                     <span class="btn danger" @click="discardAndOpenScene">Discard and Open</span></div>
                 <div class="path">{{ data.scene.currentPath:gsub('/', '/\n') }}</div>
                 <div class="ui-editor-error" v-if="data.scene.error">{{ data.scene.error:gsub('/', '/\n') }}</div>
-                <div class="hint">The scene view shows objects, sky and ground. Scripts add the rest when the game runs.</div>
+                <div class="hint">Things that scripts add show here too, if the script has a preview. They are not saved in the scene.</div>
                 <h3>Scene Hierarchy</h3>
                 <div class="field-label">New object name</div>
                 <div class="inspector-input" @click="focusInput('data.scene.objectName')">
@@ -996,7 +996,7 @@
                         <span class="inspector-section-title">Rendering and script</span>
                     </div>
                     <div class="inspector-section-body">
-                    <div class="tabs"><span v-if="#data.controls.all > 0" class="tab" v-bind:class="data.scene.assignmentMode == 'settings' and 'active' or ''" @click="setAssignmentMode('settings')">Settings</span>
+                    <div class="tabs"><span v-if="#data.controls.all > 0 or data.controls.error ~= ''" class="tab" v-bind:class="data.scene.assignmentMode == 'settings' and 'active' or ''" @click="setAssignmentMode('settings')">Settings</span>
                     <span class="tab" v-bind:class="data.scene.assignmentMode == 'mesh' and 'active' or ''" @click="setAssignmentMode('mesh')">Mesh</span>
                     <span class="tab" v-bind:class="data.scene.assignmentMode == 'lua' and 'active' or ''" @click="setAssignmentMode('lua')">Lua</span></div>
                     <div v-if="data.scene.assignmentMode == 'mesh'">

@@ -103,6 +103,9 @@ public:
      */
     size_t GetEntityCount() const;
 
+    /// The ID that the next entity gets. IDs only go up, so all entities made from now on have this one or a higher one.
+    EntityID GetNextEntityID() const { return i; }
+
     /**
      * @brief Check whether an entity ID currently refers to a live entity
      */
