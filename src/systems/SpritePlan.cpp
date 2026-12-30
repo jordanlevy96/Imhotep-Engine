@@ -3,6 +3,7 @@
 #include "systems/SpritePlan.h"
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 
 SpriteQuad SpriteQuad::Place(const SpriteSettings &sprite, const glm::ivec2 &frameSize, const glm::mat4 &world,
@@ -31,6 +32,42 @@ SpriteQuad SpriteQuad::Place(const SpriteSettings &sprite, const glm::ivec2 &fra
     return quad;
 }
 
+std::optional<SpriteQuad> SpriteQuad::PlaceShadow(const SpriteQuad &standing, const SpriteSettings &sprite, const glm::vec3 &sun)
+{
+    if (sun.y > -1e-3f)
+    {
+        return std::nullopt;
+    }
+    const float height = glm::length(standing.up);
+    glm::vec3 along = glm::vec3(sun.x, 0.0f, sun.z) * (height / -sun.y);
+    const float length = glm::length(along);
+    if (length < 0.01f * height)
+    {
+        return std::nullopt;
+    }
+    along *= std::min(1.0f, MaxShadow * height / length);
+
+    // Across the picture's width it must reach some way, to the back if the sun leaves it open.
+    glm::vec3 back = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), standing.right);
+    if (glm::length(back) > 0.0f)
+    {
+        back = glm::normalize(back) * (sprite.flip ? -1.0f : 1.0f);
+        const float reach = glm::dot(along, back);
+        const float least = 0.35f * glm::length(along);
+        if (std::abs(reach) < least)
+        {
+            along += back * ((reach < 0.0f ? -least : least) - reach);
+        }
+    }
+
+    SpriteQuad shadow;
+    const glm::vec3 foot = standing.corner + standing.right * sprite.pivot.x + standing.up * sprite.pivot.y;
+    shadow.right = standing.right;
+    shadow.up = along;
+    shadow.corner = foot - shadow.right * sprite.pivot.x - shadow.up * sprite.pivot.y;
+    return shadow;
+}
+
 void SpritePlan::Build(const std::vector<SpriteItem> &items)
 {
     m_order.resize(items.size());
@@ -43,9 +80,9 @@ void SpritePlan::Build(const std::vector<SpriteItem> &items)
         {
             return one.layer < other.layer;
         }
-        if (one.facing != other.facing)
+        if (one.rank != other.rank)
         {
-            return one.facing == SpriteFacing::Ground;
+            return one.rank < other.rank;
         }
         return one.distance != other.distance ? one.distance > other.distance : a < b;
     });

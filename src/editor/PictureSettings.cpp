@@ -81,6 +81,10 @@ std::vector<EditorSetting> PictureSettings::Get(const YAML::Node &component)
     slider("Picture", "pixelsPerUnit", "Pixels per unit", sprite.pixelsPerUnit, 8, 256, 0,
            "Fewer make it larger. One value for the whole game keeps pictures in proportion.");
     slider("Picture", "layer", "Layer", sprite.layer, -5, 5, 0, "A higher one covers a lower one, wherever they are.");
+    if (sprite.facing == SpriteFacing::Camera)
+    {
+        slider("Picture", "shadow", "Shadow", sprite.shadow, 0, 1, 2, "How dark. The sun in the Light tab says where it falls.");
+    }
     choice("Picture", "flip", "Left and right", ToText(sprite.flip), {{"false", "As drawn"}, {"true", "Mirrored"}}, "");
     choice("Picture", "smooth", "Pixels", ToText(sprite.smooth), {{"true", "Smooth"}, {"false", "Sharp"}}, "Sharp is for pixel art.");
     slider("Frames", "columns", "Frames across", sprite.columns, 1, 16, 0, "How the file is cut.");

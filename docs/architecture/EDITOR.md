@@ -74,7 +74,7 @@ The scene view also shows what scripts make, if the script has a [preview](API_C
 
 The inspector's **Picture** tab shows a [picture](API_CONTRACTS.md#pictures-in-the-scene) at the selected object's place: click one of the files in the resource folder, or type a part of its name to find it. The object then has a Settings tab with sliders and buttons for the picture:
 
-- **Picture**: the file, standing or flat, size, layer, mirrored, smooth or sharp.
+- **Picture**: the file, standing or flat, size, layer, shadow, mirrored, smooth or sharp.
 - **Frames**: how the file is cut, which frames play and how fast. They play in the scene view too.
 - **Pivot**: the spot of the picture that is at the object's position. The white dot shows it. Put it where the picture touches the ground, because that decides what covers what.
 

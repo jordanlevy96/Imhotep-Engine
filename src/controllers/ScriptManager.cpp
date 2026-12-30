@@ -371,6 +371,8 @@ namespace LuaBindings
                                                        [](Sprite &sprite, bool flip) { sprite.settings.flip = flip; }),
                                  "layer", sol::property([](const Sprite &sprite) { return sprite.settings.layer; },
                                                         [](Sprite &sprite, int layer) { sprite.settings.layer = layer; }),
+                                 "shadow", sol::property([](const Sprite &sprite) { return sprite.settings.shadow; },
+                                                         [](Sprite &sprite, float shadow) { sprite.settings.shadow = shadow; }),
                                  "Play", &Sprite::Play,
                                  "IsOver", &Sprite::IsOver);
 

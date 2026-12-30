@@ -25,7 +25,7 @@ function PicturesDemo:makeCrates()
     self.crates = {}
     for i = 1, 3 do
         local crate = RegisterEntity()
-        RegisterSprite(crate, { picture = "textures/placeholders/crate.png" })
+        RegisterSprite(crate, { picture = "textures/placeholders/crate.png", shadow = 0.35 })
         GetTransform(crate).Pos = vec3(i * 4 - 9, 0, 1.65)
         self.crates[i] = crate
     end

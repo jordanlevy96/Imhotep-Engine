@@ -34,6 +34,7 @@ enum class SpriteFacing
  *   pivotX: 0.5          # the spot of a frame that is at the object's position: 0 left, 1 right
  *   pivotY: 0            # 0 bottom, 1 top. The start value is the feet, or the middle for facing: ground
  *   facing: "camera"     # or "ground"
+ *   shadow: 0.4          # how dark its shadow on the ground is, 0 (none, the default) to 1. The sun says where it falls
  *   flip: false          # mirror left and right
  *   layer: 0             # a higher layer covers a lower one wherever they are
  *   smooth: true         # false keeps the pixels of pixel art sharp
@@ -51,6 +52,7 @@ struct SpriteSettings
     float pixelsPerUnit = 64.0f;
     glm::vec2 pivot{0.5f, 0.0f};
     SpriteFacing facing = SpriteFacing::Camera;
+    float shadow = 0.0f;
     bool flip = false;
     int layer = 0;
     bool smooth = true;

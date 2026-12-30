@@ -4,6 +4,7 @@
 #include "systems/SpritePlan.h"
 
 #include <doctest/doctest.h>
+#include <glm/gtc/matrix_transform.hpp>
 #include <yaml-cpp/yaml.h>
 
 #include <string>
@@ -97,10 +98,41 @@ TEST_CASE("A standing picture turns to the camera with its feet in place, and on
     CHECK_MESSAGE(Near(flipped.corner + flipped.right * 0.25f, {10.0f, 0.0f, 5.0f}), "it must turn around on the spot");
 }
 
+TEST_CASE("A shadow is the picture laid on the ground, away from the sun")
+{
+    const SpriteSettings figure = Read("shadow: 0.5");
+    CHECK(figure.shadow == 0.5f);
+    CHECK(Read("columns: 1").shadow == 0.0f);
+    const auto standing = [](const SpriteSettings &sprite)
+    {
+        const glm::mat4 world = glm::translate(glm::mat4(1.0f), glm::vec3(4.0f, 0.0f, 1.0f));
+        return SpriteQuad::Place(sprite, {64, 128}, world, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}); // 1 wide, 2 tall
+    };
+    const auto shadow = [&](const glm::vec3 &sun) { return SpriteQuad::PlaceShadow(standing(figure), figure, glm::normalize(sun)); };
+
+    const auto back = shadow({0.0f, -1.0f, -1.0f});
+    REQUIRE(back.has_value());
+    CHECK(Near(back->corner, {3.5f, 0.0f, 1.0f}));
+    CHECK(Near(back->right, {1.0f, 0.0f, 0.0f}));
+    CHECK_MESSAGE(Near(back->up, {0.0f, 0.0f, -2.0f}), "a sun at 45 degrees makes a shadow as long as the picture is tall");
+
+    CHECK_FALSE(shadow({0.0f, 1.0f, 0.0f}).has_value());
+    CHECK_FALSE(shadow({0.0f, -1.0f, 0.0f}).has_value());
+    CHECK_MESSAGE(glm::length(shadow({0.0f, -0.02f, 1.0f})->up) == doctest::Approx(2.0f * SpriteQuad::MaxShadow), "a low sun");
+    CHECK_MESSAGE(shadow({1.0f, -1.0f, 0.0f})->up.z < -0.5f, "a sun right beside a picture must not make its shadow a line");
+
+    // Mirrored, the feet stay and the shadow falls the same way.
+    const SpriteSettings mirrored = Read("shadow: 0.5, flip: true, pivotX: 0.25");
+    const auto turned = SpriteQuad::PlaceShadow(standing(mirrored), mirrored, glm::normalize(glm::vec3(1.0f, -1.0f, 0.0f)));
+    REQUIRE(turned.has_value());
+    CHECK(Near(turned->corner + turned->right * 0.25f, {4.0f, 0.0f, 1.0f}));
+    CHECK(turned->up.z < -0.5f);
+}
+
 TEST_CASE("Near covers far, what stands covers the ground, and a layer beats both")
 {
-    const auto standing = SpriteFacing::Camera;
-    const auto ground = SpriteFacing::Ground;
+    const auto standing = SpriteRank::Standing;
+    const auto ground = SpriteRank::Ground;
     SpritePlan plan;
     plan.Build({
         {Sheet(0), 0, standing, 5.0f},  // 0: near
@@ -109,8 +141,9 @@ TEST_CASE("Near covers far, what stands covers the ground, and a layer beats bot
         {Sheet(0), 1, standing, 20.0f}, // 3: far, on a higher layer
         {Sheet(0), -1, ground, 3.0f},   // 4: a floor under everything
         {Sheet(0), 0, standing, 5.0f},  // 5: as near as the first
+        {Sheet(0), 0, SpriteRank::Shadow, 5.0f}, // 6: on the path, and under all that stands
     });
-    CHECK(plan.Order() == Order{4, 1, 2, 0, 5, 3});
+    CHECK(plan.Order() == Order{4, 1, 6, 2, 0, 5, 3});
     CHECK(plan.Batches().size() == 1);
 }
 
@@ -119,7 +152,7 @@ TEST_CASE("Different sheets share a call until there are too many")
     std::vector<SpriteItem> items;
     for (std::size_t i = 0; i < 20; ++i)
     {
-        items.push_back({Sheet(i % (i < 16 ? 8 : 10)), 0, SpriteFacing::Camera, 100.0f - i});
+        items.push_back({Sheet(i % (i < 16 ? 8 : 10)), 0, SpriteRank::Standing, 100.0f - i});
     }
     SpritePlan plan;
     plan.Build(items);

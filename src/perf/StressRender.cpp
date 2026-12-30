@@ -106,6 +106,7 @@ namespace imhotep::perf
             crate.picture = "textures/placeholders/crate.png";
             SpriteSettings tower;
             tower.picture = "textures/placeholders/tower.png";
+            figure.shadow = belt.shadow = crate.shadow = tower.shadow = 0.4f; // Drawn only with a sun
             const SpriteSettings kinds[] = {figure, belt, crate, tower};
             for (const EntityID id : registry.GetComponentSet<HierarchyComponent>().GetEntities())
             {
