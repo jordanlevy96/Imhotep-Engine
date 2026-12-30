@@ -1,0 +1,2 @@
+body { margin: 0; padding: 0; background: transparent; color: #ffffff; font-family: monospace; }
+.panel { position: absolute; top: 20px; left: 20px; width: 180px; padding: 14px; background: rgba(20, 24, 34, 0.9); font-size: 20px; }

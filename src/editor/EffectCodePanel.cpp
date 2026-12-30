@@ -18,6 +18,7 @@
 #include <cctype>
 #include <cmath>
 #include <fstream>
+#include <utility>
 
 namespace
 {
@@ -62,7 +63,7 @@ void EffectCodePanel::Attach(Host host)
     m_words.clear();
     try
     {
-        for (const auto &word : YAML::LoadFile(m_host.resourceRoot + "/shaders/words.yaml"))
+        for (const auto &word : YAML::LoadFile(m_host.getResources().Find("shaders/words.yaml")))
         {
             m_words.emplace_back(word.first.as<std::string>(), word.second.as<std::string>());
         }
@@ -75,20 +76,20 @@ void EffectCodePanel::Attach(Host host)
 
 void EffectCodePanel::Close()
 {
-    for (const auto &[effect, file] : m_files)
+    for (const auto &[path, file] : m_files)
     {
-        SourceText::ClearDraft(file.path);
+        SourceText::ClearDraft(path);
     }
     m_files.clear();
     m_stamps.clear();
-    m_effect.clear();
+    m_shown.clear();
     m_waiting = false;
     m_host = {}; // The page's Lua state goes away next.
 }
 
 std::string EffectCodePanel::PathOf(const std::string &effect) const
 {
-    return SceneEffect::FileFor(m_host.resourceRoot, effect);
+    return SceneEffect::FileFor(m_host.getResources(), effect);
 }
 
 std::optional<EffectCodePanel::Stamp> EffectCodePanel::Look(const std::string &path)
@@ -102,34 +103,41 @@ std::optional<EffectCodePanel::Stamp> EffectCodePanel::Look(const std::string &p
 
 EffectCodePanel::File *EffectCodePanel::GetShown()
 {
-    const auto file = m_files.find(m_effect);
+    const auto file = m_files.find(m_shown);
     return file != m_files.end() ? &file->second : nullptr;
 }
 
 bool EffectCodePanel::IsShown() const
 {
-    return m_host.state && !m_effect.empty() && m_host.state->GetValue("data.code.open").as<bool>() &&
+    return m_host.state && !m_shown.empty() && m_host.state->GetValue("data.code.open").as<bool>() &&
            m_host.state->GetValue("data.activeView").as<std::string>() == "scene" &&
            m_host.state->GetValue("data.inspectorTab").as<std::string>() == "effects";
 }
 
 void EffectCodePanel::Show(const std::string &effect)
 {
-    m_effect = effect;
-    if (!effect.empty() && m_files.count(effect) == 0 && m_host.state->GetValue("data.code.open").as<bool>())
+    const std::string path = effect.empty() ? "" : PathOf(effect);
+    if (path != m_shown)
     {
-        const std::string path = PathOf(effect);
+        const std::string before = std::exchange(m_shown, path);
+        if (const auto file = m_files.find(before); file != m_files.end())
+        {
+            HandOn(before, file->second); // What was typed just now, before the pause was over.
+        }
+    }
+    if (!path.empty() && m_files.count(path) == 0 && m_host.state->GetValue("data.code.open").as<bool>())
+    {
         try
         {
             const std::string text = SourceText::Read(path);
             File file;
-            file.path = path;
+            file.effect = effect;
             file.windowsLines = text.find("\r\n") != std::string::npos;
             file.saved = file.handedOn = WithoutReturns(text);
             file.box = CodeBox(file.saved, ColorShaderCode);
             file.box.SetSize(12, 100); // About what fits, until the page has drawn it.
             file.box.GoTo(LineOf(file.saved, "void main()")); // What comes before is much the same in every file.
-            m_files.emplace(effect, std::move(file));
+            m_files.emplace(path, std::move(file));
             if (const auto stamp = Look(path))
             {
                 m_stamps[path] = *stamp;
@@ -137,13 +145,13 @@ void EffectCodePanel::Show(const std::string &effect)
         }
         catch (const std::exception &)
         {
-            m_effect.clear(); // The inspector says that the file is missing.
+            m_shown.clear(); // The inspector says that the file is missing.
         }
     }
     Refresh();
 }
 
-void EffectCodePanel::HandOn(const std::string &effect, File &file)
+void EffectCodePanel::HandOn(const std::string &path, File &file)
 {
     m_waiting = false;
     if (file.handedOn == file.box.GetText())
@@ -153,13 +161,13 @@ void EffectCodePanel::HandOn(const std::string &effect, File &file)
     file.handedOn = file.box.GetText();
     if (file.IsUnsaved())
     {
-        SourceText::SetDraft(file.path, file.handedOn);
+        SourceText::SetDraft(path, file.handedOn);
     }
     else
     {
-        SourceText::ClearDraft(file.path);
+        SourceText::ClearDraft(path);
     }
-    m_host.changed(effect);
+    m_host.changed(file.effect);
 }
 
 void EffectCodePanel::Update()
@@ -169,7 +177,7 @@ void EffectCodePanel::Update()
     {
         if (File *file = GetShown())
         {
-            HandOn(m_effect, *file);
+            HandOn(m_shown, *file);
             Refresh();
         }
         m_waiting = false;
@@ -187,7 +195,6 @@ void EffectCodePanel::Update()
 
 void EffectCodePanel::WatchFiles()
 {
-    std::vector<std::string> changed;
     const auto isNew = [this](const std::string &path)
     {
         const auto stamp = Look(path);
@@ -200,29 +207,36 @@ void EffectCodePanel::WatchFiles()
         known->second = *stamp;
         return other;
     };
-    std::vector<std::string> effects = m_host.getEffects();
-    for (const auto &[effect, file] : m_files)
+    std::map<std::string, std::string> watched; // Effects, by path
+    for (const auto &effect : m_host.getEffects())
     {
-        effects.push_back(effect);
+        watched.emplace(PathOf(effect), effect);
     }
-    std::sort(effects.begin(), effects.end());
-    effects.erase(std::unique(effects.begin(), effects.end()), effects.end());
-    for (const auto &effect : effects)
+    for (const auto &[path, file] : m_files)
     {
-        if (isNew(PathOf(effect)))
+        watched.emplace(path, file.effect);
+    }
+    std::map<std::string, std::string> changed;
+    for (const auto &[path, effect] : watched)
+    {
+        if (isNew(path))
         {
-            changed.push_back(effect);
+            changed.emplace(path, effect);
         }
     }
     bool included = false;
-    std::error_code error;
-    for (const auto &entry : std::filesystem::directory_iterator(m_host.resourceRoot + "/shaders/include", error))
+    const ResourceFolders resources = m_host.getResources();
+    for (const std::string &folder : resources.GetFolders())
     {
-        included = isNew(entry.path().generic_string()) || included;
+        std::error_code error;
+        for (const auto &entry : std::filesystem::directory_iterator(std::filesystem::path(folder) / "shaders/include", error))
+        {
+            included = isNew(entry.path().generic_string()) || included;
+        }
     }
-    for (const auto &effect : changed)
+    for (const auto &[path, effect] : changed)
     {
-        OnSavedElsewhere(effect);
+        OnSavedElsewhere(path, effect);
     }
     if (included)
     {
@@ -234,16 +248,16 @@ void EffectCodePanel::WatchFiles()
     }
 }
 
-void EffectCodePanel::OnSavedElsewhere(const std::string &effect)
+void EffectCodePanel::OnSavedElsewhere(const std::string &path, const std::string &effect)
 {
-    const auto open = m_files.find(effect);
+    const auto open = m_files.find(path);
     if (open == m_files.end())
     {
         m_host.changed(effect);
         return;
     }
     File &file = open->second;
-    std::ifstream stream(file.path, std::ios::binary);
+    std::ifstream stream(path, std::ios::binary);
     const std::string text = WithoutReturns({std::istreambuf_iterator<char>(stream), {}});
     if (!stream || text == file.saved)
     {
@@ -258,7 +272,7 @@ void EffectCodePanel::OnSavedElsewhere(const std::string &effect)
     file.saved = text;
     file.box.Replace(text);
     file.message.clear();
-    HandOn(effect, file);
+    HandOn(path, file);
 }
 
 void EffectCodePanel::TakeFile()
@@ -268,14 +282,14 @@ void EffectCodePanel::TakeFile()
         file->saved = file->outside;
         file->hasOutside = false;
         file->box.Replace(file->saved);
-        HandOn(m_effect, *file);
+        HandOn(m_shown, *file);
         Refresh();
     }
 }
 
-bool EffectCodePanel::Write(const std::string &effect, File &file)
+bool EffectCodePanel::Write(const std::string &path, File &file)
 {
-    HandOn(effect, file);
+    HandOn(path, file);
     std::string text = file.box.GetText();
     if (file.windowsLines)
     {
@@ -284,21 +298,21 @@ bool EffectCodePanel::Write(const std::string &effect, File &file)
             text.insert(at, 1, '\r');
         }
     }
-    std::ofstream stream(file.path, std::ios::binary | std::ios::trunc);
+    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
     stream << text;
     stream.close();
     if (!stream)
     {
-        file.message = "Can't write " + file.path;
+        file.message = "Can't write " + path;
         return false;
     }
     file.saved = file.box.GetText();
     file.hasOutside = false;
     file.message.clear();
-    SourceText::ClearDraft(file.path);
-    if (const auto stamp = Look(file.path))
+    SourceText::ClearDraft(path);
+    if (const auto stamp = Look(path))
     {
-        m_stamps[file.path] = *stamp;
+        m_stamps[path] = *stamp;
     }
     return true;
 }
@@ -306,18 +320,18 @@ bool EffectCodePanel::Write(const std::string &effect, File &file)
 bool EffectCodePanel::Save()
 {
     File *file = GetShown();
-    const bool saved = file && (!file->IsUnsaved() || Write(m_effect, *file));
+    const bool saved = file && (!file->IsUnsaved() || Write(m_shown, *file));
     Refresh();
     return saved;
 }
 
 bool EffectCodePanel::SaveAll()
 {
-    for (auto &[effect, file] : m_files)
+    for (auto &[path, file] : m_files)
     {
-        if (file.IsUnsaved() && !Write(effect, file))
+        if (file.IsUnsaved() && !Write(path, file))
         {
-            m_effect = effect;
+            m_shown = path;
             Refresh();
             return false;
         }
@@ -336,7 +350,7 @@ void EffectCodePanel::Discard()
             return;
         }
         file->box.Replace(file->saved); // Undo brings it back.
-        HandOn(m_effect, *file);
+        HandOn(m_shown, *file);
         Refresh();
     }
 }
@@ -345,7 +359,7 @@ void EffectCodePanel::OpenOutside()
 {
     if (File *file = GetShown(); file && Save())
     {
-        file->message = OpenInCodeEditor(file->path);
+        file->message = OpenInCodeEditor(m_shown);
         Refresh();
     }
 }
@@ -353,9 +367,23 @@ void EffectCodePanel::OpenOutside()
 std::vector<std::string> EffectCodePanel::GetUnsaved() const
 {
     std::vector<std::string> effects;
-    for (const auto &[effect, file] : m_files)
+    for (const auto &[path, file] : m_files)
     {
         if (file.IsUnsaved())
+        {
+            effects.push_back(file.effect);
+        }
+    }
+    return effects;
+}
+
+std::vector<std::string> EffectCodePanel::GetUnsavedInScene() const
+{
+    std::vector<std::string> effects;
+    for (const auto &effect : m_host.getEffects())
+    {
+        const auto file = m_files.find(PathOf(effect));
+        if (file != m_files.end() && file->second.IsUnsaved())
         {
             effects.push_back(effect);
         }
@@ -512,7 +540,7 @@ void EffectCodePanel::Refresh()
     }
     LuaUIState &state = *m_host.state;
     File *file = GetShown();
-    state.SetValue("data.code.effect", file ? m_effect : std::string());
+    state.SetValue("data.code.effect", file ? file->effect : std::string());
     state.MarkDirty();
     if (!file || !IsShown())
     {
@@ -536,7 +564,7 @@ void EffectCodePanel::Refresh()
     std::map<int, std::string> marks;
     sol::state &lua = ScriptManager::GetInstance().GetLuaState();
     sol::table mistakes = lua.create_table();
-    for (const auto &mistake : ShaderMistake::Read(m_host.getError(m_effect)))
+    for (const auto &mistake : ShaderMistake::Read(m_host.getError(file->effect)))
     {
         // The first one on a line causes the others.
         if (marks.emplace(mistake.line, mistake.text).second && mistakes.size() < kMostNotes)
@@ -548,7 +576,7 @@ void EffectCodePanel::Refresh()
     state.SetValue("data.code.html",
                    file->box.ToHtml(marks, state.GetValue("data.focusedField").as<std::string>() == Field, m_columnWidth,
                                     m_rowHeight));
-    state.SetValue("data.code.file", m_effect + ".shader");
+    state.SetValue("data.code.file", file->effect + ".shader");
     state.SetValue("data.code.unsaved", file->IsUnsaved());
     state.SetValue("data.code.outside", file->hasOutside);
     state.SetValue("data.code.message", file->message);

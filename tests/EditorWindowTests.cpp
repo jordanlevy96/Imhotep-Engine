@@ -8,6 +8,7 @@
 #include "systems/HTMLRendererMT.h"
 #include "systems/ReactiveUI.h"
 #include "systems/RenderSystem.h"
+#include "systems/SpriteSystem.h"
 
 #include <stb_image.h>
 #include <yaml-cpp/yaml.h>
@@ -403,6 +404,32 @@ TEST_CASE_FIXTURE(EditorWindow, "Menu items do what they say, also where they co
     CHECK(Get<std::string>("data.openMenu") == "edit");
 }
 
+TEST_CASE_FIXTURE(EditorWindow, "The view goes without perspective and back, and the scene keeps it as the game's")
+{
+    const auto run = [&](const std::string &menu, const std::string &item)
+    {
+        Click("toggleMenu(\"" + menu + "\")");
+        Click("runMenuItem(\"" + item + "\")");
+    };
+    const Camera &camera = *editor.GetCamera();
+    REQUIRE_FALSE(camera.IsOrthographic());
+    run("view", "perspective");
+    CHECK(camera.IsOrthographic());
+    CHECK(Get<bool>("data.viewMoved"));
+    run("tools", "gameCamera");
+    CHECK(Get<std::string>("data.scene.error") == "");
+    CHECK(Get<bool>("data.scene.hasCamera"));
+    CHECK_FALSE(Get<bool>("data.viewMoved"));
+    run("view", "perspective");
+    CHECK_FALSE(camera.IsOrthographic());
+    run("view", "resetView");
+    CHECK_MESSAGE(camera.IsOrthographic(), "the scene now opens the way its game does");
+    run("tools", "noGameCamera");
+    CHECK_FALSE(Get<bool>("data.scene.hasCamera"));
+    run("edit", "undo");
+    CHECK(Get<bool>("data.scene.hasCamera"));
+}
+
 TEST_CASE_FIXTURE(EditorWindow, "Every handler on every page exists")
 {
     sol::table methods = Get<sol::table>("methods");
@@ -526,6 +553,109 @@ TEST_CASE_FIXTURE(EditorWindow, "Play uses the configuration shown, without Use 
     CHECK(Get<std::string>("data.play.selectedConfig") == config);
     Click("stopScenePlay");
     CHECK_FALSE(Get<bool>("data.play.running"));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "A game in its own folder opens, changes, saves and plays there, and leaves again")
+{
+    namespace fs = std::filesystem;
+    TemporaryDirectory folder("imhotep-editor-window");
+    const fs::path game = fs::canonical(folder.Path()) / "my game";
+    fs::copy("../examples/game-folder", game, fs::copy_options::recursive);
+    fs::copy_file("../res/textures/placeholders/crate.png", game / "box.png");
+    fs::create_directories(game / "shaders/effects");
+    WriteFile(game / "shaders/effects/Dim.shader",
+              "// Dim: darkens the picture\n#shader vertex\n#version 330 core\n#include \"../include/FullScreen.glsl\"\n"
+              "#shader fragment\n#version 330 core\nuniform sampler2D picture;\nin vec2 uv;\nout vec4 FragColor;\n"
+              "uniform float amount = 0.5; // { label = \"Amount\", min = 0, max = 1 }\n"
+              "void main() { FragColor = vec4(texture(picture, uv).rgb * amount, 1.0); }\n");
+    const auto engineConfig = Get<std::string>("data.play.configPath");
+    const auto open = [&](const fs::path &path)
+    {
+        Click("setSceneSidebarTab('scene')");
+        State()->SetValue("data.scene.path", path.string());
+        Click("openScene");
+    };
+
+    // The folder opens the scene that the game starts with, from the game's files and the engine's.
+    open(game);
+    CHECK(Get<std::string>("data.scene.error") == "");
+    REQUIRE(Get<std::string>("data.scene.currentPath") == (game / "scenes/Main.yaml").generic_string());
+    CHECK(Names() == "Light Floor Cube Spinner ");
+    CHECK(Get<std::string>("data.play.gamePath") == game.generic_string());
+    CHECK(Get<std::string>("data.play.configPath") == "conf/settings.yaml");
+    Select("Spinner");
+    CHECK_MESSAGE(Get<std::string>("data.scene.shaderProblem") == "", "the game's shader found no engine include");
+    CHECK(Has("grabControl(\"degreesPerTick\")", "mousedown")); // Its script's own slider.
+
+    // Its effects are listed beside the engine's, and draw.
+    Click("showInspectorTab('effects')");
+    Click("showEffectChoices('effect')");
+    CHECK(Has("addEffect(\"Bloom\")"));
+    const std::string plain = Picture();
+    Click("addEffect(\"Dim\")");
+    CHECK(Setting("amount") == "0.50");
+    CHECK(Get<std::string>("data.controls.error") == "");
+    CHECK(Picture() != plain);
+
+    // Its pictures are listed beside the engine's, and show.
+    State()->SetValue("data.scene.objectName", std::string("Box"));
+    Click("addSceneObject");
+    Select("Box");
+    Click("showInspectorTab('object')");
+    Click("setAssignmentMode('picture')");
+    const std::string without = Picture();
+    Click("choosePicture(\"box.png\")");
+    CHECK(Get<std::string>("data.scene.error") == "");
+    CHECK(Setting("picture/picture") == "box.png");
+    CHECK(Picture() != without);
+
+    // Its templates are its own.
+    std::string templates;
+    for (const auto &[index, entry] : Get<sol::table>("data.uiEditor.templates"))
+    {
+        templates += entry.as<sol::table>()["name"].get<std::string>() + " ";
+    }
+    CHECK(templates == "hud ");
+
+    Click("saveScene");
+    CHECK(ReadFile(game / "scenes/Main.yaml") == doctest::Contains("effect: Dim"));
+    Click("setSceneSidebarTab('game')");
+    Click("startScenePlay");
+    CAPTURE(Get<std::string>("data.play.status"));
+    CHECK(Get<bool>("data.play.running"));
+    Click("stopScenePlay");
+
+    // A new scene goes into the game's folder.
+    Click("setSceneSidebarTab('scene')");
+    State()->SetValue("data.scene.name", std::string("Second"));
+    Click("newScene");
+    CHECK(Get<std::string>("data.scene.path") == (game / "scenes/Second.yaml").generic_string());
+    Click("saveSceneAs");
+    CHECK(fs::exists(game / "scenes/Second.yaml"));
+
+    // A copy outside keeps finding the game's files, but doesn't play.
+    State()->SetValue("data.scene.path", (folder.Path() / "copy.yaml").string());
+    Click("saveSceneAs");
+    CHECK(Get<std::string>("data.play.gamePath") == game.generic_string());
+    Click("setSceneSidebarTab('game')");
+    Click("startScenePlay");
+    CHECK_FALSE(Get<bool>("data.play.running"));
+    CHECK(Get<std::string>("data.play.status") == doctest::Contains("Save the scene in its game's folder"));
+
+    // One that can't be opened changes nothing.
+    open(folder.Path() / "none.yaml");
+    CHECK(Get<std::string>("data.scene.error") != "");
+    CHECK(Get<std::string>("data.play.gamePath") == game.generic_string());
+
+    // The engine's scenes find only the engine's files again.
+    open("../res/scenes/EditorTest.yaml");
+    CHECK(Get<std::string>("data.scene.error") == "");
+    CHECK(Get<std::string>("data.play.gamePath") == "");
+    CHECK(Get<std::string>("data.play.configPath") == engineConfig);
+    Click("showInspectorTab('effects')");
+    Click("showEffectChoices('effect')");
+    CHECK(Has("addEffect(\"Bloom\")"));
+    CHECK_FALSE(Has("addEffect(\"Dim\")"));
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "A shader that can't place or color its objects is found, with what to change")
@@ -1426,6 +1556,123 @@ TEST_CASE_FIXTURE(EditorWindow, "What scripts show can be picked, dragged, looke
     CHECK(ReadFile(path) == original);
 }
 
+TEST_CASE_FIXTURE(EditorWindow, "Pictures are picked by their shape, placed, chosen and set in the editor, with undo")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    std::string still = ReadFile("../res/scenes/tests/PicturesDemo.yaml");
+    for (size_t at = 0; (at = still.find("fps: 8", at)) != std::string::npos;)
+    {
+        still.replace(at, 6, "fps: 0"); // Frames play in the scene view too. Standing still, its captures can be compared.
+    }
+    WriteFile(folder.Path() / "Still.yaml", still);
+    OpenCopy(path, (folder.Path() / "Still.yaml").string());
+    Registry &registry = Registry::GetInstance();
+    const auto selected = [&]() { return Get<std::string>("data.selectedEntityName"); };
+    /// Where a point of an object's picture is in the window. 0, 0 is the picture's bottom left and 1, 1 its top right.
+    const auto spot = [&](const std::string &object, const glm::vec2 &part)
+    {
+        const Box view = Find("onViewportClick($event)");
+        const Camera &camera = *editor.GetCamera();
+        const auto quad = SpriteSystem::GetQuad(registry.GetEntityByName(object), camera);
+        const glm::vec4 clip = camera.Projection *
+                               glm::lookAt(camera.transform.Pos, camera.transform.Pos + camera.front, camera.up) *
+                               glm::vec4(quad.corner + quad.right * part.x + quad.up * part.y, 1.0f);
+        const glm::vec2 across = glm::vec2(clip.x, -clip.y) / clip.w * 0.5f + 0.5f;
+        return (glm::vec2(view.x, view.y) + across * glm::vec2(view.width, view.height)) / window.GetPixelRatio();
+    };
+    const auto clickAt = [&](const glm::vec2 &place)
+    {
+        window.SendTestCursor(place);
+        window.SendTestMouseButton(place, true);
+        window.SendTestMouseButton(place, false);
+        Settle();
+    };
+
+    // The empty corner of a picture's frame belongs to what shows through it.
+    clickAt(spot("BeforeCrate", {0.5f, 0.45f}));
+    CHECK(selected() == "BeforeCrate");
+    clickAt(spot("Tower", {0.05f, 0.97f}));
+    CHECK(selected() == "Floor");
+    clickAt(spot("BehindBlock", {0.5f, 0.1f}));
+    CHECK_MESSAGE(selected() == "Block", "what covers a picture is what a click reaches");
+
+    // Its settings are there at once, and one drag is one undo step.
+    Select("Tower");
+    REQUIRE(Get<std::string>("data.scene.assignmentMode") == "settings");
+    REQUIRE(Setting("picture/pixelsPerUnit") == "64");
+    const std::string before = Picture();
+    Drag("picture/pixelsPerUnit", 0.23f, 0.6f);
+    CHECK(std::stoi(Setting("picture/pixelsPerUnit")) > 100);
+    CHECK(Picture() != before);
+    Key("Z", InputMods::Control);
+    CHECK_MESSAGE(Setting("picture/pixelsPerUnit") == "64", "one drag must be one step");
+    CHECK(Picture() == before);
+    CHECK_FALSE(Get<bool>("data.scene.dirty"));
+
+    // Its shadow lies beside it and belongs to nobody: a click there reaches the floor.
+    Drag("picture/shadow", 0.35f, 0.0f);
+    CHECK(Setting("picture/shadow") == "0.00");
+    CHECK(Picture() != before);
+    Key("Z", InputMods::Control);
+    CHECK(Picture() == before);
+    clickAt(spot("Tower", {1.4f, 0.25f}));
+    CHECK(selected() == "Floor");
+    Select("Tower");
+
+    // Dragging the picture moves its object.
+    const double x = std::stod(Get<std::string>("data.inspector.posX"));
+    const glm::vec2 wall = spot("Tower", {0.2f, 0.6f});
+    DragMouse(wall, wall + glm::vec2(40.0f, 0.0f), MouseButtons::Left);
+    CHECK(std::stod(Get<std::string>("data.inspector.posX")) > x + 0.1);
+    Key("Z", InputMods::Control);
+
+    // Another file, found by a part of its name.
+    Click("setAssignmentMode('picture')");
+    REQUIRE(Has("choosePicture(\"textures/placeholders/crate.png\")"));
+    Click("focusInput('data.scene.picture')");
+    Key("A", InputMods::Control);
+    Type("figure");
+    CHECK_FALSE(Has("choosePicture(\"textures/placeholders/crate.png\")"));
+    Click("choosePicture(\"textures/placeholders/figure.png\")");
+    CHECK(Setting("picture/picture") == "textures/placeholders/figure.png");
+    CHECK(Get<std::string>("data.scene.error").empty());
+    CHECK(Picture() != before);
+
+    // The sheet holds 4 by 3 figures. Cutting it into 5 isn't possible, and says why.
+    Click("showControlGroup(\"Frames\")");
+    const auto type = [&](const std::string &key, const std::string &value)
+    {
+        Click("editControl(\"" + key + "\")");
+        Key("A", InputMods::Control);
+        Type(value);
+        Key("ENTER");
+    };
+    type("picture/columns", "5");
+    CHECK(Get<std::string>("data.controls.error") == doctest::Contains("192 x 216"));
+    CHECK(Setting("picture/columns") == "1");
+    type("picture/columns", "4");
+    CHECK(Get<std::string>("data.controls.error").empty());
+    type("picture/rows", "3");
+    type("picture/frame", "8");
+    CHECK(Setting("picture/frame") == "8");
+    type("picture/rows", "1");
+    CHECK_MESSAGE(Setting("picture/frame") == "3", "a frame that is gone can't play");
+    Key("Z", InputMods::Control);
+    CHECK_MESSAGE(Setting("picture/frame") == "8", "one change must be one step");
+    Click("saveScene");
+    CHECK(ReadFile(path) == doctest::Contains("frame: 8"));
+
+    // An object without anything to show gets a picture.
+    State()->SetValue("data.scene.objectName", std::string("Sign"));
+    Click("addSceneObject");
+    REQUIRE(selected() == "Sign");
+    Click("setAssignmentMode('picture')");
+    Click("choosePicture(\"textures/placeholders/crate.png\")");
+    CHECK(registry.HasComponent<Sprite>(registry.GetEntityByName("Sign")));
+    CHECK(Setting("picture/columns") == "1");
+}
+
 TEST_CASE_FIXTURE(EditorWindow, "A preview that can't run says so on its object")
 {
     TemporaryDirectory folder("imhotep-editor-window");
@@ -1778,6 +2025,68 @@ TEST_CASE_FIXTURE(EditorWindow, "The picture can be seen after each effect")
     CHECK(Picture() == one);
     Click("showEffectsUpTo(1)");
     CHECK_MESSAGE(Picture() == both, "a second click goes back");
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "A game's own effect shows its own code, beside the engine's of the same name")
+{
+    namespace fs = std::filesystem;
+    const TestEffect effect;
+    const std::string engineText = ReadFile(effect.path);
+    TemporaryDirectory folder("imhotep-editor-window");
+    const fs::path game = fs::canonical(folder.Path()) / "game";
+    fs::copy("../examples/game-folder", game, fs::copy_options::recursive);
+    fs::create_directories(game / "shaders/effects");
+    fs::create_directories(game / "shaders/include");
+    const fs::path own = game / "shaders/effects/WindowTest.shader";
+    const auto include = [&](const std::string &color)
+    { WriteFile(game / "shaders/include/Own.glsl", "vec4 Own() { return vec4(" + color + ", 1.0); }\n"); };
+    include("1.0, 0.0, 0.0");
+    WriteFile(own, "#shader vertex\n#version 330 core\n#include \"../include/FullScreen.glsl\"\n#shader fragment\n#version 330 core\n"
+                   "#include \"../include/Own.glsl\"\nuniform sampler2D picture;\nin vec2 uv;\nout vec4 FragColor;\n"
+                   "void main()\n{\n    FragColor = Own();\n}\n");
+    const auto open = [&](const fs::path &path)
+    {
+        State()->SetValue("data.scene.path", path.string());
+        Click(Get<bool>("data.scene.dirty") ? "discardAndOpenScene" : "openScene");
+        REQUIRE(Get<std::string>("data.scene.error") == "");
+        Click("showInspectorTab('effects')");
+        Click("showEffectChoices('effect')");
+        Click("addEffect(\"WindowTest\")");
+    };
+
+    open("../res/scenes/EditorTest.yaml");
+    Click("toggleCode");
+    ClickCode("rgb");
+    Type(" // engine");
+    CHECK(Get<bool>("data.code.unsaved"));
+
+    // The game's file, not what is typed in the engine's.
+    open(game);
+    CHECK(Get<std::string>("data.code.html") == doctest::Contains("Own"));
+    CHECK_FALSE(Get<bool>("data.code.unsaved"));
+    CHECK(Get<std::string>("data.controls.error") == "");
+    const std::string red = Picture();
+    Click("setSceneSidebarTab('game')");
+    Click("startScenePlay");
+    CHECK_FALSE(Get<std::string>("data.play.status") == doctest::Contains("Save the code of"));
+    Click("setSceneSidebarTab('scene')");
+
+    // A file that it includes is watched in the game's folder too.
+    REQUIRE(Await([start = std::chrono::steady_clock::now()] { return std::chrono::steady_clock::now() - start > std::chrono::milliseconds(600); }));
+    include("0.0, 1.0, 0.00");
+    CHECK(Await([&] { return Picture() != red; }));
+
+    ClickCode("FragColor = ");
+    Type(" // game");
+    Key("S", InputMods::Super);
+    CHECK_FALSE(Get<bool>("data.code.unsaved"));
+    CHECK(ReadFile(own) == doctest::Contains("Own(); // game\n"));
+    CHECK(ReadFile(effect.path) == engineText);
+
+    // Back in the engine's scene, its own unsaved text is still there.
+    open("../res/scenes/EditorTest.yaml");
+    CHECK(Get<bool>("data.code.unsaved"));
+    CHECK(Get<std::string>("data.code.html") == doctest::Contains("engine"));
 }
 
 TEST_SUITE_END();

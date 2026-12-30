@@ -30,12 +30,19 @@ def contained_path(root: Path, relative: str) -> Path:
     return resolved
 
 
-def contained_scene(resource_root: Path, scene_path: str) -> str:
-    """Resolve a saved scene under the resource root and return its path relative to that root.
+def contained_scene(resource_root: Path, scene_path: str, game_root: Path | None = None) -> str:
+    """Resolve a saved scene and return its path relative to the root it is in.
+
+    Args:
+        resource_root: The engine's res/.
+        scene_path: Relative path, looked up in game_root first, as the game does.
+        game_root: Folder of a game that has its own.
 
     Raises:
-        ValueError: If it is not a YAML file inside the root.
+        ValueError: If it is not a YAML file inside one of the roots.
     """
+    if game_root is not None and (game_root / scene_path).is_file():
+        resource_root = game_root
     scene = contained_path(resource_root, scene_path)
     if not scene.is_file() or scene.suffix.lower() not in {".yaml", ".yml"}:
         raise ValueError("scene_path must be a saved YAML scene under the resource root")

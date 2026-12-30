@@ -243,7 +243,8 @@ TiledBackground = {
 
     -- Where the terrain sliders (res/ui/state/terrain.lua) save a look.
     minePath = function()
-        return GameManager.conf.resPath .. "scripts/backgrounds/TerrainMine.lua"
+        local game = GameManager.conf.gamePath or ""
+        return game ~= "" and game .. "/conf/TerrainMine.lua" or GameManager.conf.resPath .. "scripts/backgrounds/TerrainMine.lua"
     end,
 
     -- The saved look, or nil.

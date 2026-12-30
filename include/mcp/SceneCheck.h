@@ -13,8 +13,8 @@
  * and the syntax of every Lua file the scene loads. Module contracts, shader compilation and runtime
  * errors need a play run (imhotep --play).
  *
- * @param resourceRoot The project's res/ directory
- * @param scenePath Scene file relative to resourceRoot
+ * @param resources The game's folder, if it has its own, and the engine's res/
+ * @param scenePath Scene file, a name in resources
  * @return Every problem found; empty if the scene is fine
  */
-std::vector<SceneProblem> CheckScene(const std::string &resourceRoot, const std::string &scenePath);
+std::vector<SceneProblem> CheckScene(const ResourceFolders &resources, const std::string &scenePath);

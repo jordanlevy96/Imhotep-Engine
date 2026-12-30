@@ -52,20 +52,23 @@ public:
     bool RemoveObject(const std::string &name, const PreparePreview &prepare = {});
     /// See SceneDocument::RenameObject. The renamed object gets a new handle; its own name changes nothing.
     bool RenameObject(const std::string &name, const std::string &newName, const PreparePreview &prepare = {});
-    /// See SceneDocument::SetComponent; a null field value removes that field.
-    bool SetComponent(const std::string &name, const std::string &resourceRoot, const std::string &type,
-                      const YAML::Node &fields, const PreparePreview &prepare = {});
+    /// See SceneDocument::SetComponent; a null field value removes that field. Changes with the same @p setting are one
+    /// undo step until EndEditGroup(); without one, each is.
+    bool SetComponent(const std::string &name, const ResourceFolders &resources, const std::string &type,
+                      const YAML::Node &fields, const PreparePreview &prepare = {}, const std::string &setting = "");
+    /// An object's component of this type, or an undefined node
+    YAML::Node GetComponent(const std::string &name, const std::string &type) const;
     bool RemoveComponent(const std::string &name, const std::string &type, const PreparePreview &prepare = {});
-    /// shader/model are relative to resourceRoot/shaders and /models.
-    bool AssignRenderComponent(const std::string &name, const std::string &resourceRoot,
+    /// shader/model are names in shaders/ and models/ of resources.
+    bool AssignRenderComponent(const std::string &name, const ResourceFolders &resources,
                                const std::string &shader, const std::string &model, const PreparePreview &prepare = {});
-    /// script is relative to resourceRoot; shader/model are optional.
-    bool AssignLuaScript(const std::string &name, const std::string &resourceRoot,
+    /// script is a name in resources; shader/model are optional.
+    bool AssignLuaScript(const std::string &name, const ResourceFolders &resources,
                          const std::string &script, const std::string &shader, const std::string &model,
                          const PreparePreview &prepare = {});
 
-    /// Script paths are relative to resourceRoot.
-    bool SetModules(const std::string &resourceRoot, const std::vector<std::string> &scripts);
+    /// Scripts are names in resources.
+    bool SetModules(const ResourceFolders &resources, const std::vector<std::string> &scripts);
     bool SetCapability(const std::string &name, bool enabled);
     bool SetStrictMode(bool enabled);
 
@@ -139,18 +142,22 @@ public:
     bool SetTransform(const std::string &name, const std::string &group, const std::array<double, 3> &values);
     /// Sets a field the scene gives an object's Lua script; no value removes it, so the script's own counts again.
     /// Edits to the same field are one undo step until EndEditGroup(). Setting what is there changes nothing.
-    bool SetScriptField(const std::string &name, const std::string &resourceRoot, const std::string &key,
+    bool SetScriptField(const std::string &name, const ResourceFolders &resources, const std::string &key,
                         const std::optional<std::string> &value);
     /// Screen effects; see SceneDocument. Changes to one setting are one undo step until EndEditGroup(), and setting
     /// what is there changes nothing.
-    bool AddEffect(const std::string &resourceRoot, const std::string &name);
-    bool UseEffectPreset(const std::string &resourceRoot, const std::string &id, bool replace);
+    bool AddEffect(const ResourceFolders &resources, const std::string &name);
+    bool UseEffectPreset(const ResourceFolders &resources, const std::string &id, bool replace);
     bool RemoveEffect(size_t index);
     bool MoveEffect(size_t index, size_t to);
-    bool SetEffect(const std::string &resourceRoot, size_t index, const YAML::Node &fields);
+    bool SetEffect(const ResourceFolders &resources, size_t index, const YAML::Node &fields);
     /// Changes to the scene's light; see SceneDocument::SetEnvironment. Changes with the same @p setting are one undo step
     /// until EndEditGroup(), and setting what is there changes nothing.
     bool SetEnvironment(const std::string &setting, const std::map<std::string, std::optional<std::string>> &fields);
+    /// See SceneDocument::SetCamera. One undo step.
+    bool SetCamera(const std::optional<SceneCamera> &camera);
+    /// Nothing if the scene has none, or one that can't be read.
+    std::optional<SceneCamera> GetCamera() const;
     /// The scene's effects in drawing order, empty if its list can't be read.
     std::vector<SceneEffect> GetEffects() const;
     void DiscardInvalidTransformDrafts(const std::string &name);

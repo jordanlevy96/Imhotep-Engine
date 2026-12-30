@@ -2,6 +2,7 @@
 #pragma once
 
 #include "editor/CodeBox.h"
+#include "util/ResourceFolders.h"
 
 #include <glm/glm.hpp>
 
@@ -34,7 +35,7 @@ public:
     /// The rest of the editor
     struct Host
     {
-        std::string resourceRoot;
+        std::function<ResourceFolders()> getResources; ///< Of the open game, which changes with the scene
         std::shared_ptr<LuaUIState> state;
         std::function<std::vector<std::string>()> getEffects; ///< Names in the scene's list, whose files are watched
         std::function<std::string(const std::string &effect)> getError;
@@ -74,6 +75,8 @@ public:
 
     /// Effects whose code has unsaved changes
     std::vector<std::string> GetUnsaved() const;
+    /// Those of them that the open scene uses
+    std::vector<std::string> GetUnsavedInScene() const;
     /// False if one of them can't be written. That one shows then, with the reason.
     bool SaveAll();
 
@@ -83,7 +86,7 @@ public:
 private:
     struct File
     {
-        std::string path;
+        std::string effect;
         CodeBox box;
         std::string saved;        ///< As on disk, without carriage returns
         std::string handedOn;     ///< What the picture shows
@@ -100,10 +103,10 @@ private:
     File *GetShown();
     std::string PathOf(const std::string &effect) const;
     static std::optional<Stamp> Look(const std::string &path);
-    void HandOn(const std::string &effect, File &file);
+    void HandOn(const std::string &path, File &file);
     void WatchFiles();
-    void OnSavedElsewhere(const std::string &effect);
-    bool Write(const std::string &effect, File &file);
+    void OnSavedElsewhere(const std::string &path, const std::string &effect);
+    bool Write(const std::string &path, File &file);
     /// Rows and columns that fit, from what the page has drawn. True if that changed.
     bool Measure();
     int GetAreaHeight(); ///< Of the code on the page, from the height that the panel was dragged to
@@ -111,8 +114,8 @@ private:
     void ShowNotes(const File &file);
 
     Host m_host;
-    std::map<std::string, File> m_files; ///< Open ones, by effect name
-    std::string m_effect;
+    std::map<std::string, File> m_files; ///< Open ones, by path: a game can have its own version of an effect
+    std::string m_shown;                 ///< Path of one of them, or empty
     std::map<std::string, Stamp> m_stamps; ///< By path
     std::chrono::steady_clock::time_point m_lastTyped;
     std::chrono::steady_clock::time_point m_lastLook;

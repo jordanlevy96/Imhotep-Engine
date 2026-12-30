@@ -2,7 +2,8 @@
  * @file main.cpp (editor)
  * @brief Imhotep Editor entry point
  *
- * Program contract: --scene <file.yaml> opens that scene at the start. Accepts an optional --mcp-snapshot-socket path and an optional
+ * Program contract: --scene <file.yaml> opens that scene at the start, and --game <folder> the start scene of a game
+ * that has its own folder. With both, the scene is one of that game. Accepts an optional --mcp-snapshot-socket path and an optional
  * --log-level name, initializes the Editor, runs its event loop, and shuts it down before returning.
  * With --render-capture <file.ppm> [--render-capture-select <object name>] [--render-capture-frames <n>]
  * it instead renders a fixed number of frames, saves the last one and exits (used by render tests).
@@ -13,8 +14,10 @@
 #include "editor/Editor.h"
 #include "util/CrashHandler.h"
 #include "util/Logger.h"
+#include "util/ResourceFolders.h"
 
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <string>
 
@@ -30,6 +33,7 @@ int main(int argc, char *argv[])
 
     std::string snapshotIpcEndpoint;
     std::string scenePath;
+    std::string gamePath;
     std::string renderCapturePath;
     std::string renderCaptureSelect;
     std::string renderCaptureTab;
@@ -45,6 +49,10 @@ int main(int argc, char *argv[])
         else if (arg == "--scene" && i + 1 < argc)
         {
             scenePath = argv[++i];
+        }
+        else if (arg == "--game" && i + 1 < argc)
+        {
+            gamePath = argv[++i];
         }
         else if (arg == "--render-capture" && i + 1 < argc)
         {
@@ -73,7 +81,7 @@ int main(int argc, char *argv[])
         }
         else
         {
-            std::cerr << "Usage: imhotep-editor [--scene <file.yaml>] [--mcp-snapshot-socket <absolute-private-socket-path>] "
+            std::cerr << "Usage: imhotep-editor [--game <folder>] [--scene <file.yaml>] [--mcp-snapshot-socket <absolute-private-socket-path>] "
                          "[--log-level <trace_l3|trace_l2|trace_l1|debug|info|warning|error|critical|off>] "
                          "[--render-capture <file.ppm> [--render-capture-select <object name>] [--render-capture-tab <light|effects|code>] "
                          "[--render-capture-frames <1..600>]] [--simulate-pixel-ratio <1..4>]\n";
@@ -85,6 +93,23 @@ int main(int argc, char *argv[])
     {
         std::cerr << "--render-capture-select, -tab and -frames (1..600) need --render-capture\n";
         return 2;
+    }
+
+    if (!gamePath.empty())
+    {
+        if (!ResourceFolders::IsGame(gamePath))
+        {
+            std::cerr << "No game in " << gamePath << ": it needs a " << ResourceFolders::GameConfig << '\n';
+            return 2;
+        }
+        if (scenePath.empty())
+        {
+            scenePath = gamePath;
+        }
+        else if (!std::filesystem::exists(scenePath))
+        {
+            scenePath = ResourceFolders(gamePath, "../res/").Find(scenePath);
+        }
     }
 
     // Initialize logger with separate file for editor (must be done before EngineCore initialization)

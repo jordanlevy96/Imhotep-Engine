@@ -2,6 +2,23 @@
 
 Build, run, and test commands are in the [README](../../README.md). Always run executables from `build/`: in development `PathResolver::GetResourcePath()` returns `../res/`, so launching from the repository root breaks resource paths.
 
+## Make a game in its own folder
+
+A game can live in any folder, such as a repository of its own, and use the engine from here.
+
+1. Copy `examples/game-folder` to where the game should be.
+2. From `build/`, run `./imhotep-editor --game <folder>` to edit it and `./imhotep --game <folder>` to play it.
+
+| In the folder | |
+|---|---|
+| `conf/settings.yaml` | Required, and what makes it a game's folder. Names the first scene, the three UI files and the window size |
+| the scene and UI files it names | Required |
+| `scenes/`, `scripts/`, `shaders/`, `models/`, `ui/` | As in `res/`, each only if the game has some of its own |
+
+Paths in the game's files are relative to its folder: `scripts/Spinner.lua`, `models/prism.obj`. What isn't there comes from the engine's `res/` ([details](../architecture/API_CONTRACTS.md#where-files-are-looked-up)).
+
+`scripts/export.sh` packages only games in `res/games/` so far.
+
 ## Change the UI
 
 VaporQube's UI lives in `res/games/vaporqube/ui/`: `templates/game.html`, `styles/game.css`, and `state/game.lua`. Add state under `data`, reference it with `{{ data.name }}` or a directive, and add handlers under `methods`. Handlers can call:

@@ -1020,7 +1020,10 @@
                 <div class="ui-editor-error" v-if="data.scene.error and data.scene.sidebarTab ~= 'scene'">{{ data.scene.error:gsub('/', '/\n') }}</div>
                 <div v-if="data.scene.sidebarTab == 'game'">
                 <h3>Game configuration</h3>
-                <div class="hint">Resource paths are relative to res/.</div>
+                <div v-if="data.play.gamePath == ''" class="hint">Paths are relative to the engine's res/. To open a game that has its own folder, enter that folder as the scene path.</div>
+                <div v-if="data.play.gamePath ~= ''" class="field-label">Game folder</div>
+                <div v-if="data.play.gamePath ~= ''" class="path">{{ data.play.gamePath:gsub('/', '/\n') }}</div>
+                <div v-if="data.play.gamePath ~= ''" class="hint">Files are looked up here first, then in the engine's res/.</div>
                 <div class="inspector-input" @click="focusInput('data.play.configPath')">
                     <span v-if="data.focusedField == 'data.play.configPath'">{{ data.inspectorDisplay:gsub('/', '/\n') }}</span>
                     <span v-if="data.focusedField ~= 'data.play.configPath'">{{ data.play.configPath:gsub('/', '/\n') }}</span>
@@ -1189,7 +1192,20 @@
                     <div class="inspector-section-body">
                     <div class="tabs"><span v-if="#data.controls.all > 0 or data.controls.error ~= ''" class="tab" v-bind:class="data.scene.assignmentMode == 'settings' and 'active' or ''" @click="setAssignmentMode('settings')">Settings</span>
                     <span class="tab" v-bind:class="data.scene.assignmentMode == 'mesh' and 'active' or ''" @click="setAssignmentMode('mesh')">Mesh</span>
+                    <span class="tab" v-bind:class="data.scene.assignmentMode == 'picture' and 'active' or ''" @click="setAssignmentMode('picture')">Picture</span>
                     <span class="tab" v-bind:class="data.scene.assignmentMode == 'lua' and 'active' or ''" @click="setAssignmentMode('lua')">Lua</span></div>
+                    <div v-if="data.scene.assignmentMode == 'picture'">
+                        <div class="field-label">Picture file (inside res/)</div>
+                        <div class="inspector-input" @click="focusInput('data.scene.picture')">
+                            <span v-if="data.focusedField == 'data.scene.picture'">{{ data.inspectorDisplay }}</span>
+                            <span v-if="data.focusedField ~= 'data.scene.picture'">{{ data.scene.picture }}</span>
+                        </div>
+                        <span class="btn primary block" @click="assignScenePicture">Show picture</span>
+                        <div v-if="data.scene.error ~= ''" class="ui-editor-error">{{ data.scene.error }}</div>
+                        <div class="hint">Or click one. Type a part of its name to find it.</div>
+                        <div v-for="file in data.pictures.files" class="entity-item picture-choice" @click="choosePicture(file)">{{ file }}</div>
+                        <div v-if="data.pictures.more > 0" class="hint">{{ data.pictures.more }} more</div>
+                    </div>
                     <div v-if="data.scene.assignmentMode == 'mesh'">
                         <div class="field-label">Shader file (inside shaders/)</div>
                         <div class="inspector-input" @click="focusInput('data.scene.shader')">
@@ -1205,7 +1221,7 @@
                         <div v-if="data.scene.shaderProblem ~= ''" class="ui-editor-error">{{ data.scene.shaderProblem }}</div>
                     </div>
                     <div v-if="data.scene.assignmentMode == 'lua'">
-                        <div class="field-label">Lua script (relative to res/)</div>
+                        <div class="field-label">Lua script (such as scripts/Name.lua)</div>
                         <div class="inspector-input" @click="focusInput('data.scene.script')">
                             <span v-if="data.focusedField == 'data.scene.script'">{{ data.inspectorDisplay }}</span>
                             <span v-if="data.focusedField ~= 'data.scene.script'">{{ data.scene.script }}</span>

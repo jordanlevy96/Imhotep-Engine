@@ -1,6 +1,8 @@
 /** @file SceneDocument.cpp Authored YAML scene validation and persistence. */
 #include "editor/SceneDocument.h"
+#include "systems/SceneCamera.h"
 #include "systems/SceneEnvironment.h"
+#include "systems/SpriteSettings.h"
 #include "util/YamlText.h"
 #include <cmath>
 #include <filesystem>
@@ -284,29 +286,6 @@ namespace
     }
 }
 
-bool SceneDocument::IsResourceFile(const std::string &root, const std::string &relative, const std::string &extension)
-{
-    namespace fs = std::filesystem;
-    const fs::path path(relative);
-    if (root.empty() || relative.empty() || path.is_absolute() || path.extension() != extension)
-    {
-        return false;
-    }
-    std::error_code error;
-    const auto base = fs::canonical(root, error);
-    if (error)
-    {
-        return false;
-    }
-    const auto resolved = fs::canonical(base / path, error);
-    if (error || !fs::is_regular_file(resolved, error) || error)
-    {
-        return false;
-    }
-    const auto within = resolved.lexically_relative(base);
-    return !within.empty() && *within.begin() != "..";
-}
-
 SceneDocument::SceneDocument(SceneDocument &&other) noexcept
     : m_scene(other.m_scene), m_source(std::move(other.m_source)), m_loaded(other.m_loaded), m_dirty(other.m_dirty), m_error(std::move(other.m_error))
 {
@@ -469,11 +448,10 @@ bool SceneDocument::AssignComponent(const std::string &name, const YAML::Node &f
     return false;
 }
 
-bool SceneDocument::AssignRenderComponent(const std::string &name, const std::string &resourceRoot,
+bool SceneDocument::AssignRenderComponent(const std::string &name, const ResourceFolders &resources,
                                           const std::string &shader, const std::string &model)
 {
-    if (resourceRoot.empty() || !IsResourceFile(resourceRoot + "/shaders", shader, ".shader") ||
-        !IsResourceFile(resourceRoot + "/models", model, ".obj"))
+    if (!resources.Has("shaders", shader, ".shader") || !resources.Has("models", model, ".obj"))
     {
         m_error = "Choose an existing .shader and .obj inside the resource shader/model directories.";
         return false;
@@ -485,7 +463,7 @@ bool SceneDocument::AssignRenderComponent(const std::string &name, const std::st
     return AssignComponent(name, fields);
 }
 
-bool SceneDocument::AssignLuaScript(const std::string &name, const std::string &resourceRoot,
+bool SceneDocument::AssignLuaScript(const std::string &name, const ResourceFolders &resources,
                                     const std::string &script, const std::string &shader, const std::string &model)
 {
     if (!IsObjectName(name) || std::filesystem::path(script).stem() != name)
@@ -493,9 +471,9 @@ bool SceneDocument::AssignLuaScript(const std::string &name, const std::string &
         m_error = "Lua attachment requires the object name to match the script filename. The script must expose that global table; no automatic rename is performed.";
         return false;
     }
-    if (!IsResourceFile(resourceRoot, script, ".lua") ||
-        (!shader.empty() && !IsResourceFile(resourceRoot + "/shaders", shader, ".shader")) ||
-        (!model.empty() && !IsResourceFile(resourceRoot + "/models", model, ".obj")))
+    if (!resources.Has("", script, ".lua") ||
+        (!shader.empty() && !resources.Has("shaders", shader, ".shader")) ||
+        (!model.empty() && !resources.Has("models", model, ".obj")))
     {
         m_error = "Lua script and optional shader/model must reference existing project resources.";
         return false;
@@ -514,7 +492,7 @@ bool SceneDocument::AssignLuaScript(const std::string &name, const std::string &
     return AssignComponent(name, fields);
 }
 
-bool SceneDocument::SetModules(const std::string &resourceRoot, const std::vector<std::string> &scripts)
+bool SceneDocument::SetModules(const ResourceFolders &resources, const std::vector<std::string> &scripts)
 {
     if (!m_loaded)
     {
@@ -526,7 +504,7 @@ bool SceneDocument::SetModules(const std::string &resourceRoot, const std::vecto
     for (const auto &script : scripts)
     {
         const auto normalized = std::filesystem::path(script).lexically_normal().generic_string();
-        if (!IsResourceFile(resourceRoot, normalized, ".lua") || !unique.insert(normalized).second)
+        if (!resources.Has("", normalized, ".lua") || !unique.insert(normalized).second)
         {
             m_error = "Scene modules must be unique existing .lua files inside the resource directory.";
             return false;
@@ -613,8 +591,8 @@ namespace
         const char *extension;
     };
     const ResourceField kResourceFields[] = {
-        {"shader", "/shaders", ".shader"},
-        {"model", "/models", ".obj"},
+        {"shader", "shaders", ".shader"},
+        {"model", "models", ".obj"},
         {"script", "", ".lua"},
     };
 
@@ -636,8 +614,14 @@ namespace
 
 const std::vector<std::string> &SceneDocument::AuthorableComponentTypes()
 {
-    static const std::vector<std::string> types = {"RenderComponent", "LuaScript", "Lighting"};
+    static const std::vector<std::string> types = {"RenderComponent", "Sprite", "LuaScript", "Lighting"};
     return types;
+}
+
+const std::vector<std::string> &SceneDocument::PictureExtensions()
+{
+    static const std::vector<std::string> extensions = {".png", ".jpg", ".jpeg"};
+    return extensions;
 }
 
 bool SceneDocument::RemoveObject(const std::string &name)
@@ -728,7 +712,7 @@ bool SceneDocument::RenameObject(const std::string &name, const std::string &new
 }
 
 std::vector<SceneProblem> SceneDocument::ComponentProblems(const std::string &objectName,
-                                                           const std::string &resourceRoot,
+                                                           const ResourceFolders &resources,
                                                            const YAML::Node &component) const
 {
     // Only the fields the runtime reads are checked; other authored fields are preserved as they are.
@@ -738,6 +722,24 @@ std::vector<SceneProblem> SceneDocument::ComponentProblems(const std::string &ob
         problems.push_back({where.Mark().line + 1, objectName, message, ""});
     };
     const auto type = component["type"].as<std::string>();
+    if (type == "Sprite")
+    {
+        try
+        {
+            const auto picture = SpriteSettings::Read(component).picture;
+            const auto &kinds = PictureExtensions();
+            if (std::none_of(kinds.begin(), kinds.end(), [&](const auto &kind) { return resources.Has("", picture, kind); }))
+            {
+                report(component["picture"], "'picture' must be an existing .png or .jpg file inside the resource directory; '" +
+                                                 picture + "' is not.");
+            }
+        }
+        catch (const YAML::Exception &error)
+        {
+            problems.push_back({error.mark.line + 1, objectName, error.msg + ".", ""});
+        }
+        return problems;
+    }
     std::vector<std::string> required;
     if (type == "RenderComponent")
     {
@@ -768,11 +770,11 @@ std::vector<SceneProblem> SceneDocument::ComponentProblems(const std::string &ob
             continue; // Optional and absent, or already reported above.
         }
         const auto path = value.IsScalar() ? value.as<std::string>() : std::string();
-        if (!IsResourceFile(resourceRoot + field.directory, path, field.extension))
+        if (!resources.Has(field.directory, path, field.extension))
         {
             report(value, std::string("'") + field.key + "' must be an existing " + field.extension +
                               " file inside the resource" +
-                              (field.directory[0] ? std::string(" ") + (field.directory + 1) : std::string()) +
+                              (field.directory[0] ? std::string(" ") + field.directory : std::string()) +
                               " directory; '" + path + "' is not.");
         }
     }
@@ -789,10 +791,10 @@ std::vector<SceneProblem> SceneDocument::ComponentProblems(const std::string &ob
     return problems;
 }
 
-bool SceneDocument::ValidateComponent(const std::string &objectName, const std::string &resourceRoot,
+bool SceneDocument::ValidateComponent(const std::string &objectName, const ResourceFolders &resources,
                                       const YAML::Node &component)
 {
-    const auto problems = ComponentProblems(objectName, resourceRoot, component);
+    const auto problems = ComponentProblems(objectName, resources, component);
     if (!problems.empty())
     {
         m_error = problems.front().message;
@@ -807,7 +809,7 @@ bool SceneDocument::ValidateComponent(const std::string &objectName, const std::
     return true;
 }
 
-std::vector<SceneProblem> SceneDocument::FindProblems(const std::string &resourceRoot) const
+std::vector<SceneProblem> SceneDocument::FindProblems(const ResourceFolders &resources) const
 {
     std::vector<SceneProblem> problems;
     if (!m_loaded)
@@ -817,19 +819,23 @@ std::vector<SceneProblem> SceneDocument::FindProblems(const std::string &resourc
     for (const auto &script : m_scene["scripts"])
     {
         const auto path = script.as<std::string>();
-        if (!IsResourceFile(resourceRoot, path, ".lua"))
+        if (!resources.Has("", path, ".lua"))
         {
             problems.push_back({script.Mark().line + 1, "",
                                 "'scripts' entries must be existing .lua files inside the resource directory; '" + path + "' is not.", ""});
         }
     }
-    try
+    for (const auto &read : {+[](const YAML::Node &scene) { SceneEnvironment::FromScene(scene); },
+                             +[](const YAML::Node &scene) { SceneCamera::FromScene(scene); }})
     {
-        SceneEnvironment::FromScene(m_scene);
-    }
-    catch (const YAML::Exception &error)
-    {
-        problems.push_back({error.mark.line + 1, "", error.msg + ".", ""});
+        try
+        {
+            read(m_scene);
+        }
+        catch (const YAML::Exception &error)
+        {
+            problems.push_back({error.mark.line + 1, "", error.msg + ".", ""});
+        }
     }
     for (const auto &entry : m_scene["effects"])
     {
@@ -845,7 +851,7 @@ std::vector<SceneProblem> SceneDocument::FindProblems(const std::string &resourc
         {
             continue;
         }
-        for (const auto &problem : effects.front().FindProblems(resourceRoot))
+        for (const auto &problem : effects.front().FindProblems(resources))
         {
             const YAML::Node where = entry[problem.setting.empty() ? "effect" : problem.setting];
             problems.push_back({where.Mark().line + 1, "", problem.message + ".", ""});
@@ -868,7 +874,7 @@ std::vector<SceneProblem> SceneDocument::FindProblems(const std::string &resourc
                                     "Unknown component type '" + type + "'; the game would ignore it.", ""});
                 continue;
             }
-            for (auto &problem : ComponentProblems(name, resourceRoot, component))
+            for (auto &problem : ComponentProblems(name, resources, component))
             {
                 problems.push_back(std::move(problem));
             }
@@ -890,7 +896,7 @@ std::vector<SceneProblem> SceneDocument::FindProblems(const std::string &resourc
     return problems;
 }
 
-bool SceneDocument::SetComponent(const std::string &name, const std::string &resourceRoot,
+bool SceneDocument::SetComponent(const std::string &name, const ResourceFolders &resources,
                                  const std::string &type, const YAML::Node &fields)
 {
     const auto &types = AuthorableComponentTypes();
@@ -901,7 +907,7 @@ bool SceneDocument::SetComponent(const std::string &name, const std::string &res
     }
     if (std::find(types.begin(), types.end(), type) == types.end())
     {
-        m_error = "Component type must be RenderComponent, LuaScript or Lighting.";
+        m_error = "Component type must be RenderComponent, Sprite, LuaScript or Lighting.";
         return false;
     }
     if (fields && !fields.IsNull() && !fields.IsMap())
@@ -957,7 +963,7 @@ bool SceneDocument::SetComponent(const std::string &name, const std::string &res
         merged[key] = value;
         normalized[key] = value;
     }
-    if (!ValidateComponent(name, resourceRoot, merged))
+    if (!ValidateComponent(name, resources, merged))
     {
         return false;
     }
@@ -1066,11 +1072,11 @@ bool SceneDocument::EditEffects(const std::function<bool(std::vector<YAML::Node>
     }
 }
 
-bool SceneDocument::AddEffect(const std::string &resourceRoot, const std::string &name)
+bool SceneDocument::AddEffect(const ResourceFolders &resources, const std::string &name)
 {
     return EditEffects([&](std::vector<YAML::Node> &effects)
     {
-        if (const auto problems = SceneEffect{name, true, {}}.FindProblems(resourceRoot); !problems.empty())
+        if (const auto problems = SceneEffect{name, true, {}}.FindProblems(resources); !problems.empty())
         {
             m_error = problems.front().message + ".";
             return false;
@@ -1082,11 +1088,11 @@ bool SceneDocument::AddEffect(const std::string &resourceRoot, const std::string
     });
 }
 
-bool SceneDocument::UseEffectPreset(const std::string &resourceRoot, const std::string &id, bool replace)
+bool SceneDocument::UseEffectPreset(const ResourceFolders &resources, const std::string &id, bool replace)
 {
     return EditEffects([&](std::vector<YAML::Node> &effects)
     {
-        const std::string file = EffectPreset::FileFor(resourceRoot, id);
+        const std::string file = EffectPreset::FileFor(resources, id);
         std::error_code error;
         if (id.empty() || id.find_first_of("/\\") != std::string::npos || !std::filesystem::is_regular_file(file, error))
         {
@@ -1096,7 +1102,7 @@ bool SceneDocument::UseEffectPreset(const std::string &resourceRoot, const std::
         const YAML::Node preset = YAML::LoadFile(file);
         for (const SceneEffect &effect : SceneEffect::ListFromScene(preset))
         {
-            if (const auto problems = effect.FindProblems(resourceRoot); !problems.empty())
+            if (const auto problems = effect.FindProblems(resources); !problems.empty())
             {
                 m_error = "Preset " + id + ": " + problems.front().message + ".";
                 return false;
@@ -1168,7 +1174,7 @@ bool SceneDocument::MoveEffect(size_t index, size_t to)
     });
 }
 
-bool SceneDocument::SetEffect(const std::string &resourceRoot, size_t index, const YAML::Node &fields)
+bool SceneDocument::SetEffect(const ResourceFolders &resources, size_t index, const YAML::Node &fields)
 {
     return EditEffects([&](std::vector<YAML::Node> &effects)
     {
@@ -1199,7 +1205,7 @@ bool SceneDocument::SetEffect(const std::string &resourceRoot, size_t index, con
                 asked.settings[key] = 0.0f; // Only the name matters here. ListFromScene() checks the value.
             }
         }
-        const auto problems = asked.settings.empty() ? std::vector<SceneEffect::Problem>() : asked.FindProblems(resourceRoot);
+        const auto problems = asked.settings.empty() ? std::vector<SceneEffect::Problem>() : asked.FindProblems(resources);
         if (!problems.empty())
         {
             m_error = problems.front().message + ".";
@@ -1270,4 +1276,40 @@ bool SceneDocument::SetEnvironment(const std::map<std::string, std::optional<std
         m_error = error.msg + ".";
         return false;
     }
+}
+
+bool SceneDocument::SetCamera(const std::optional<SceneCamera> &camera)
+{
+    if (!m_loaded)
+    {
+        m_error = "No scene is open.";
+        return false;
+    }
+    auto candidate = YAML::Clone(m_scene);
+    if (!camera)
+    {
+        candidate.remove("camera");
+    }
+    else
+    {
+        const auto round = [](float value) { return std::round(static_cast<double>(value) * 100.0) / 100.0; };
+        YAML::Node block = candidate["camera"];
+        const char *axes[] = {"x", "y", "z"};
+        for (int i = 0; i < 3; ++i)
+        {
+            block["position"][axes[i]] = round(camera->position[i]);
+        }
+        block["yaw"] = round(camera->yaw);
+        block["pitch"] = round(camera->pitch);
+        const bool perspective = camera->viewHeight <= 0.0f;
+        block[perspective ? "fov" : "viewHeight"] = perspective ? round(camera->fov) : std::max(round(camera->viewHeight), 0.01);
+        block.remove(perspective ? "viewHeight" : "fov");
+    }
+    if (YAML::Dump(m_scene) != YAML::Dump(candidate))
+    {
+        m_scene = candidate;
+        m_dirty = true;
+    }
+    m_error.clear();
+    return true;
 }
