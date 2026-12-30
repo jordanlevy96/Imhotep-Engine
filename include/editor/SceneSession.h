@@ -151,6 +151,10 @@ public:
     /// Changes to the scene's light; see SceneDocument::SetEnvironment. Changes with the same @p setting are one undo step
     /// until EndEditGroup(), and setting what is there changes nothing.
     bool SetEnvironment(const std::string &setting, const std::map<std::string, std::optional<std::string>> &fields);
+    /// See SceneDocument::SetCamera. One undo step.
+    bool SetCamera(const std::optional<SceneCamera> &camera);
+    /// Nothing if the scene has none, or one that can't be read.
+    std::optional<SceneCamera> GetCamera() const;
     /// The scene's effects in drawing order, empty if its list can't be read.
     std::vector<SceneEffect> GetEffects() const;
     void DiscardInvalidTransformDrafts(const std::string &name);

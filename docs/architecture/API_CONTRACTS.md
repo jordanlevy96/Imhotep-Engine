@@ -42,6 +42,25 @@ transform:
 
 `rotation` turns the object around the world's X axis first, then Y, then Z. A positive angle turns counterclockwise for someone the axis points at. The game and the editor both read the block with `SceneTransform::Read`.
 
+### Camera
+
+An optional `camera` block says where the game looks from when the scene starts. The editor opens the scene there too. Every field is optional:
+
+```yaml
+camera:
+  position: { x: 0, y: 24, z: 16 }
+  yaw: 90            # degrees: 90 looks along -Z, 0 along -X
+  pitch: -56         # degrees: below 0 looks down
+  viewHeight: 22     # no perspective: this many world units from the bottom of the picture to its top
+  fov: 45            # or perspective, with this field of view in degrees (the default)
+```
+
+- **Without perspective** (`viewHeight` above 0) an object is equally large wherever it is, as in games drawn from a fixed angle. Zooming is changing `viewHeight`; moving the camera closer changes nothing.
+- Scripts move the camera from `ready()` on, with or without the block: `GameManager.camera:SetOrthographic(viewHeight)`, `SetPerspective(fov)`, `SetYawPitch(yaw, pitch)` and `transform.Pos`. The other of the two projections ends when one is set.
+- `editorCamera` (below) wins over it in the editor.
+- The tiled ground is made for a camera with perspective near the ground.
+- To see it, from `build/`: `./imhotep --config ../res/conf/graphics_demo.yaml --scene scenes/tests/FlatView.yaml`.
+
 ### Light and color
 
 An optional `environment` block sets the light every lit object gets (`Lighting.shader`, `OutlinedCube.shader`), in the game and in the editor. Every field is optional; these are VaporQube's values:

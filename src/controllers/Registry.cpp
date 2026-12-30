@@ -22,6 +22,7 @@
 #include "controllers/Registry.h"
 #include "controllers/ScriptManager.h"
 #include "systems/RenderSystem.h"
+#include "systems/SceneCamera.h"
 #include "systems/SceneLoader.h"
 #include "systems/SceneTransform.h"
 #include "systems/ScriptFields.h"
@@ -269,6 +270,10 @@ bool Registry::LoadScene(const std::string &src)
 
         RenderSystem::SetEnvironment(SceneEnvironment::FromScene(yaml));
         RenderSystem::SetSkySun(std::nullopt); // The scene's own sky says it again.
+        if (const auto camera = SceneCamera::FromScene(yaml); camera && Game::GetInstance().cam)
+        {
+            camera->Apply(*Game::GetInstance().cam);
+        }
 
         LOG_DEBUG("[Registry] Checking for scene objects...");
 

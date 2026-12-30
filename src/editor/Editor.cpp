@@ -335,6 +335,9 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     methods["editObjectName"] = [this](sol::table) { EditObjectName(); };
     methods["lookAtSelected"] = [this](sol::table) { LookAtSelected(); };
     methods["resetView"] = [this](sol::table) { ResetView(); };
+    methods["togglePerspective"] = [this](sol::table) { TogglePerspective(); };
+    methods["setGameCamera"] = [this](sol::table) { SetGameCamera(true); };
+    methods["removeGameCamera"] = [this](sol::table) { SetGameCamera(false); };
     methods["assignSceneMesh"] = [this](sol::table) { AssignSceneComponent(false); };
     methods["assignSceneScript"] = [this](sol::table) { AssignSceneComponent(true); };
     methods["grabControl"] = [this](sol::table, const std::string &key, sol::table event)
@@ -2306,6 +2309,24 @@ void Editor::LookAtSelected()
     }
 }
 
+void Editor::TogglePerspective()
+{
+    m_view->SetPerspective(m_camera->IsOrthographic(), GetViewTarget());
+    ShowViewMoved();
+}
+
+void Editor::SetGameCamera(bool on)
+{
+    m_sceneSession.SetCamera(on ? std::optional(m_view->GetPlace()) : std::nullopt);
+    m_view->SetHome(GetSceneCamera());
+    if (on)
+    {
+        m_view->Reset(); // The scene file has rounded numbers.
+    }
+    UpdateSceneStatus();
+    ShowViewMoved();
+}
+
 void Editor::ResetView()
 {
     m_view->Reset();
@@ -2668,6 +2689,7 @@ void Editor::UpdateSceneStatus()
         const auto capabilities = scene["capabilities"];
         state->SetValue("data.scene.uiCapability", capabilities && capabilities["ui"] ? capabilities["ui"].as<bool>() : false);
         state->SetValue("data.scene.inputCapability", capabilities && capabilities["input"] ? capabilities["input"].as<bool>() : false);
+        state->SetValue("data.scene.hasCamera", static_cast<bool>(scene["camera"]));
         state->SetValue("data.scene.strict", scene["strict"].as<bool>(false));
         state->MarkDirty();
     }
@@ -2789,6 +2811,11 @@ bool Editor::StepSceneHistory(bool redo)
     {
         return redo ? m_sceneSession.Redo(prepare) : m_sceneSession.Undo(prepare);
     }, selectedName);
+    if (stepped)
+    {
+        m_view->SetHome(GetSceneCamera()); // The step may have changed it.
+        ShowViewMoved();
+    }
     if (stepped && m_selectedEntityId == ENTITY_NULL)
     {
         // The step brought back a deleted object, or an older name of the selected one.
@@ -3325,13 +3352,14 @@ bool Editor::ApplyTypedText()
 void Editor::PlaceCamera()
 {
     m_view->SetHome(GetSceneCamera());
+    m_view->Reset();
     ShowViewMoved();
 }
 
 void Editor::ShowScripts()
 {
     ScriptPreview::Surroundings surroundings;
-    surroundings.camera = GetSceneCamera();
+    surroundings.camera = GetSceneCamera().position;
     for (const auto &[id, name] : m_authoredEntities)
     {
         surroundings.objects[name] = id;
@@ -3340,14 +3368,19 @@ void Editor::ShowScripts()
     m_viewport->SetSelectedParts(m_scriptPreview.GetCreated(m_registry->GetEntityName(m_selectedEntityId)));
 }
 
-glm::vec3 Editor::GetSceneCamera() const
+SceneCamera Editor::GetSceneCamera() const
 {
-    glm::vec3 position = SceneViewport::DefaultCameraPosition;
     const auto wanted = m_sceneSession.Snapshot()["editorCamera"];
+    if (const auto camera = m_sceneSession.GetCamera(); camera && !wanted)
+    {
+        return *camera;
+    }
+    SceneCamera camera;
+    glm::vec3 &position = camera.position = SceneViewport::DefaultCameraPosition;
     const char *axes[] = {"x", "y", "z"};
     for (int i = 0; wanted && wanted.IsMap() && i < 3; ++i)
     {
         position[i] = wanted[axes[i]].as<float>(position[i]);
     }
-    return position;
+    return camera;
 }

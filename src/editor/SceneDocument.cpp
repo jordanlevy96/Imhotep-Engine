@@ -1,5 +1,6 @@
 /** @file SceneDocument.cpp Authored YAML scene validation and persistence. */
 #include "editor/SceneDocument.h"
+#include "systems/SceneCamera.h"
 #include "systems/SceneEnvironment.h"
 #include "util/YamlText.h"
 #include <cmath>
@@ -823,13 +824,17 @@ std::vector<SceneProblem> SceneDocument::FindProblems(const std::string &resourc
                                 "'scripts' entries must be existing .lua files inside the resource directory; '" + path + "' is not.", ""});
         }
     }
-    try
+    for (const auto &read : {+[](const YAML::Node &scene) { SceneEnvironment::FromScene(scene); },
+                             +[](const YAML::Node &scene) { SceneCamera::FromScene(scene); }})
     {
-        SceneEnvironment::FromScene(m_scene);
-    }
-    catch (const YAML::Exception &error)
-    {
-        problems.push_back({error.mark.line + 1, "", error.msg + ".", ""});
+        try
+        {
+            read(m_scene);
+        }
+        catch (const YAML::Exception &error)
+        {
+            problems.push_back({error.mark.line + 1, "", error.msg + ".", ""});
+        }
     }
     for (const auto &entry : m_scene["effects"])
     {
@@ -1270,4 +1275,40 @@ bool SceneDocument::SetEnvironment(const std::map<std::string, std::optional<std
         m_error = error.msg + ".";
         return false;
     }
+}
+
+bool SceneDocument::SetCamera(const std::optional<SceneCamera> &camera)
+{
+    if (!m_loaded)
+    {
+        m_error = "No scene is open.";
+        return false;
+    }
+    auto candidate = YAML::Clone(m_scene);
+    if (!camera)
+    {
+        candidate.remove("camera");
+    }
+    else
+    {
+        const auto round = [](float value) { return std::round(static_cast<double>(value) * 100.0) / 100.0; };
+        YAML::Node block = candidate["camera"];
+        const char *axes[] = {"x", "y", "z"};
+        for (int i = 0; i < 3; ++i)
+        {
+            block["position"][axes[i]] = round(camera->position[i]);
+        }
+        block["yaw"] = round(camera->yaw);
+        block["pitch"] = round(camera->pitch);
+        const bool perspective = camera->viewHeight <= 0.0f;
+        block[perspective ? "fov" : "viewHeight"] = perspective ? round(camera->fov) : std::max(round(camera->viewHeight), 0.01);
+        block.remove(perspective ? "viewHeight" : "fov");
+    }
+    if (YAML::Dump(m_scene) != YAML::Dump(candidate))
+    {
+        m_scene = candidate;
+        m_dirty = true;
+    }
+    m_error.clear();
+    return true;
 }

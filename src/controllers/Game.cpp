@@ -108,7 +108,7 @@ bool Game::Initialize(const std::string& configPath)
             const glm::ivec2 windowSize(windowManager->GetSize());
             if (windowSize.x > 0 && windowSize.y > 0)
             {
-                cam->SetPerspective(cam->fov, windowSize.x, windowSize.y);
+                cam->SetViewport(windowSize.x, windowSize.y);
             }
             return false; // other handlers need the event too
         });

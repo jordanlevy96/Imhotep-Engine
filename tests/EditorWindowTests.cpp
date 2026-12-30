@@ -349,6 +349,32 @@ TEST_CASE_FIXTURE(EditorWindow, "Menu items do what they say, also where they co
     CHECK(Get<std::string>("data.openMenu") == "edit");
 }
 
+TEST_CASE_FIXTURE(EditorWindow, "The view goes without perspective and back, and the scene keeps it as the game's")
+{
+    const auto run = [&](const std::string &menu, const std::string &item)
+    {
+        Click("toggleMenu(\"" + menu + "\")");
+        Click("runMenuItem(\"" + item + "\")");
+    };
+    const Camera &camera = *editor.GetCamera();
+    REQUIRE_FALSE(camera.IsOrthographic());
+    run("view", "perspective");
+    CHECK(camera.IsOrthographic());
+    CHECK(Get<bool>("data.viewMoved"));
+    run("tools", "gameCamera");
+    CHECK(Get<std::string>("data.scene.error") == "");
+    CHECK(Get<bool>("data.scene.hasCamera"));
+    CHECK_FALSE(Get<bool>("data.viewMoved"));
+    run("view", "perspective");
+    CHECK_FALSE(camera.IsOrthographic());
+    run("view", "resetView");
+    CHECK_MESSAGE(camera.IsOrthographic(), "the scene now opens the way its game does");
+    run("tools", "noGameCamera");
+    CHECK_FALSE(Get<bool>("data.scene.hasCamera"));
+    run("edit", "undo");
+    CHECK(Get<bool>("data.scene.hasCamera"));
+}
+
 TEST_CASE_FIXTURE(EditorWindow, "Every handler on every page exists")
 {
     sol::table methods = Get<sol::table>("methods");
