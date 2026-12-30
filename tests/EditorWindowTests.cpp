@@ -215,6 +215,60 @@ namespace
             Settle();
         }
 
+        /// Presses and drags the mouse in the shader panel. Lines count from the first one that shows, columns from 0.
+        void DragCode(int fromLine, int fromColumn, int toLine, int toColumn)
+        {
+            const Box code = Find("pressCode($event)", "mousedown");
+            const float column = Find("measureCode").width / 50.0f;
+            const float row = std::ceil(std::round(Get<float>("data.fontSize") * 0.75f) * 1.45f);
+            const auto at = [&](int line, int place)
+            {
+                return glm::vec2(code.x + (place + 6) * column, code.y) / window.GetPixelRatio() + glm::vec2(1.0f, (line + 0.5f) * row);
+            };
+            DragMouse(at(fromLine, fromColumn), at(toLine, toColumn), 0);
+        }
+
+        void ScrollCode(float up)
+        {
+            window.SendTestCursor(Center(Find("pressCode($event)", "mousedown")));
+            window.SendTestScroll({0.0f, up});
+            Settle();
+        }
+
+        /// Puts the cursor in the code, at the end of the first line that has this text. Returns its row on screen.
+        int ClickCode(const std::string &text)
+        {
+            ScrollCode(100.0f);
+            std::string html;
+            size_t found = std::string::npos;
+            for (int rows = 0; rows < 60 && found == std::string::npos; ++rows)
+            {
+                html = Get<std::string>("data.code.html");
+                found = html.find(text);
+                ScrollCode(found == std::string::npos ? -0.5f : 0.0f);
+            }
+            REQUIRE_MESSAGE(found != std::string::npos, text, " does not show in ", html);
+            int line = -1;
+            for (size_t row = html.find("code-row"); row < found; row = html.find("code-row", row + 1))
+            {
+                ++line;
+            }
+            DragCode(line, 0, line, 0);
+            Key("END");
+            return line;
+        }
+
+        /// Runs frames until something is so, for at most a few seconds.
+        template <typename Check> bool Await(const Check &check)
+        {
+            const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (!check() && std::chrono::steady_clock::now() < end)
+            {
+                Settle();
+            }
+            return check();
+        }
+
         /// Leaves an unsaved change in a scene file of the test's own.
         void EditCopyOfScene(const std::filesystem::path &path)
         {
@@ -1300,6 +1354,259 @@ TEST_CASE_FIXTURE(EditorWindow, "Presets can be tried one after the other, combi
     Key("Z", InputMods::Control);
     CHECK(Picture() == plain);
 }
+
+namespace
+{
+    /// An effect of the test's own among the engine's effects, for as long as the test runs
+    struct TestEffect
+    {
+        const std::filesystem::path path = "../res/shaders/effects/WindowTest.shader";
+        const std::string text = "// WindowTest: for EditorWindowTests.cpp.\n#shader vertex\n#version 330 core\n"
+                                 "#include \"../include/FullScreen.glsl\"\n#shader fragment\n#version 330 core\n"
+                                 "in vec2 uv;\nout vec4 FragColor;\nuniform sampler2D picture;\n"
+                                 "void main()\n{\n    vec3 color = texture(picture, uv).rgb;\n"
+                                 "    FragColor = vec4(color, 1.0);\n}\n";
+
+        TestEffect() { WriteFile(path, text); }
+        ~TestEffect()
+        {
+            std::filesystem::remove(path);
+            std::error_code error;
+            std::filesystem::remove("code-editor.sh", error);
+            std::filesystem::remove("code-editor.txt", error);
+        }
+    };
+}
+
+TEST_SUITE_BEGIN("shader panel");
+
+TEST_CASE_FIXTURE(EditorWindow, "The code of an effect is typed next to its picture, which follows, at 1x and 2x")
+{
+    const TestEffect effect;
+    float ratio = 1.0f;
+    SUBCASE("1x") { ratio = 1.0f; }
+    SUBCASE("2x") { ratio = 2.0f; }
+    window.SetSimulatedPixelRatio(ratio);
+    State()->SetValue("data.layout.codeHeight", 560);
+    State()->SetValue("data.scene.path", std::string("../res/scenes/EditorTest.yaml"));
+    Click("openScene");
+    Click("showInspectorTab('effects')");
+    Click("showEffectChoices('effect')");
+    Click("addEffect(\"WindowTest\")");
+    const std::string plain = Picture();
+    const Box whole = Find("onViewportClick($event)");
+    Click("toggleCode");
+    CHECK(Find("onViewportClick($event)").height < whole.height);
+    CHECK_MESSAGE(Get<sol::table>("data.code.notes")[1]["word"].get<std::string>() == "main", "it opens where the work is done");
+    const std::string half = Picture();
+
+    // A line that isn't finished keeps the picture, and says what is wrong where it is.
+    ClickCode("rgb");
+    Key("ENTER");
+    Type("color = color.bgr * TYPED");
+    REQUIRE(Await([&] { return Get<sol::table>("data.code.mistakes").size() > 0; }));
+    const int line = Get<sol::table>("data.code.mistakes")[1]["line"];
+    CHECK_MESSAGE((line == 13 || line == 14), "drivers notice a missing ; on the next line, too: ", line);
+    Click("goToCodeLine(" + std::to_string(line) + ")");
+    CHECK(Get<int>("data.code.line") == line);
+    CHECK(Get<std::string>("data.code.html") == doctest::Contains("code-wrong"));
+    CHECK(Picture() == half);
+
+    ClickCode("TYPED");
+    for (int i = 0; i < 5; ++i) Key("BACKSPACE");
+    Type("0.5;");
+    REQUIRE(Await([&] { return Get<sol::table>("data.code.mistakes").size() == 0; }));
+    CHECK(Picture() != half);
+    CHECK(Get<bool>("data.code.unsaved"));
+    CHECK(ReadFile(effect.path) == effect.text);
+
+    // A new setting gets its slider while it is typed.
+    ClickCode("sampler2D");
+    Key("ENTER");
+    Type("uniform float light = 1.0; // { label = \"Light\", min = 0, max = 2 }");
+    CHECK(Await([&] { return Setting("light") == "1.00"; }));
+
+    // Take it all back, with the keys and with the button.
+    for (int i = 0; i < 40 && Get<bool>("data.code.unsaved"); ++i) Key("Z", InputMods::Super);
+    CHECK(Await([&] { return Setting("light").empty(); }));
+    CHECK(Picture() == half);
+    Type("TYPED");
+    CHECK(Get<bool>("data.code.unsaved"));
+    Click("discardCode");
+    CHECK_FALSE(Get<bool>("data.code.unsaved"));
+
+    Click("toggleCode");
+    CHECK(Picture() == plain);
+    CHECK_MESSAGE(Get<std::string>("data.focusedField").empty(), "hidden code must not get keys");
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "Keys in the code stay there, and the mouse selects and copies, at 1x and 2x")
+{
+    float ratio = 1.0f;
+    SUBCASE("1x") { ratio = 1.0f; }
+    SUBCASE("2x") { ratio = 2.0f; }
+    window.SetSimulatedPixelRatio(ratio);
+    TemporaryDirectory folder("imhotep-editor-window");
+    const auto path = folder.Path() / "Scene.yaml";
+    OpenCopy(path, "../res/scenes/EditorTest.yaml");
+    const std::string names = Names();
+    Click(SelectFirstObject());
+    Click("showInspectorTab('effects')");
+    Click("showEffectChoices('effect')");
+    Click("addEffect(\"Lens\")");
+    if (!Get<bool>("data.code.open"))
+    {
+        Click("toggleMenu(\"tools\")");
+        Click("runMenuItem(\"code\")");
+    }
+    REQUIRE(Get<bool>("data.code.open"));
+
+    const int row = ClickCode(">main<");
+    DragCode(row, 0, row, 4);
+    Key("C", InputMods::Super);
+    CHECK(window.GetClipboardText() == "void");
+    Key("DELETE");
+    CHECK_MESSAGE(Names() == names, "Delete must not reach the selected object");
+    CHECK(Get<bool>("data.code.unsaved"));
+    const bool scene = Get<bool>("data.scene.canUndo");
+    Key("Z", InputMods::Super);
+    CHECK_FALSE(Get<bool>("data.code.unsaved"));
+    CHECK(Get<bool>("data.scene.canUndo") == scene);
+
+    const std::string before = Get<std::string>("data.code.html");
+    ScrollCode(-3.0f);
+    CHECK_MESSAGE(Get<std::string>("data.code.html") != before, "the wheel scrolls the code");
+
+    // The scene view gets the keys back when it is clicked.
+    const glm::vec2 view = Center(Find("onViewportClick($event)"));
+    DragMouse(view, view, 1);
+    CHECK(Get<std::string>("data.focusedField").empty());
+    Click("saveScene");
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "Code is saved by its own shortcut, and the editor asks before it is lost")
+{
+    const TestEffect effect;
+    State()->SetValue("data.scene.path", std::string("../res/scenes/EditorTest.yaml"));
+    Click("openScene");
+    Click("showInspectorTab('effects')");
+    Click("showEffectChoices('effect')");
+    Click("addEffect(\"WindowTest\")");
+    Click("toggleCode");
+    ClickCode("rgb");
+    Type(" // one");
+    Key("S", InputMods::Super);
+    CHECK_FALSE(Get<bool>("data.code.unsaved"));
+    CHECK(ReadFile(effect.path) == doctest::Contains("rgb; // one\n"));
+    CHECK_MESSAGE(Get<bool>("data.scene.dirty"), "the scene is another file");
+
+    Type(" two");
+    Click("setSceneSidebarTab('game')");
+    Click("startScenePlay");
+    CHECK(Get<std::string>("data.play.status") == doctest::Contains("Save the code of WindowTest"));
+    Key("Q", InputMods::Super);
+    REQUIRE(open);
+    CHECK(Get<bool>("data.quitDialog"));
+    CHECK(Get<std::string>("data.code.allUnsaved") == "WindowTest.shader");
+    Click("cancelQuit");
+
+    // Another effect keeps the first one's changes.
+    Click("showEffectChoices('effect')");
+    Click("addEffect(\"Color\")");
+    CHECK(Get<std::string>("data.code.file") == "Color.shader");
+    CHECK_FALSE(Get<bool>("data.code.unsaved"));
+    Click("selectEffect(0)");
+    CHECK(Get<bool>("data.code.unsaved"));
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "What another program saves shows at once, but not over what is typed here")
+{
+    const TestEffect effect;
+    State()->SetValue("data.layout.codeHeight", 560);
+    State()->SetValue("data.scene.path", std::string("../res/scenes/EditorTest.yaml"));
+    Click("openScene");
+    Click("showInspectorTab('effects')");
+    Click("showEffectChoices('effect')");
+    Click("addEffect(\"WindowTest\")");
+    const std::string before = Picture();
+    const auto darker = [&](const std::string &by)
+    {
+        std::string text = effect.text;
+        return text.replace(text.find("vec4(color,"), 11, "vec4(color * " + by + ",");
+    };
+    REQUIRE(Await([start = std::chrono::steady_clock::now()] { return std::chrono::steady_clock::now() - start > std::chrono::milliseconds(600); }));
+
+    // Also while the panel is closed
+    WriteFile(effect.path, darker("0.25"));
+    std::string after;
+    CHECK(Await([&] { return (after = Picture()) != before; }));
+
+    Click("toggleCode");
+    CHECK(Get<std::string>("data.code.html") == doctest::Contains("0.25"));
+    WriteFile(effect.path, darker("0.125"));
+    CHECK(Await([&] { return Get<std::string>("data.code.html").find("0.125") != std::string::npos; }));
+    CHECK_FALSE(Get<bool>("data.code.unsaved"));
+
+    ClickCode("rgb");
+    Type(" // mine");
+    WriteFile(effect.path, darker("0.0625"));
+    REQUIRE(Await([&] { return Get<bool>("data.code.outside"); }));
+    CHECK(Get<std::string>("data.code.html") == doctest::Contains("// mine"));
+    Click("takeCodeFile");
+    CHECK(Get<std::string>("data.code.html") == doctest::Contains("0.0625"));
+    CHECK_FALSE(Get<bool>("data.code.outside"));
+    CHECK_FALSE(Get<bool>("data.code.unsaved"));
+
+#ifndef _WIN32
+    // The user's own code editor gets the file, saved.
+    WriteFile("code-editor.sh", "#!/bin/sh\necho \"$1\" > code-editor.part\nmv code-editor.part code-editor.txt\n");
+    std::filesystem::permissions("code-editor.sh", std::filesystem::perms::owner_all);
+    setenv("IMHOTEP_CODE_EDITOR", "./code-editor.sh", 1);
+    ClickCode("rgb");
+    Type(" // saved first");
+    Click("openCodeOutside");
+    unsetenv("IMHOTEP_CODE_EDITOR");
+    CHECK_FALSE(Get<bool>("data.code.unsaved"));
+    CHECK(ReadFile(effect.path) == doctest::Contains("// saved first"));
+    REQUIRE(Await([] { return std::filesystem::exists("code-editor.txt"); }));
+    CHECK(ReadFile("code-editor.txt") == doctest::Contains("res/shaders/effects/WindowTest.shader"));
+    CHECK(Get<std::string>("data.code.message") == doctest::Contains("Opened with"));
+#endif
+}
+
+TEST_CASE_FIXTURE(EditorWindow, "The picture can be seen after each effect")
+{
+    State()->SetValue("data.scene.path", std::string("../res/scenes/EditorTest.yaml"));
+    Click("openScene");
+    const std::string plain = Picture();
+    Click("showInspectorTab('effects')");
+    Click("showEffectChoices('effect')");
+    Click("addEffect(\"Color\")");
+    Drag("brightness", 0.3f, 0.8f);
+    const std::string one = Picture();
+    Click("showEffectChoices('effect')");
+    Click("addEffect(\"Pixels\")");
+    const std::string both = Picture();
+    REQUIRE(both != one);
+
+    Click("showEffectsUpTo(0)");
+    CHECK(Picture() == plain);
+    Click("showEffectsUpTo(1)");
+    CHECK(Picture() == one);
+    Click("showEffectsUpTo(2)");
+    CHECK(Picture() == both);
+    CHECK_MESSAGE(Get<int>("data.effects.upTo") == -1, "after the last one is all of them, also when more are added");
+
+    Click("showEffectsUpTo(1)");
+    Click("showInspectorTab('object')");
+    CHECK_MESSAGE(Picture() == both, "elsewhere the view is the scene's");
+    Click("showInspectorTab('effects')");
+    CHECK(Picture() == one);
+    Click("showEffectsUpTo(1)");
+    CHECK_MESSAGE(Picture() == both, "a second click goes back");
+}
+
+TEST_SUITE_END();
 
 TEST_CASE_FIXTURE(EditorWindow, "An effect that can't be drawn says why, and the editor goes on")
 {

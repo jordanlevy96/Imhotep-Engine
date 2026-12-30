@@ -223,11 +223,18 @@
             box-sizing: border-box;
         }
 
+        .center {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            min-width: 0;
+        }
+
         .viewport {
             flex: 1;
             background: rgba(0, 0, 0, 0);
             padding: 0;
-            height: 100%;
             box-sizing: border-box;
             overflow: hidden;
             display: flex;
@@ -773,6 +780,7 @@
 
         .effect .entity-item {
             margin-left: 52px;
+            margin-right: 104px;
         }
 
         .effect-switch {
@@ -806,6 +814,134 @@
 
         .entity-item.wrong {
             color: #f28b82;
+        }
+
+        .effect-step {
+            float: right;
+            margin: 0;
+        }
+
+        .effect-start {
+            padding: 5px 0;
+            font-size: 0.88em;
+            color: #868d99;
+        }
+
+        .effect.skipped .entity-item {
+            color: #6f7580;
+        }
+
+        /* ---- Code of an effect ---- */
+        .code-splitter {
+            height: 4px;
+            background: #15171b;
+            cursor: row-resize;
+        }
+
+        /* Its parts have heights in pixels: one more flex column would take the page as long again to lay out. */
+        .code-panel {
+            background: #1f2228;
+            overflow: hidden;
+        }
+
+        .code-head {
+            box-sizing: border-box;
+            padding: 5px 8px 3px 10px;
+            overflow: hidden;
+        }
+
+        .code-button {
+            float: right;
+            margin: 0 0 0 6px;
+        }
+
+        .code-file {
+            font-weight: 700;
+            font-size: 0.85em;
+            color: #eef0f3;
+        }
+
+        .code-state {
+            margin-left: 10px;
+            font-size: 0.75em;
+            color: #e0b15a;
+        }
+
+        .code-outside {
+            box-sizing: border-box;
+            padding: 3px 8px 3px 10px;
+            font-size: 0.8em;
+            color: #e0b15a;
+        }
+
+        .code-area {
+            position: relative;
+            overflow: hidden;
+            background: #16181d;
+            font-family: monospace;
+            color: #d4d7dd;
+            cursor: text;
+        }
+
+        /* As wide as 50 letters, whatever the font: EffectCodePanel finds the column under the mouse with it. */
+        .code-ruler {
+            position: absolute;
+            left: 0;
+            top: 0;
+            height: 1px;
+            color: rgba(0, 0, 0, 0);
+            white-space: pre;
+        }
+
+        .code-row {
+            position: relative;
+            white-space: pre;
+            overflow: hidden;
+            line-height: 1.4;
+        }
+
+        .code-here { background: #1f232b; }
+        .code-wrong { background: #3a2226; }
+        .code-number { color: #575d68; }
+        .code-wrong .code-number { color: #f28b82; }
+        .code-selected { background: #2b4a7d; }
+        .code-mistake { color: #f28b82; }
+        .code-c { color: #7fb685; }
+        .code-d { color: #b08fd8; }
+        .code-k { color: #d38fb8; }
+        .code-t { color: #7fb8d8; }
+        .code-n { color: #e0a56f; }
+        .code-f { color: #e3d28a; }
+
+        .code-cursor {
+            position: absolute;
+            top: 0;
+            width: 2px;
+            background: #8fb8ff;
+        }
+
+        .code-notes {
+            padding: 5px 10px 0;
+        }
+
+        .code-note {
+            font-size: 0.78em;
+            line-height: 1.4;
+            color: #a9afba;
+        }
+
+        .code-word {
+            margin-right: 8px;
+            font-family: monospace;
+            color: #e3d28a;
+        }
+
+        .code-problem, .code-problem .code-word {
+            color: #f28b82;
+        }
+
+        .code-problem {
+            cursor: pointer;
         }
 
         /* ---- Hierarchy ---- */
@@ -941,8 +1077,31 @@
              @mousedown="beginResizeLeft($event)"
              @mouseup="endResize"></div>
 
-        <div class="viewport">
-            <div class="viewport-host" @click="onViewportClick($event)"></div>
+        <div class="center">
+            <div class="viewport">
+                <div class="viewport-host" @click="onViewportClick($event)"></div>
+            </div>
+            <div v-if="data.code.open and data.code.effect ~= '' and data.inspectorTab == 'effects'" class="code-splitter" @mousedown="beginResizeCode($event)" @mouseup="endResize"></div>
+            <div v-if="data.code.open and data.code.effect ~= '' and data.inspectorTab == 'effects'" class="code-panel" style="height: {{ data.layout.codeHeight < data.layout.maxCodeHeight and data.layout.codeHeight or data.layout.maxCodeHeight }}px;">
+                <div class="code-head" style="height: {{ data.code.barHeight }}px;">
+                    <span class="btn code-button" @click="toggleCode">Hide</span>
+                    <span class="btn code-button" @click="openCodeOutside">{{ data.code.unsaved and 'Save and open in my code editor' or 'Open in my code editor' }}</span>
+                    <span v-if="data.code.unsaved" class="btn code-button" @click="discardCode">Discard changes</span>
+                    <span v-if="data.code.unsaved" class="btn code-button primary" @click="saveCode">Save</span>
+                    <span class="code-file">{{ data.code.file }}</span>
+                    <span class="code-state">{{ data.code.unsaved and 'Not saved. Saving changes ' .. data.code.effect .. ' in every scene that has it.' or data.code.message }}</span>
+                </div>
+                <div v-if="data.code.outside" class="code-outside" style="height: {{ data.code.barHeight }}px;"><span class="btn code-button" @click="takeCodeFile">Use the file</span>Another program changed this file too. Save keeps what is here.</div>
+                <div class="code-area" style="font-size: {{ data.code.fontSize }}px; height: {{ data.code.areaHeight }}px;" @mousedown="pressCode($event)" @mousemove="dragCode($event)" @mouseup="releaseCode">
+                    <div class="code-ruler" @click="measureCode">MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM</div>
+                    <div v-html="data.code.html"></div>
+                </div>
+                <div class="code-notes">
+                    <div v-for="mistake in data.code.mistakes" class="code-note code-problem" @click="goToCodeLine(mistake.line)"><span class="code-word">{{ mistake.line > 0 and 'Line ' .. mistake.line or 'Problem' }}</span>{{ mistake.text }}</div>
+                    <div v-if="#data.code.mistakes == 0"><div v-for="note in data.code.notes" class="code-note"><span class="code-word">{{ note.word }}</span>{{ note.meaning }}</div></div>
+                    <div v-if="#data.code.mistakes == 0 and #data.code.notes < 2" class="code-note">Click a line to see what its words mean. Type to change the picture. {{ data.commandKey }}+S saves, {{ data.commandKey }}+Z takes back, {{ data.commandKey }}+/ switches a line off.</div>
+                </div>
+            </div>
         </div>
 
         <div class="splitter"
@@ -956,10 +1115,16 @@
             <div v-if="data.inspectorTab == 'light'" class="hint">Lights every object with a lit shader.</div>
             <div v-if="data.inspectorTab == 'effects'">
                 <div class="hint">Effects change the finished 3D picture, one after the other from the top. The UI has none.</div>
-                <div v-for="effect in data.effects.list" class="effect">
+                <div v-if="#data.effects.list > 0" class="effect">
+                    <span class="btn effect-step" v-bind:class="data.effects.upTo == 0 and 'primary' or ''" @click="showEffectsUpTo(0)">Up to here</span>
+                    <div class="effect-start">The 3D picture</div>
+                </div>
+                <div v-for="effect in data.effects.list" class="effect" v-bind:class="data.effects.upTo >= 0 and effect.index >= data.effects.upTo and 'skipped' or ''">
+                    <span class="btn effect-step" v-bind:class="(data.effects.upTo == effect.next or data.effects.upTo < 0 and effect.last) and 'primary' or ''" @click="showEffectsUpTo(effect.next)">Up to here</span>
                     <span class="btn effect-switch" v-bind:class="effect.on and 'primary' or ''" @click="toggleEffect(effect.index)">{{ effect.on and 'On' or 'Off' }}</span>
                     <div class="entity-item" v-bind:class="(effect.index == data.effects.selected and 'selected' or '') .. (effect.wrong and ' wrong' or '')" @click="selectEffect(effect.index)">{{ effect.name }}{{ effect.wrong and ' has a problem' or '' }}</div>
                 </div>
+                <div v-if="data.effects.upTo >= 0" class="status">The view shows the picture {{ data.effects.upTo == 0 and 'before any effect' or 'after ' .. data.effects.list[data.effects.upTo].name }}. Games always draw all of them.</div>
                 <div v-if="#data.effects.list > 0" class="btn-row"><span v-if="data.effects.selected > 0" class="btn" @click="moveEffect(-1)">Move up</span>
                     <span v-if="data.effects.selected + 1 < #data.effects.list" class="btn" @click="moveEffect(1)">Move down</span>
                     <span class="btn danger" @click="removeEffect">Remove</span></div>
@@ -976,7 +1141,8 @@
                         <div class="preset-name">{{ choice.label }}<div class="choice-hint">{{ choice.hint }}</div></div>
                     </div>
                 </div>
-                <h3 v-if="#data.effects.list > 0 and data.effects.adding == ''">Settings of {{ data.effects.list[data.effects.selected + 1].name }}</h3>
+                <h3 v-if="#data.effects.list > 0 and data.effects.adding == ''">{{ data.effects.list[data.effects.selected + 1].name }}</h3>
+                <div v-if="#data.effects.list > 0 and data.effects.adding == ''" class="btn-row"><span class="btn" v-bind:class="data.code.open and 'primary' or ''" @click="toggleCode">{{ data.code.open and 'Hide code' or 'Show code' }}</span></div>
             </div>
             <div v-if="data.inspectorTab == 'object' and data.selectedEntityId ~= nil">
                 <div class="inspector-header">
@@ -1182,7 +1348,8 @@
     <div v-if="data.quitDialog" class="dialog-backdrop" @click="noop">
         <div class="dialog">
             <div class="dialog-title">Save your changes before quitting?</div>
-            <div class="path">{{ data.scene.currentPath ~= '' and data.scene.currentPath or data.scene.path }}</div>
+            <div v-if="data.scene.dirty" class="path">{{ data.scene.currentPath ~= '' and data.scene.currentPath or data.scene.path }}</div>
+            <div v-if="data.code.allUnsaved ~= ''" class="path">{{ data.code.allUnsaved }}</div>
             <div class="ui-editor-error" v-if="data.scene.error ~= ''">{{ data.scene.error }}</div>
             <div class="btn-row"><span class="btn primary" @click="saveAndQuit">Save and quit</span>
                 <span class="btn danger" @click="quitWithoutSaving">Quit without saving</span>

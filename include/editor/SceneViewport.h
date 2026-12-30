@@ -17,6 +17,7 @@
 #include <glm/glm.hpp>
 
 #include <cmath>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -70,6 +71,9 @@ public:
 
     /// Moves the time that screen effects see
     void AdvanceTime(double seconds) { m_seconds = static_cast<float>(std::fmod(m_seconds + seconds, 3600.0)); }
+
+    /// Draws only the first of the scene's screen effects, to see what each one adds. None: all of them.
+    void SetEffectsShown(std::optional<size_t> count) { m_effectsShown = count; }
 
     /// The scene's screen effects, for why one can't be drawn
     ScreenEffects &GetEffects() { return m_sceneTarget.GetEffects(); }
@@ -169,6 +173,7 @@ private:
     SceneTarget m_sceneTarget;
     int m_samples = 0;
     float m_seconds = 0.0f;
+    std::optional<size_t> m_effectsShown;
 
     // Picking resources
     GLuint m_pickFramebuffer = 0;   ///< Offscreen framebuffer for ID rendering

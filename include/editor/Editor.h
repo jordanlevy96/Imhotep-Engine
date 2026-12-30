@@ -9,6 +9,7 @@
 #include "editor/EditorCamera.h"
 #include "editor/SceneViewport.h"
 #include "editor/TransformGizmo.h"
+#include "editor/EffectCodePanel.h"
 #include "editor/EffectSettings.h"
 #include "editor/ScriptPreview.h"
 #include "editor/UITemplateManager.h"
@@ -171,6 +172,11 @@ private:
     void UpdateEffects();
     /// Lists what can be added: every effect ("effect"), every preset ("preset"), or nothing ("").
     void ShowEffectChoices(const std::string &kind);
+    /// The cursor is in the shader panel's code, so keys go there.
+    bool IsInCode() const { return m_focusedInputField == EffectCodePanel::Field; }
+    /// The code of an effect, or without a name of any effect, changed: draws it and lists its settings again.
+    void OnEffectCodeChanged(const std::string &name);
+    bool HasUnsavedChanges() const { return m_sceneSession.IsDirty() || !m_codePanel.GetUnsaved().empty(); }
     /// Runs one change to the scene's effects, selects the effect at @p selected and shows the result.
     void EditEffects(bool changed, size_t selected);
     /// Why an effect can't be drawn as the scene asks, from its file or from the graphics driver.
@@ -212,7 +218,9 @@ private:
     SceneSession m_sceneSession;
     ScriptPreview m_scriptPreview;
     EffectSettings m_effectSettings;
-    size_t m_knownEffectErrors = 0;      ///< How many the inspector knows; drawing finds them
+    EffectCodePanel m_codePanel;
+    bool m_codeHeld = false;             ///< The mouse button went down in the code and is still held
+    std::map<std::string, std::string> m_knownEffectErrors; ///< Those the inspector knows; drawing finds them
     std::string m_controlsOwner;         ///< Object or effect whose settings the inspector last showed
     std::string m_heldControl;           ///< Setting whose slider the mouse holds
     std::optional<double> m_heldAcross;  ///< Where the mouse is on it, until ApplyControlDrag()

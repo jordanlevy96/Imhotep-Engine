@@ -22,9 +22,14 @@ const float TAU = 6.2831853;
 
 void main()
 {
+    // Sizes count in shares of the picture's height. This turns them into shares of its width where needed.
     vec2 pixels = vec2(textureSize(picture, 0));
-    vec2 toWidth = vec2(pixels.y / pixels.x, 1.0); // from shares of the height to uv
+    vec2 toWidth = vec2(pixels.y / pixels.x, 1.0);
+
+    // Every pixel shows the picture from another place. It starts as its own place and moves from there.
     vec2 at = uv;
+
+    // The ripple: each row moves sideways by a wave, or each column up and down. Time makes the wave travel.
     if (direction == 0)
     {
         at.x += sin((uv.y * count + time * speed) * TAU) * strength * toWidth.x;
@@ -33,8 +38,12 @@ void main()
     {
         at.y += sin((uv.x / toWidth.x * count + time * speed) * TAU) * strength;
     }
-    // Most rows hardly move and a few jump far.
+
+    // The jumps: a random number for each of 240 rows, a new one 15 times a second. Multiplied by itself five times it
+    // is nearly 0 for most rows, so only a few jump far.
     float jump = Random(vec2(floor(uv.y * 240.0), mod(floor(time * 15.0), 97.0))) * 2.0 - 1.0;
     at.x += jump * jump * jump * jump * jump * jitter * 0.05 * toWidth.x;
+
+    // The color that the picture has there.
     FragColor = vec4(texture(picture, at).rgb, 1.0);
 }

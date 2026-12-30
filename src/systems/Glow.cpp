@@ -39,7 +39,7 @@ Glow::Spread Glow::SpreadFor(int width, int height, float size)
     return spread;
 }
 
-bool Glow::Draw(GLuint picture, int x, int y, int width, int height, const GlowSettings &settings)
+bool Glow::Draw(GLuint picture, int x, int y, int width, int height, const GlowSettings &settings, Shader &mix)
 {
     if (m_unavailable || width <= 0 || height <= 0)
     {
@@ -62,10 +62,10 @@ bool Glow::Draw(GLuint picture, int x, int y, int width, int height, const GlowS
     glViewport(x, y, width, height);
     // Every blur counts the same, so the sum is divided by how many went in.
     const float blurs = static_cast<float>(spread.levels - 1) + spread.lastWeight;
-    m_mix->Use();
-    m_mix->SetInt("picture", 0);
-    m_mix->SetInt("glow", 1);
-    m_mix->SetFloat("strength", settings.strength / blurs);
+    mix.Use();
+    mix.SetInt("picture", 0);
+    mix.SetInt("glow", 1);
+    mix.SetFloat("strength", settings.strength / blurs);
     BindPicture(GL_TEXTURE1, m_levels[0].texture);
     BindPicture(GL_TEXTURE0, picture);
     FullScreenPass::Draw();
@@ -110,7 +110,7 @@ void Glow::DrawLevels(GLuint picture, const GlowSettings &settings, const Spread
 
 bool Glow::LoadShaders()
 {
-    if (m_mix)
+    if (m_grow)
     {
         return true;
     }
@@ -120,7 +120,6 @@ bool Glow::LoadShaders()
         m_bright = std::make_unique<Shader>(shaders + "GlowBright.shader");
         m_shrink = std::make_unique<Shader>(shaders + "GlowShrink.shader");
         m_grow = std::make_unique<Shader>(shaders + "GlowGrow.shader");
-        m_mix = std::make_unique<Shader>(shaders + "effects/Bloom.shader");
     }
     catch (const std::exception &error)
     {
@@ -189,7 +188,6 @@ void Glow::Shutdown()
     m_bright.reset();
     m_shrink.reset();
     m_grow.reset();
-    m_mix.reset();
     glDeleteVertexArrays(1, &m_emptyVao);
     m_emptyVao = 0;
     m_unavailable = false;

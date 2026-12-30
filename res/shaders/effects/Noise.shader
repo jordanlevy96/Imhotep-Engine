@@ -20,6 +20,7 @@ uniform bool colored = false; // { label = "Colored" }
 
 void main()
 {
+    // Which grain this pixel is in: a grid of rows, with columns as wide as the stretch asks.
     vec2 pixels = vec2(textureSize(picture, 0));
     vec2 grain = uv * float(rows) * vec2(pixels.x / pixels.y / max(stretch, 1.0), 1.0);
     if (stretch > 1.0)
@@ -27,11 +28,15 @@ void main()
         grain.x += Random(vec2(floor(grain.y), 5.1)); // so that the streaks' ends don't line up
     }
     grain = floor(grain);
+
+    // Every grain gets a random number, and other ones as time goes on. Colored grains get one for each color.
     grain += vec2(3.7, 9.1) * mod(floor(time * rate), 97.0);
     vec3 noise = vec3(Random(grain));
     if (colored)
     {
         noise = vec3(noise.r, Random(grain + 17.3), Random(grain + 41.9));
     }
+
+    // Add it to the picture: half of the grains make it darker, the others brighter.
     FragColor = vec4(clamp(texture(picture, uv).rgb + strength * (noise - 0.5), 0.0, 1.0), 1.0);
 }

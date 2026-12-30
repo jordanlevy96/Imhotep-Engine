@@ -149,9 +149,15 @@ void SceneViewport::RenderToScreen(int fbX, int fbY, int fbWidth, int fbHeight)
     GLfloat prevClearColor[4] = {0.0f, 0.0f, 0.0f, 1.0f};
     glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClearColor);
 
+    std::vector<SceneEffect> effects = RenderSystem::GetEnvironment().effects;
+    if (m_effectsShown && *m_effectsShown < effects.size())
+    {
+        effects.resize(*m_effectsShown);
+    }
+
     // Render only within the viewport rectangle.
     const SceneTarget::Rect area = m_sceneTarget.Begin({fbX, fbY, fbWidth, fbHeight}, m_samples,
-                                                        RenderSystem::GetEnvironment().effects, m_seconds);
+                                                        effects, m_seconds);
     glEnable(GL_SCISSOR_TEST);
     glViewport(area.x, area.y, area.width, area.height);
     glScissor(area.x, area.y, area.width, area.height);

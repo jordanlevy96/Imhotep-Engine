@@ -3,10 +3,10 @@
  * @brief Parse, compile, link, and release shader programs.
  */
 #include "util/Shader.h"
+#include "util/SourceText.h"
 
 #include <filesystem>
 #include <iostream>
-#include <fstream>
 #include <string>
 #include <sstream>
 #include <stdexcept>
@@ -14,7 +14,8 @@
 static const int ERR_LOG_SIZE = 512;
 
 /// Text of the file an `#include "path"` line names, relative to the shader. Included files can't include others.
-static std::string readInclude(const std::string &line, const std::string &shaderPath)
+/// The driver's messages call the file by the number of that line (see ShaderMistake).
+static std::string readInclude(const std::string &line, const std::string &shaderPath, int number)
 {
     const size_t open = line.find('"');
     const size_t close = line.rfind('"');
@@ -23,23 +24,16 @@ static std::string readInclude(const std::string &line, const std::string &shade
         throw std::runtime_error("Shader include needs a path in quotes: " + shaderPath);
     }
     const auto path = std::filesystem::path(shaderPath).parent_path() / line.substr(open + 1, close - open - 1);
-    std::ifstream stream(path);
-    if (!stream.is_open())
+    if (!SourceText::HasDraft(path.string()) && !std::filesystem::is_regular_file(path))
     {
-        throw std::runtime_error("Failed to open file: " + path.string() + ", included by " + shaderPath);
+        throw std::runtime_error("line " + std::to_string(number) + ": there is no file " + path.string());
     }
-    std::stringstream text;
-    text << stream.rdbuf() << '\n';
-    return text.str();
+    return "#line 1 " + std::to_string(number) + '\n' + SourceText::Read(path.string()) + '\n';
 }
 
 static ShaderProgramSource parseShader(const std::string &filepath)
 {
-    std::ifstream stream(filepath);
-    if (!stream.is_open())
-    {
-        throw std::runtime_error("Failed to open file: " + filepath);
-    }
+    std::istringstream stream(SourceText::Read(filepath));
 
     enum class ShaderType
     {
@@ -64,7 +58,7 @@ static ShaderProgramSource parseShader(const std::string &filepath)
         }
         else if (type != ShaderType::NONE && line.rfind("#include", 0) == 0)
         {
-            ss[(int)type] << readInclude(line, filepath) << "#line " << number + 1 << '\n';
+            ss[(int)type] << readInclude(line, filepath, number) << "#line " << number + 1 << " 0\n";
         }
         else if (type != ShaderType::NONE)
         {
@@ -77,7 +71,7 @@ static ShaderProgramSource parseShader(const std::string &filepath)
         }
         else if (line.find_first_not_of(" \t\r") != std::string::npos && line.find("//") != 0)
         {
-            throw std::runtime_error("Shader content precedes a section marker: " + filepath);
+            throw std::runtime_error("line " + std::to_string(number) + ": Shader content precedes a section marker: " + filepath);
         }
     }
 
@@ -89,7 +83,8 @@ static ShaderProgramSource parseShader(const std::string &filepath)
     return {ss[0].str(), ss[1].str()};
 }
 
-static unsigned int compileShader(std::string source, int type)
+/// @param quiet Someone is typing the source and sees the error where they type
+static unsigned int compileShader(std::string source, int type, bool quiet)
 {
     unsigned int shader;
     const char *src = source.c_str();
@@ -105,8 +100,11 @@ static unsigned int compileShader(std::string source, int type)
         glGetShaderInfoLog(shader, 512, NULL, infoLog);
         // any new shader types need to be handled here and in the parser above
         const char *shader_type = type == GL_VERTEX_SHADER ? "VERTEX" : "FRAGMENT";
-        std::cerr << "ERROR::SHADER::" << shader_type << "::COMPILATION_FAILED\n"
-                  << infoLog << std::endl;
+        if (!quiet)
+        {
+            std::cerr << "ERROR::SHADER::" << shader_type << "::COMPILATION_FAILED\n"
+                      << infoLog << std::endl;
+        }
         glDeleteShader(shader);
         throw std::runtime_error(std::string("Shader compilation failed: ") + infoLog);
     }
@@ -143,8 +141,9 @@ Shader::Shader(const std::string &filepath) : path(filepath)
     unsigned int fragmentShader = 0;
     try
     {
-        vertexShader = compileShader(source.VertexSource, GL_VERTEX_SHADER);
-        fragmentShader = compileShader(source.FragmentSource, GL_FRAGMENT_SHADER);
+        const bool quiet = SourceText::HasDraft(filepath);
+        vertexShader = compileShader(source.VertexSource, GL_VERTEX_SHADER, quiet);
+        fragmentShader = compileShader(source.FragmentSource, GL_FRAGMENT_SHADER, quiet);
         ID = linkShaders(vertexShader, fragmentShader);
     }
     catch (...)

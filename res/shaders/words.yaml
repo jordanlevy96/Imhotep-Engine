@@ -1,0 +1,52 @@
+# What the words of shader code mean, for the notes under the code in the editor (EffectCodePanel).
+# The most telling words come first: a line shows its first few. A word that starts with # is a whole kind of line.
+"#shader": What follows is one of the two halves of a shader. The vertex half says where to draw, the fragment half gives every pixel its color.
+"#version": Which version of the shader language this is. Every half starts with it.
+"#include": Puts the text of another file here, so that shaders can share it.
+label: The braces at the end make a control for this value on the right, with a name, a range and a hint.
+picture: The picture so far, which is the scene after the effects above this one.
+FragColor: The answer. Whatever is stored here becomes the pixel's color.
+main: Runs once for every pixel of the picture, many at the same time.
+uv: Where this pixel is. From 0 to 1, left to right and bottom to top.
+time: Seconds that have passed. Use it for anything that moves.
+texture: "texture(picture, place) reads the color of a picture at a place."
+textureSize: How many pixels a picture has, across and up.
+glow: The blurred light that Bloom adds.
+Tent: Reads a small picture smoothly, so that no squares show.
+Random: A number from 0 to 1 that looks random. The same place always gives the same one.
+mix: "mix(a, b, share) goes from a to b. A share of 0 gives a, 1 gives b, 0.5 the middle."
+smoothstep: "smoothstep(from, to, x) is 0 below from, 1 above to, and a soft step in between."
+step: "step(edge, x) is 0 below the edge and 1 from there on. A hard step."
+clamp: "clamp(x, low, high) keeps x between the two."
+sin: A wave between -1 and 1. One whole wave takes 6.28, which is why TAU is often near.
+cos: The same wave as sin, a quarter of a wave earlier.
+fract: What is behind the point. It makes things repeat, because it starts again at every whole number.
+floor: Rounds down. It turns smooth change into steps, such as big pixels.
+round: Rounds to the nearest whole number.
+mod: "mod(x, y) is what is left after dividing. It starts again at every y."
+dot: "dot(a, b) multiplies part by part and adds it all up. With the weights of the eye it gives brightness."
+length: How long an arrow is, or how far a place is from 0.
+normalize: The same direction, with length 1.
+cross: An arrow that stands upright on two others. Used here to turn colors.
+pow: "pow(x, y) is x to the power of y. It bends a curve and leaves 0 and 1 alone."
+exp: Grows, or with a minus fades, quickly at first and then slower.
+abs: Drops the minus.
+max: The larger of the two.
+min: The smaller of the two.
+radians: Turns degrees into the unit that sin and cos want.
+fwidth: How much a value changes from one pixel to the next. Good for smooth edges.
+if: Does the next part only when this is true.
+for: Does the next part several times.
+uniform: A value from outside that is the same for every pixel. It comes from the engine, or from a control on the right.
+const: A value with a name that never changes.
+in: Comes from the half above.
+out: What this half hands on.
+sampler2D: A picture that can be read.
+rgb: The red, green and blue of a color, each from 0 to 1.
+"vec4": "Four numbers. Here a color: red, green, blue, and 1 for solid."
+"vec3": "Three numbers. Here mostly a color: red, green and blue, each from 0 to 1."
+"vec2": "Two numbers. Here mostly a place: across and up."
+ivec2: Two whole numbers.
+float: A number with a point. Write 1.0, not 1.
+int: A whole number.
+bool: Yes or no.

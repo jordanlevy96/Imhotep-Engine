@@ -111,10 +111,14 @@ bool ScreenEffects::Draw(GLuint picture, int x, int y, int width, int height, co
         const int toX = last ? x : 0;
         const int toY = last ? y : 0;
         glBindFramebuffer(GL_FRAMEBUFFER, last ? previous.DrawFramebuffer() : m_framebuffers[i % 2]);
+        effect->shader->Use();
+        effect->shader->SetFloat("time", seconds);
+        SendSettings(*effect->shader, *asked, effect->settings);
         if (asked->name == SceneEffect::Bloom)
         {
-            if (!m_glow.Draw(picture, toX, toY, width, height, ToGlow(*asked, effect->settings)))
+            if (!m_glow.Draw(picture, toX, toY, width, height, ToGlow(*asked, effect->settings), *effect->shader))
             {
+                m_effects[asked->name].shader.reset();
                 Fail(asked->name, "its blurs can't be drawn here; the log says why");
                 return false; // Without effects this once, and without this one from the next frame on.
             }
@@ -126,10 +130,7 @@ bool ScreenEffects::Draw(GLuint picture, int x, int y, int width, int height, co
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, picture);
             glBindSampler(0, m_smooth);
-            effect->shader->Use();
             effect->shader->SetInt("picture", 0);
-            effect->shader->SetFloat("time", seconds);
-            SendSettings(*effect->shader, *asked, effect->settings);
             FullScreenPass::Draw();
             glBindSampler(0, 0);
         }
@@ -141,40 +142,53 @@ bool ScreenEffects::Draw(GLuint picture, int x, int y, int width, int height, co
 const ScreenEffects::Effect *ScreenEffects::Find(const SceneEffect &asked)
 {
     const auto known = m_effects.find(asked.name);
-    if (known != m_effects.end())
+    if (known == m_effects.end() || known->second.changed)
     {
-        return known->second.shader ? &known->second : nullptr;
+        Load(asked);
     }
+    const Effect &effect = m_effects[asked.name];
+    return effect.shader ? &effect : nullptr;
+}
+
+void ScreenEffects::Load(const SceneEffect &asked)
+{
     Effect &effect = m_effects[asked.name];
+    effect.changed = false;
     const std::string resources = m_resourceRoot.empty() ? PathResolver::GetResourcePath() : m_resourceRoot;
     for (const SceneEffect::Problem &problem : asked.FindProblems(resources))
     {
         if (problem.setting.empty())
         {
             Fail(asked.name, problem.message);
-            return nullptr;
+            return;
         }
         LOG_WARNING("[ScreenEffects] {}", problem.message); // The rest of the effect still works.
     }
     try
     {
         const std::string file = SceneEffect::FileFor(resources, asked.name);
-        effect.settings = ShaderSetting::ReadFile(file);
+        auto settings = ShaderSetting::ReadFile(file);
         effect.shader = std::make_unique<Shader>(file);
+        effect.settings = std::move(settings);
+        m_errors.erase(asked.name);
     }
     catch (const std::exception &error)
     {
         Fail(asked.name, asked.name + ".shader: " + error.what());
-        return nullptr;
     }
-    return &effect;
 }
 
 void ScreenEffects::Fail(const std::string &name, const std::string &reason)
 {
-    LOG_ERROR("[ScreenEffects] Drawing without {}: {}", name, reason);
+    if (m_effects[name].shader)
+    {
+        LOG_DEBUG("[ScreenEffects] Still drawing the last version of {} that worked: {}", name, reason);
+    }
+    else
+    {
+        LOG_ERROR("[ScreenEffects] Drawing without {}: {}", name, reason);
+    }
     m_errors[name] = reason;
-    m_effects[name].shader.reset();
 }
 
 bool ScreenEffects::Resize(int width, int height)
@@ -212,6 +226,14 @@ void ScreenEffects::ReleasePictures()
     glDeleteTextures(2, m_pictures);
     m_framebuffers[0] = m_framebuffers[1] = m_pictures[0] = m_pictures[1] = 0;
     m_width = m_height = 0;
+}
+
+void ScreenEffects::Reload(const std::string &name)
+{
+    if (const auto known = m_effects.find(name); known != m_effects.end())
+    {
+        known->second.changed = true;
+    }
 }
 
 void ScreenEffects::Reload()

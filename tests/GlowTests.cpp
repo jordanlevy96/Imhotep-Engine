@@ -2,6 +2,8 @@
 
 #include "support/SceneSquare.h"
 #include "systems/Glow.h"
+#include "util/PathResolver.h"
+#include "util/Shader.h"
 
 #include <doctest/doctest.h>
 #include <yaml-cpp/yaml.h>
@@ -138,7 +140,8 @@ TEST_CASE("Glow leaves OpenGL state as it was")
     glActiveTexture(GL_TEXTURE1);
 
     Glow glow;
-    CHECK(glow.Draw(texture, 0, 0, kSize, kSize, {2.0f, 0.9f, 0.2f}));
+    Shader mix(PathResolver::GetResourcePath() + "shaders/effects/Bloom.shader");
+    CHECK(glow.Draw(texture, 0, 0, kSize, kSize, {2.0f, 0.9f, 0.2f}, mix));
 
     const auto get = [](GLenum name)
     {

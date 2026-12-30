@@ -36,6 +36,7 @@ local menus = {
         { id = "modules", label = "Lua modules", view = "scene", tab = "modules" },
         { id = "light", label = "Light", action = "showInspectorTab", arg = "light", view = "scene" },
         { id = "effects", label = "Screen effects", action = "showInspectorTab", arg = "effects", view = "scene" },
+        { id = "code", label = "Effect code", action = "showCode", view = "scene" },
     } },
 }
 
@@ -56,15 +57,19 @@ return {
         layout = {
             maxPanelWidth = 600,   -- set from the window's width, so side panels leave room for the scene
             leftWidth = 240,
-            inspectorWidth = 320
+            inspectorWidth = 320,
+            maxCodeHeight = 600,   -- set from the window's height, as maxPanelWidth
+            codeHeight = 380
         },
 
         resizing = {
             active = false,
             target = "",
             startX = 0,
+            startY = 0,
             startLeftWidth = 240,
-            startInspectorWidth = 320
+            startInspectorWidth = 320,
+            startCodeHeight = 380
         },
 
         play = {
@@ -105,7 +110,25 @@ return {
             list = {},         -- index, name, on, and wrong if it can't be drawn as asked
             adding = "",       -- which choices are open: "effect", "preset" or none
             choices = {},      -- id, label, hint
-            selected = 0
+            selected = 0,
+            upTo = -1          -- how many of them the scene view draws, or -1 for all
+        },
+        -- The shader panel under the scene view: the selected effect's code, filled by EffectCodePanel.
+        code = {
+            open = false,
+            effect = "",       -- whose code it is, or "" if there is none to show
+            file = "",
+            html = "",         -- the rows that show
+            fontSize = 13,
+            barHeight = 36,    -- of the buttons above the code, in pixels
+            areaHeight = 260,  -- of the code itself; the notes get the rest
+            line = 1,          -- where the cursor is
+            notes = {},        -- word, meaning: what is on that line
+            mistakes = {},     -- line (0 if unknown), text
+            unsaved = false,
+            outside = false,   -- another program saved the file while there are unsaved changes here
+            message = "",      -- about saving or opening the file
+            allUnsaved = ""    -- every file with unsaved changes, for the quit dialog
         },
         -- Settings of the selected object's script, the scene's light or the selected effect, filled by Editor::UpdateControls.
         controls = {
@@ -219,6 +242,11 @@ return {
             self.methods.refreshInspector(self)
         end,
 
+        showCode = function(self)
+            self.data.code.open = true
+            self.methods.showInspectorTab(self, "effects")
+        end,
+
         -- Something else is selected: show its settings if it has any.
         startControls = function(self)
             local scene = self.data.scene
@@ -324,6 +352,13 @@ return {
             self.data.resizing.startInspectorWidth = self.methods.panelWidth(self, self.data.layout.inspectorWidth)
         end,
 
+        beginResizeCode = function(self, event)
+            self.data.resizing.active = true
+            self.data.resizing.target = "code"
+            self.data.resizing.startY = event.y
+            self.data.resizing.startCodeHeight = math.min(self.data.layout.codeHeight, self.data.layout.maxCodeHeight)
+        end,
+
         onMouseMove = function(self, event)
             if not self.data.resizing.active then
                 return
@@ -337,6 +372,9 @@ return {
             elseif self.data.resizing.target == "inspector" then
                 local newWidth = self.data.resizing.startInspectorWidth - dx
                 self.data.layout.inspectorWidth = self.methods.panelWidth(self, math.max(200, math.min(newWidth, 600)))
+            elseif self.data.resizing.target == "code" then
+                local newHeight = self.data.resizing.startCodeHeight + self.data.resizing.startY - event.y
+                self.data.layout.codeHeight = math.max(180, math.min(newHeight, self.data.layout.maxCodeHeight))
             end
         end,
 

@@ -75,7 +75,7 @@ int main(int argc, char *argv[])
         {
             std::cerr << "Usage: imhotep-editor [--scene <file.yaml>] [--mcp-snapshot-socket <absolute-private-socket-path>] "
                          "[--log-level <trace_l3|trace_l2|trace_l1|debug|info|warning|error|critical|off>] "
-                         "[--render-capture <file.ppm> [--render-capture-select <object name>] [--render-capture-tab <light|effects>] "
+                         "[--render-capture <file.ppm> [--render-capture-select <object name>] [--render-capture-tab <light|effects|code>] "
                          "[--render-capture-frames <1..600>]] [--simulate-pixel-ratio <1..4>]\n";
             return 2;
         }

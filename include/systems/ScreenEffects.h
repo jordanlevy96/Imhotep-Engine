@@ -48,11 +48,14 @@ public:
     /// Whether any of them is meant to change the picture
     static bool AnyOn(const std::vector<SceneEffect> &effects);
 
-    /// Why effects can't be drawn, by effect name. Each is found, and logged, the first time it would be drawn.
+    /// Why effects can't be drawn as their files are now, by effect name. Found, and logged, when they would be drawn.
     const std::map<std::string, std::string> &GetErrors() const { return m_errors; }
 
     /// Forget every shader, so the next Draw() reads the files again
     void Reload();
+
+    /// The file of one effect changed. The next Draw() reads it, and stays with the last version that works if this one doesn't.
+    void Reload(const std::string &name);
 
     void Shutdown();
 
@@ -61,9 +64,11 @@ private:
     {
         std::unique_ptr<Shader> shader; ///< None if it could not be loaded
         std::vector<ShaderSetting> settings;
+        bool changed = false; ///< Read the file again before drawing
     };
 
     const Effect *Find(const SceneEffect &effect);
+    void Load(const SceneEffect &effect);
     void Fail(const std::string &name, const std::string &reason);
     bool Resize(int width, int height);
     void ReleasePictures();

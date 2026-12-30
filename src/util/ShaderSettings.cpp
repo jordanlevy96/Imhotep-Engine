@@ -1,11 +1,12 @@
 /** @file ShaderSettings.cpp Finds the uniforms of a shader file that are marked as settings. */
 
 #include "util/ShaderSettings.h"
+#include "util/SourceText.h"
 
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <regex>
+#include <sstream>
 #include <stdexcept>
 
 namespace
@@ -55,15 +56,15 @@ std::vector<ShaderSetting> ShaderSetting::ReadFile(const std::string &path)
     static const std::regex marked(R"(^\s*uniform\b.*//\s*\{.*)");
     static const std::regex setting(R"(^\s*uniform\s+(float|int|bool|vec3)\s+(\w+)\s*=\s*([^;]+);\s*//\s*(\{.*\})\s*$)");
 
-    std::ifstream file(path);
-    if (!file)
-    {
-        throw std::runtime_error("There is no file " + path);
-    }
+    std::istringstream file(SourceText::Read(path));
     std::vector<ShaderSetting> settings;
     std::string line;
     for (int number = 1; std::getline(file, line); ++number)
     {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
         if (!std::regex_match(line, marked))
         {
             continue;
