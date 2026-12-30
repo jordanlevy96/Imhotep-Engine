@@ -1,0 +1,56 @@
+# A start scene. Spinner has its own script, model and shader; everything else it names is the engine's.
+name: "Main"
+
+editorCamera: { x: 0, y: 0.5, z: 14 }
+
+environment:
+  sun:
+    direction: { x: -0.8, y: -0.5, z: -0.35 }
+    intensity: 1.2
+
+scene:
+  objects:
+    - name: "Light"
+      transform:
+        pos: { x: -8, y: 14, z: 12 }
+        color: { r: 0.6, g: 0.6, b: 0.6 }
+      components:
+        - type: "RenderComponent"
+          shader: "Basic.shader"
+          model: "cube.obj"
+
+    - name: "Floor"
+      transform:
+        pos: { x: 0, y: -2.6, z: 0 }
+        scale: { x: 9, y: 0.2, z: 5 }
+        color: { r: 0.62, g: 0.62, b: 0.66 }
+      components:
+        - type: "Lighting"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+          light: "Light"
+
+    - name: "Cube"
+      transform:
+        pos: { x: -3.5, y: -1, z: 0 }
+        scale: { x: 1.4, y: 1.4, z: 1.4 }
+        color: { r: 0.9, g: 0.3, b: 0.25 }
+      components:
+        - type: "Lighting"
+          shader: "Lighting.shader"
+          model: "cube.obj"
+          light: "Light"
+
+    - name: "Spinner"
+      transform:
+        pos: { x: 3, y: -0.4, z: 0 }
+        scale: { x: 2, y: 2, z: 2 }
+        color: { r: 0.25, g: 0.7, b: 0.75 }
+      components:
+        - type: "Lighting"
+          shader: "Stripes.shader"
+          model: "prism.obj"
+          light: "Light"
+        - type: "LuaScript"
+          script: "scripts/Spinner.lua"
+          degreesPerTick: 1

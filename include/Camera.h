@@ -1,6 +1,6 @@
 /**
  * @file Camera.h
- * @brief 3D perspective camera with FPS-style controls
+ * @brief 3D camera with FPS-style controls, with or without perspective
  */
 
 #pragma once
@@ -21,15 +21,17 @@ enum CameraDirections
 };
 
 /**
- * @brief 3D perspective camera with transform and FPS controls
+ * @brief 3D camera with transform and FPS controls
  *
  * Supports mouse-look rotation and WASD-style movement.
- * Uses standard OpenGL perspective projection.
+ * Starts with perspective. Without it (SetOrthographic) things keep their size however far away they are, as in games
+ * seen from a fixed angle.
  */
 class Camera
 {
 public:
     float fov = 45.0f;                                  ///< Field of view in degrees
+    float viewHeight = 0.0f;                            ///< World units from the bottom of the picture to its top, or 0 with perspective. Read only
     float moveSpeed = 0.05f;                             ///< Movement speed multiplier (world units per second)
     Transform transform;                                ///< Camera position and orientation
     glm::vec3 front = glm::vec3(0.0f, 0.0f, -1.0f);   ///< Forward direction vector
@@ -61,6 +63,23 @@ public:
      * @param height Viewport height in pixels
      */
     void SetPerspective(float fov, float width, float height);
+
+    /**
+     * @brief Show the scene without perspective
+     * @param viewHeight World units from the bottom of the picture to its top; must be above 0, or nothing changes
+     *
+     * Objects up to two view heights behind the camera show too, so a camera close to a tall object doesn't cut it off.
+     */
+    void SetOrthographic(float viewHeight);
+
+    bool IsOrthographic() const { return viewHeight > 0.0f; }
+
+    /**
+     * @brief Fit the picture to another size, with or without perspective as before
+     * @param width Viewport width in pixels
+     * @param height Viewport height in pixels
+     */
+    void SetViewport(float width, float height);
 
     /**
      * @brief Translate camera by offset

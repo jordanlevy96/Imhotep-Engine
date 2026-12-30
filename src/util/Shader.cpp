@@ -3,6 +3,7 @@
  * @brief Parse, compile, link, and release shader programs.
  */
 #include "util/Shader.h"
+#include "util/PathResolver.h"
 
 #include <filesystem>
 #include <iostream>
@@ -13,6 +14,27 @@
 
 static const int ERR_LOG_SIZE = 512;
 
+/// Where an included file is: beside the shader, or for a game with its own folder in the engine's shaders/.
+static std::filesystem::path findInclude(const std::filesystem::path &beside)
+{
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(beside, error))
+    {
+        // The same place from the last folder named shaders.
+        const std::string text = beside.lexically_normal().generic_string();
+        const std::string folder = "/shaders/";
+        const size_t at = text.rfind(folder);
+        const auto shared = at == std::string::npos
+                                ? std::filesystem::path()
+                                : std::filesystem::path(PathResolver::GetResourcePath() + "shaders/" + text.substr(at + folder.size()));
+        if (std::filesystem::is_regular_file(shared, error))
+        {
+            return shared;
+        }
+    }
+    return beside;
+}
+
 /// Text of the file an `#include "path"` line names, relative to the shader. Included files can't include others.
 static std::string readInclude(const std::string &line, const std::string &shaderPath)
 {
@@ -22,7 +44,7 @@ static std::string readInclude(const std::string &line, const std::string &shade
     {
         throw std::runtime_error("Shader include needs a path in quotes: " + shaderPath);
     }
-    const auto path = std::filesystem::path(shaderPath).parent_path() / line.substr(open + 1, close - open - 1);
+    const auto path = findInclude(std::filesystem::path(shaderPath).parent_path() / line.substr(open + 1, close - open - 1));
     std::ifstream stream(path);
     if (!stream.is_open())
     {

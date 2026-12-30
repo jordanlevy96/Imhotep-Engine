@@ -35,6 +35,7 @@ TEST_CASE("Without a window, WindowManager answers safely")
     CHECK(window.GetFramebufferSize() == glm::ivec2(0));
     CHECK(window.GetClipboardText().empty());
     CHECK(!window.IsKeyPressed("A"));
+    CHECK(!window.IsMousePressed(MouseButtons::Left));
 
     // None of these may touch the missing window.
     window.SetClipboardText("text");

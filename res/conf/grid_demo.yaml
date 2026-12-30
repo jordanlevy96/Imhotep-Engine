@@ -1,0 +1,15 @@
+# Belts, miners and chests moved by the grid simulation. From build/: ./imhotep --config ../res/conf/grid_demo.yaml
+game:
+  resourcePath: ../res/
+  logPath: ../logs/grid_demo.log
+  appName: Grid demo
+  scenePath: scenes/tests/GridDemo.yaml
+  htmlPath: ui/templates/grid_demo.html
+  cssPath: ui/styles/graphics_demo.css
+  luaStatePath: ui/state/graphics_demo.lua
+  templateName: GridDemo
+
+window:
+  targetFPS: 60
+  windowWidth: 1000
+  windowHeight: 600

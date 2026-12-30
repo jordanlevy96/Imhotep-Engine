@@ -175,6 +175,12 @@ public:
      */
     bool IsKeyPressed(const std::string &keyName) const;
 
+    /// Poll whether a mouse button (MouseButtons) is held down. It counts from a press over the window.
+    bool IsMousePressed(int button) const { return button >= 0 && button < 32 && ((m_mouseButtons >> button) & 1u) != 0; }
+
+    /// Where the mouse was last seen, in window units from the top left.
+    glm::vec2 GetCursor() const { return m_cursor; }
+
     /**
      * @brief Name scripts and handlers see for a windowing-library key code
      * @return "UNKNOWN" for a key without a name, never an empty string
@@ -241,6 +247,8 @@ private:
 
     float m_simulatedPixelRatio = 0.0f; ///< 0: use the display's own
 
+    glm::vec2 m_cursor = glm::vec2(0.0f);
+    unsigned m_mouseButtons = 0; ///< A bit for each button held down
     bool m_testInputOverridesEnabled = false;
     std::unordered_set<std::string> m_testPressedKeys;
 

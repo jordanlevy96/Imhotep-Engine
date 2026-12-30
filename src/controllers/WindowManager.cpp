@@ -449,6 +449,7 @@ void WindowManager::EnableTestInputOverrides(bool enabled)
 {
     m_testInputOverridesEnabled = enabled;
     m_testPressedKeys.clear();
+    m_mouseButtons = 0;
 }
 
 void WindowManager::SetTestKeyPressed(const std::string &keyName, bool pressed)
@@ -569,6 +570,12 @@ void WindowManager::EmitMouseButton(glm::vec2 position, int button, int action, 
     mouseButtonEvent.type = InputTypes::MouseButton;
     mouseButtonEvent.input = glm::vec4(position, static_cast<float>(button), static_cast<float>(action));
     mouseButtonEvent.mods = mods;
+    m_cursor = position;
+    if (button >= 0 && button < 32)
+    {
+        const unsigned bit = 1u << button;
+        m_mouseButtons = action == GLFW_RELEASE ? m_mouseButtons & ~bit : m_mouseButtons | bit;
+    }
     DispatchToHandlers(mouseButtonEvent);
 
     // Only emit Click on GLFW_PRESS to avoid double-triggering on press+release.
@@ -603,6 +610,7 @@ void WindowManager::cursorPos_callback(GLFWwindow *window, double xpos, double y
 
 void WindowManager::EmitCursor(glm::vec2 position)
 {
+    m_cursor = position;
     InputEvent event;
     event.type = InputTypes::Cursor;
     event.input = position;

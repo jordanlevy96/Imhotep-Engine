@@ -22,9 +22,11 @@
 #include "controllers/Registry.h"
 #include "controllers/ScriptManager.h"
 #include "systems/RenderSystem.h"
+#include "systems/SceneCamera.h"
 #include "systems/SceneLoader.h"
 #include "systems/SceneTransform.h"
 #include "systems/ScriptFields.h"
+#include "systems/SpriteSystem.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -128,6 +130,7 @@ void Registry::RemoveAllComponents(EntityID id)
     LightingComponents.RemoveComponent(id);
     RenderComponents.RemoveComponent(id);
     ScriptComponents.RemoveComponent(id);
+    SpriteComponents.RemoveComponent(id);
     TransformComponents.RemoveComponent(id);
     TweenComponents.RemoveComponent(id);
     WorldTransformComponents.RemoveComponent(id);
@@ -223,6 +226,12 @@ SparseSet<ScriptComponent> &Registry::GetComponentSet<ScriptComponent>()
 }
 
 template <>
+SparseSet<Sprite> &Registry::GetComponentSet<Sprite>()
+{
+    return SpriteComponents;
+}
+
+template <>
 SparseSet<Transform> &Registry::GetComponentSet<Transform>()
 {
     return TransformComponents;
@@ -242,9 +251,10 @@ SparseSet<WorldTransform> &Registry::GetComponentSet<WorldTransform>()
 
 bool Registry::LoadScene(const std::string &src)
 {
-    const std::string &res = Game::GetInstance().conf.ResourcePath;
+    const ResourceFolders resources = Game::GetInstance().conf.GetResources();
+    const std::string file = resources.Find(src);
     const EntityID firstSceneEntity = i;
-    std::string where = res + src; // Narrowed to the object being created, for error messages.
+    std::string where = file; // Narrowed to the object being created, for error messages.
     auto rollbackSceneEntities = [&]()
     {
         for (EntityID id = firstSceneEntity; id < i; ++id)
@@ -269,6 +279,10 @@ bool Registry::LoadScene(const std::string &src)
 
         RenderSystem::SetEnvironment(SceneEnvironment::FromScene(yaml));
         RenderSystem::SetSkySun(std::nullopt); // The scene's own sky says it again.
+        if (const auto camera = SceneCamera::FromScene(yaml); camera && Game::GetInstance().cam)
+        {
+            camera->Apply(*Game::GetInstance().cam);
+        }
 
         LOG_DEBUG("[Registry] Checking for scene objects...");
 
@@ -283,7 +297,7 @@ bool Registry::LoadScene(const std::string &src)
         for (const auto &objectNode : objectsNode)
         {
             const std::string &name = objectNode["name"].as<std::string>();
-            where = res + src + ", object '" + name + "'";
+            where = file + ", object '" + name + "'";
             EntityID id = RegisterEntity(name);
             SceneTransform::Read(objectNode["transform"], GetComponent<Transform>(id));
 
@@ -295,8 +309,8 @@ bool Registry::LoadScene(const std::string &src)
                     const std::string componentType = componentNode["type"].as<std::string>();
                     if (componentType == "Lighting")
                     {
-                        const std::string &shaderSrc = (const std::string &)(res) + "shaders/" + componentNode["shader"].as<std::string>();
-                        const std::string &modelSrc = (const std::string &)(res) + "models/" + componentNode["model"].as<std::string>();
+                        const std::string shaderSrc = resources.Find("shaders/" + componentNode["shader"].as<std::string>());
+                        const std::string modelSrc = resources.Find("models/" + componentNode["model"].as<std::string>());
                         const std::string &lightName = componentNode["light"].as<std::string>();
 
                         EntityID light = GetEntityByName(lightName);
@@ -307,10 +321,15 @@ bool Registry::LoadScene(const std::string &src)
                     }
                     else if (componentType == "RenderComponent")
                     {
-                        const std::string &shaderSrc = (const std::string &)(res) + "shaders/" + componentNode["shader"].as<std::string>();
-                        const std::string &modelSrc = (const std::string &)(res) + "models/" + componentNode["model"].as<std::string>();
+                        const std::string shaderSrc = resources.Find("shaders/" + componentNode["shader"].as<std::string>());
+                        const std::string modelSrc = resources.Find("models/" + componentNode["model"].as<std::string>());
                         RenderComponent rc = RenderComponent(shaderSrc, modelSrc);
                         RegisterComponent<RenderComponent>(id, rc);
+                    }
+                    else if (componentType == "Sprite")
+                    {
+                        Sprite sprite = SpriteSystem::Create(resources, SpriteSettings::Read(componentNode));
+                        RegisterComponent<Sprite>(id, sprite);
                     }
                     else if (componentType == "LuaScript")
                     {
@@ -318,7 +337,7 @@ bool Registry::LoadScene(const std::string &src)
                         // Load the script and call the ready function
                         // Be careful with this ready call, if it relies on stuff that hasn't been initialized yet, it'll fail.
 
-                        const std::string &scriptSrc = (const std::string &)(res) + componentNode["script"].as<std::string>();
+                        const std::string scriptSrc = resources.Find(componentNode["script"].as<std::string>());
                         if (!sm.Run(scriptSrc))
                         {
                             LOG_ERROR("Failed to load Lua component script '{}' for entity '{}'",
@@ -364,7 +383,7 @@ bool Registry::LoadScene(const std::string &src)
             }
         }
 
-        LOG_INFO("Loaded scene: {}", res + src);
+        LOG_INFO("Loaded scene: {}", file);
         return true;
     }
     catch (const YAML::Exception &e)
@@ -401,9 +420,9 @@ void Registry::AttachScript(EntityID entityId, const std::string &name, py::obje
 
 std::shared_ptr<RenderComponent> Registry::CreateRenderComponent(const std::string &shaderSrc, const std::string &meshSrc)
 {
-    const std::string &res = Game::GetInstance().conf.ResourcePath;
-    std::string shaderPath = (res) + "shaders/" + shaderSrc;
-    std::string meshPath = (res) + "models/" + meshSrc;
+    const ResourceFolders resources = Game::GetInstance().conf.GetResources();
+    std::string shaderPath = resources.Find("shaders/" + shaderSrc);
+    std::string meshPath = resources.Find("models/" + meshSrc);
 
     std::shared_ptr<RenderComponent> rc = std::make_shared<RenderComponent>(shaderPath, meshPath);
 

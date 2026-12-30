@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "util/ResourceFolders.h"
+
 #include <map>
 #include <string>
 #include <vector>
@@ -19,7 +21,7 @@ namespace YAML
  *
  * @code{.yaml}
  * effects:              # in this order; each one changes the picture that the one before it left
- *   - effect: Bloom     # res/shaders/effects/Bloom.shader
+ *   - effect: Bloom     # shaders/effects/Bloom.shader
  *     strength: 1.5     # settings the scene changes; the others keep the shader's own values
  *   - effect: Lens
  *     enabled: false    # in the list, but not drawn
@@ -36,7 +38,7 @@ struct SceneEffect
     /// The one effect that needs more than its own file: Glow draws the blurs its shader adds to the picture.
     static constexpr const char *Bloom = "Bloom";
 
-    static std::string FileFor(const std::string &resourceRoot, const std::string &name);
+    static std::string FileFor(const ResourceFolders &resources, const std::string &name);
 
     /**
      * @brief Read a scene's effects, in drawing order
@@ -54,7 +56,7 @@ struct SceneEffect
     };
 
     /// What keeps this effect from looking as the scene asks: its file, or settings the file doesn't have
-    std::vector<Problem> FindProblems(const std::string &resourceRoot) const;
+    std::vector<Problem> FindProblems(const ResourceFolders &resources) const;
 };
 
 /**
@@ -68,8 +70,8 @@ struct EffectPreset
     std::string label; ///< Its `name`
     std::string hint;  ///< Or what is wrong with the file
 
-    static std::string FileFor(const std::string &resourceRoot, const std::string &id);
+    static std::string FileFor(const ResourceFolders &resources, const std::string &id);
 
     /// Every preset, sorted by id
-    static std::vector<EffectPreset> List(const std::string &resourceRoot);
+    static std::vector<EffectPreset> List(const ResourceFolders &resources);
 };

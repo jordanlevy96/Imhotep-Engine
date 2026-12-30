@@ -5,7 +5,7 @@
  * Program contract: accepts a project root and relative scene path, writes YAML to stdout,
  * and reports validation or path errors to stderr with a nonzero exit code.
  *
- * With --check <resource-root> <scene-path> it prints one "file:line: object: message" line per
+ * With --check <resource-root> <scene-path> [<game-folder>], where a game with its own folder has its files in both, it prints one "file:line: object: message" line per
  * problem and exits 1, or an OK line and exits 0. No Lua runs.
  */
 #include "mcp/SceneCheck.h"
@@ -18,9 +18,9 @@ namespace fs = std::filesystem;
 
 namespace
 {
-    int PrintCheck(const fs::path &root, const std::string &scene)
+    int PrintCheck(const ResourceFolders &resources, const std::string &scene)
     {
-        const auto problems = CheckScene(root.string(), scene);
+        const auto problems = CheckScene(resources, scene);
         for (const auto &problem : problems)
         {
             std::cout << (problem.file.empty() ? scene : problem.file) << ':';
@@ -39,13 +39,14 @@ namespace
 
 int main(int argc, char **argv)
 {
-    const bool check = argc == 4 && std::string(argv[1]) == "--check";
+    const bool check = (argc == 4 || argc == 5) && std::string(argv[1]) == "--check";
     if (argc != 3 && !check)
     {
         std::cerr << "usage: imhotep-scene-inspect <project-root> <scene-path>\n"
-                     "       imhotep-scene-inspect --check <resource-root> <scene-path>\n";
+                     "       imhotep-scene-inspect --check <resource-root> <scene-path> [<game-folder>]\n";
         return 2;
     }
+    const std::string game = argc == 5 ? argv[4] : "";
     if (check)
     {
         ++argv; // The same <root> <scene> pair follows, with res/ as the root.
@@ -65,6 +66,17 @@ int main(int argc, char **argv)
         std::cerr << "scene path must be relative to " << rootName << " root\n";
         return 2;
     }
+    if (check)
+    {
+        const ResourceFolders resources(game, root.generic_string());
+        const std::string name = resources.NameOf(resources.Find(requested.generic_string()));
+        if (name.empty())
+        {
+            std::cerr << "scene path is missing or outside resource root\n";
+            return 2;
+        }
+        return PrintCheck(resources, name);
+    }
     const fs::path scene = fs::canonical(root / requested, error);
     if (error || !fs::is_regular_file(scene) || scene.lexically_relative(root).empty() ||
         *scene.lexically_relative(root).begin() == "..")
@@ -72,11 +84,6 @@ int main(int argc, char **argv)
         std::cerr << "scene path is missing or outside " << rootName << " root\n";
         return 2;
     }
-    if (check)
-    {
-        return PrintCheck(root, scene.lexically_relative(root).generic_string());
-    }
-
     SceneDocument document;
     if (!document.Load(scene.string()))
     {

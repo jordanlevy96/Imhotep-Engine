@@ -1,6 +1,8 @@
 /** @file SettingControl.h Sliders, colors, choices and texts that scripts and shaders offer the editor. */
 #pragma once
 
+#include "util/ResourceFolders.h"
+
 #include <sol/sol.hpp>
 
 #include <optional>
@@ -40,7 +42,7 @@ struct SettingControl
     /// A slider's value with its digits.
     std::string Format(double value) const;
     /// The scene's text for what someone typed, or empty with an error. A number may lie past the slider's ends.
-    std::optional<std::string> FromTyping(const std::string &typed, const std::string &resourceRoot,
+    std::optional<std::string> FromTyping(const std::string &typed, const ResourceFolders &resources,
                                           std::string &error) const;
 
     /// A Lua number, boolean or string as scene files write it.

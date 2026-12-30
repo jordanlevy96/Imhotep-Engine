@@ -1,6 +1,8 @@
 /** @file PlaySession.h Selection and ownership for one launched game process. */
 #pragma once
 
+#include "util/ResourceFolders.h"
+
 #include <string>
 #include <yaml-cpp/yaml.h>
 
@@ -14,8 +16,9 @@ public:
     PlaySession(const PlaySession &) = delete;
     PlaySession &operator=(const PlaySession &) = delete;
 
+    /// @param resources The game's folder, if it has its own, and then the engine's res/
     /// Failure preserves the current selection and updates GetStatus().
-    bool SelectConfig(const std::string &resourceRoot, const std::string &relativePath);
+    bool SelectConfig(const ResourceFolders &resources, const std::string &name);
 
     /// Requires a selected config and a saved, clean scene; owns the launched child.
     bool Start(const std::string &scenePath, bool dirty, const std::string &executable,
@@ -26,14 +29,19 @@ public:
 
     bool IsRunning() const { return m_pid > 0; }
     const std::string &GetStatus() const { return m_status; }
-    /// Selected path relative to resourceRoot.
+    /// Whether this is what SelectConfig() last accepted.
+    bool IsSelected(const ResourceFolders &resources, const std::string &name) const
+    {
+        return !name.empty() && name == m_configPath && resources == m_resources;
+    }
+    /// Name of the selected configuration in its resources.
     const std::string &GetConfigPath() const { return m_configPath; }
     /// Empty before the first launch.
     const std::string &GetLogPath() const { return m_logPath; }
 
 private:
     YAML::Node m_config;
-    std::string m_resourceRoot;
+    ResourceFolders m_resources;
     std::string m_configPath;
     std::string m_logPath;
     std::string m_status = "Play Saved Scene runs the saved scene with the configuration above.";

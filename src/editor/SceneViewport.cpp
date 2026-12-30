@@ -6,6 +6,7 @@
 #include "editor/SceneViewport.h"
 #include "systems/RenderSystem.h"
 #include "systems/SkyBackgroundRenderer.h"
+#include "systems/SpriteSystem.h"
 #include "systems/TiledBackgroundRenderer.h"
 #include "components/RenderComponent.h"
 #include "components/Lighting.h"
@@ -17,6 +18,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <map>
+#include <optional>
 
 namespace
 {
@@ -244,6 +246,11 @@ SceneViewport::Ball SceneViewport::GetEntityBall(EntityID entity) const
     }
     const glm::mat4 &world = m_registry->GetComponent<WorldTransform>(entity).matrix;
     ball.center = glm::vec3(world[3]);
+    if (m_registry->HasComponent<Sprite>(entity))
+    {
+        const SpriteQuad quad = SpriteSystem::GetQuad(entity, *m_camera);
+        return {quad.corner + (quad.right + quad.up) * 0.5f, glm::length(quad.right + quad.up) * 0.5f};
+    }
     if (m_registry->HasComponent<RenderComponent>(entity))
     {
         const auto &mesh = m_registry->GetComponent<RenderComponent>(entity).mesh;
@@ -262,8 +269,9 @@ void SceneViewport::RenderSelectionOutline(int fbX, int fbY, int fbWidth, int fb
     outlined.push_back(m_selectedEntityId);
     outlined.erase(std::remove_if(outlined.begin(), outlined.end(), [&](EntityID id)
     {
-        return !m_registry->HasComponent<WorldTransform>(id) || !m_registry->HasComponent<RenderComponent>(id) ||
-               !m_registry->GetComponent<RenderComponent>(id).mesh;
+        return !m_registry->HasComponent<WorldTransform>(id) ||
+               !(m_registry->HasComponent<Sprite>(id) ||
+                 (m_registry->HasComponent<RenderComponent>(id) && m_registry->GetComponent<RenderComponent>(id).mesh));
     }), outlined.end());
     if (outlined.empty())
     {
@@ -281,6 +289,18 @@ void SceneViewport::RenderSelectionOutline(int fbX, int fbY, int fbWidth, int fb
     std::map<const Mesh *, MeshBounds> known; // Parts often share a mesh.
     for (const EntityID id : outlined)
     {
+        if (m_registry->HasComponent<Sprite>(id))
+        {
+            const SpriteQuad quad = SpriteSystem::GetQuad(id, *m_camera);
+            m_selectionOutline.AddShape({quad.corner, quad.corner + quad.right, quad.corner + quad.up, quad.corner + quad.right + quad.up}, [&]()
+            {
+                SpriteSystem::DrawShapes(*m_camera, [id](EntityID other) { return other == id ? std::optional(glm::vec4(1.0f)) : std::nullopt; });
+            });
+        }
+        if (!m_registry->HasComponent<RenderComponent>(id))
+        {
+            continue;
+        }
         const Mesh &mesh = *m_registry->GetComponent<RenderComponent>(id).mesh;
         const glm::mat4 &world = m_registry->GetComponent<WorldTransform>(id).matrix;
         const auto [found, isNew] = known.try_emplace(&mesh);
@@ -333,8 +353,7 @@ void SceneViewport::Resize(int width, int height)
     m_width = width;
     m_height = height;
 
-    // Update camera perspective
-    m_camera->SetPerspective(m_camera->fov, static_cast<float>(width), static_cast<float>(height));
+    m_camera->SetViewport(static_cast<float>(width), static_cast<float>(height));
 
     // Recreate pick framebuffer
     DeleteFramebuffer();
@@ -429,6 +448,16 @@ void SceneViewport::RenderPickingPass()
     m_pickShader->SetMat4("view", view);
     m_pickShader->SetMat4("projection", m_camera->Projection);
 
+    // The +1 keeps 0 for "no entity", so that the first entity can be picked too.
+    const auto colorOf = [](EntityID id) -> std::optional<glm::vec4>
+    {
+        if (id >= 0x00FFFFFEu)
+        {
+            return std::nullopt; // Out of 24-bit range for picking.
+        }
+        const uint32_t encoded = static_cast<uint32_t>(id) + 1u;
+        return glm::vec4(encoded & 0xFF, (encoded >> 8) & 0xFF, (encoded >> 16) & 0xFF, 255.0f) / 255.0f;
+    };
     for (EntityID id : m_registry->GetComponentSet<RenderComponent>().Entities())
     {
         if (!m_registry->HasComponent<WorldTransform>(id) || !m_registry->HasComponent<RenderComponent>(id))
@@ -443,26 +472,21 @@ void SceneViewport::RenderPickingPass()
             continue;
         }
 
-        // Encode EntityID into 24-bit RGB with +1 offset so "0" remains reserved for "no entity".
-        // This allows entityId==0 to be pickable and avoids ambiguity with the clear color.
-        uint32_t id32 = static_cast<uint32_t>(id);
-        if (id32 >= 0x00FFFFFEu)
+        const auto color = colorOf(id);
+        if (!color)
         {
-            continue; // Out of 24-bit range for picking.
+            continue;
         }
 
-        uint32_t encoded = (id32 + 1u) & 0x00FFFFFFu;
-        float r = static_cast<float>((encoded >> 0) & 0xFF) / 255.0f;
-        float g = static_cast<float>((encoded >> 8) & 0xFF) / 255.0f;
-        float b = static_cast<float>((encoded >> 16) & 0xFF) / 255.0f;
-
         m_pickShader->SetMat4("model", wt.matrix);
-        m_pickShader->SetVec4("idColor", r, g, b, 1.0f);
+        m_pickShader->SetVec4("idColor", *color);
 
         glBindVertexArray(rc.mesh->VAO);
         glDrawElements(GL_TRIANGLES, rc.mesh->indices.size(), GL_UNSIGNED_INT, 0);
         glBindVertexArray(0);
     }
+
+    SpriteSystem::DrawShapes(*m_camera, colorOf);
 
     // Restore GL state (picking is invoked during input handling, outside normal render flow).
     if (prevBlendEnabled)
