@@ -3,6 +3,7 @@
 #include "editor/PictureSettings.h"
 #include "editor/Editor.h"
 #include "editor/LightSettings.h"
+#include "util/ShaderMistakes.h"
 #include "util/Logger.h"
 #include "util/ConfigLoader.h"
 #include "systems/LuaUIState.h"
@@ -157,6 +158,31 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
 
     // Create the shell first, then project authored objects. Only scripts that ask for it run (ScriptPreview).
     LoadEditorUI();
+    EffectCodePanel::Host host;
+    host.getResources = [this]() { return conf.GetResources(); };
+    host.state = m_reactiveUI->GetLuaState();
+    host.getEffects = [this]()
+    {
+        std::vector<std::string> names;
+        for (const auto &effect : m_sceneSession.GetEffects())
+        {
+            names.push_back(effect.name);
+        }
+        return names;
+    };
+    host.getError = [this](const std::string &name)
+    {
+        for (const auto &effect : m_sceneSession.GetEffects())
+        {
+            if (effect.name == name)
+            {
+                return GetEffectError(effect);
+            }
+        }
+        return std::string();
+    };
+    host.changed = [this](const std::string &name) { OnEffectCodeChanged(name); };
+    m_codePanel.Attach(std::move(host));
     if (!scenePath.empty())
     {
         m_reactiveUI->GetLuaState()->SetValue("data.scene.path", scenePath);
@@ -332,6 +358,47 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         }
     };
 
+    methods["showEffectsUpTo"] = [this](sol::table, int count)
+    {
+        auto state = m_reactiveUI->GetLuaState();
+        const bool already = state->GetValue("data.effects.upTo").as<int>() == count;
+        state->SetValue("data.effects.upTo", already ? -1 : count);
+        UpdateEffects();
+    };
+    methods["toggleCode"] = [this, endTyping](sol::table)
+    {
+        endTyping();
+        auto state = m_reactiveUI->GetLuaState();
+        state->SetValue("data.code.open", !state->GetValue("data.code.open").as<bool>());
+        UpdateEffects();
+    };
+    methods["pressCode"] = [this](sol::table, sol::table event)
+    {
+        if (!IsInCode())
+        {
+            m_reactiveUI->DispatchEvent("click", "focusInput('')", {}); // Ends what was typed elsewhere.
+            m_focusedInputField = EffectCodePanel::Field;
+            m_reactiveUI->GetLuaState()->SetValue("data.focusedField", m_focusedInputField);
+        }
+        const bool shift = m_windowManager->IsKeyPressed("LEFT_SHIFT") || m_windowManager->IsKeyPressed("RIGHT_SHIFT");
+        m_codePanel.Press({event.get_or("x", 0.0f), event.get_or("y", 0.0f)}, shift);
+        m_codeHeld = true;
+    };
+    methods["dragCode"] = [this](sol::table, sol::table event)
+    {
+        if (m_codeHeld)
+        {
+            m_codePanel.Drag({event.get_or("x", 0.0f), event.get_or("y", 0.0f)});
+        }
+    };
+    methods["releaseCode"] = [this](sol::table) { m_codeHeld = false; };
+    methods["measureCode"] = [](sol::table) {}; // Marks the letters that EffectCodePanel measures.
+    methods["saveCode"] = [this](sol::table) { m_codePanel.Save(); };
+    methods["discardCode"] = [this](sol::table) { m_codePanel.Discard(); };
+    methods["takeCodeFile"] = [this](sol::table) { m_codePanel.TakeFile(); };
+    methods["openCodeOutside"] = [this](sol::table) { m_codePanel.OpenOutside(); };
+    methods["goToCodeLine"] = [this](sol::table, int line) { m_codePanel.GoTo(line); };
+
     methods["openScene"] = [this](sol::table) { OpenSceneDocument(); };
     methods["discardAndOpenScene"] = [this](sol::table) { OpenSceneDocument(true); };
     methods["saveScene"] = [this](sol::table) { SaveSceneDocument(); };
@@ -400,8 +467,17 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     methods["quitWithoutSaving"] = [this](sol::table) { m_shouldClose = true; };
     methods["saveAndQuit"] = [this](sol::table)
     {
+        if (!m_codePanel.SaveAll())
+        {
+            m_reactiveUI->GetLuaState()->SetValue("data.scene.error", "The code of an effect can't be saved.");
+            m_reactiveUI->GetLuaState()->MarkDirty();
+            return;
+        }
         // A new scene has no file yet, so it goes to the path the dialog shows.
-        SaveSceneDocument(m_sceneSession.GetPath().empty());
+        if (m_sceneSession.IsDirty())
+        {
+            SaveSceneDocument(m_sceneSession.GetPath().empty());
+        }
         // If the save failed, the dialog stays open and shows why.
         m_shouldClose = !m_sceneSession.IsDirty();
     };
@@ -412,7 +488,11 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     };
     methods["startScenePlay"] = [this](sol::table)
     {
-        if (SelectGameConfig())
+        if (const auto unsaved = m_codePanel.GetUnsavedInScene(); !unsaved.empty())
+        {
+            m_playSession.Refuse("Save the code of " + unsaved.front() + " before Play: the game reads the file.");
+        }
+        else if (SelectGameConfig())
         {
             m_playSession.Start(m_sceneSession.GetPath(), m_sceneSession.IsDirty(),
                                 IMHOTEP_PLAY_EXECUTABLE, std::filesystem::current_path().string());
@@ -815,6 +895,8 @@ bool Editor::RunFrame()
     m_viewport->AdvanceTime(m_delta / 1000.0);
     SpriteSystem::AdvanceClock(m_delta / 1000.0);
 
+    m_codePanel.Update();
+
     // Update UI Editor (handles debounced preview updates)
     {
         imhotep::perf::ScopedSystemTimer timer(&m_frameTimings, "UIEditorPreview");
@@ -836,7 +918,7 @@ bool Editor::RunFrame()
 
 void Editor::RequestQuit()
 {
-    if (!m_sceneSession.IsDirty())
+    if (!HasUnsavedChanges())
     {
         LOG_INFO("[Editor] Closing");
         m_shouldClose = true;
@@ -856,6 +938,12 @@ void Editor::SetQuitDialogOpen(bool open)
         state->SetValue("data.focusedField", "");
         state->SetValue("data.openMenu", "");
         state->SetValue("data.scene.error", "");
+        std::string code;
+        for (const auto &effect : m_codePanel.GetUnsaved())
+        {
+            code += (code.empty() ? "" : ", ") + effect + ".shader";
+        }
+        state->SetValue("data.code.allUnsaved", code);
     }
     state->SetValue("data.quitDialog", open);
     state->MarkDirty();
@@ -902,7 +990,8 @@ bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &
     }
     if (!inspectorTab.empty())
     {
-        CallUIMethod("showInspectorTab", inspectorTab);
+        m_reactiveUI->GetLuaState()->SetValue("data.code.open", inspectorTab == "code");
+        CallUIMethod("showInspectorTab", inspectorTab == "code" ? "effects" : inspectorTab);
     }
 
     // Fixed steps and no vsync, so every run draws the same frames.
@@ -912,16 +1001,22 @@ bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &
     {
         m_windowManager->PollEvents();
         UpdateSystems(fixedDelta);
+        m_codePanel.Update();
         Render();
         m_windowManager->SwapBuffers();
     }
 
     // The UI rasterizes on its own thread; wait until it has drawn the latest state before the final frame.
-    const std::uint64_t revision = m_htmlRenderer->LoadHTMLAndGetRevision(m_reactiveUI->GetRenderedHTML());
-    if (!m_htmlRenderer->WaitForHTMLRevision(revision, std::chrono::milliseconds(5000)))
+    // Twice, because the code panel fills the room that it finds on the page.
+    for (int pass = 0; pass < 2; ++pass)
     {
-        std::cerr << "[RenderCapture] FAIL: UI did not finish rendering within 5 s\n";
-        return false;
+        const std::uint64_t revision = m_htmlRenderer->LoadHTMLAndGetRevision(m_reactiveUI->GetRenderedHTML());
+        if (!m_htmlRenderer->WaitForHTMLRevision(revision, std::chrono::milliseconds(5000)))
+        {
+            std::cerr << "[RenderCapture] FAIL: UI did not finish rendering within 5 s\n";
+            return false;
+        }
+        m_codePanel.Update();
     }
     Render();
 
@@ -985,6 +1080,7 @@ void Editor::Shutdown()
         delete m_viewport;
         m_viewport = nullptr;
     }
+    m_codePanel.Close();
     m_scriptPreview.Clear(); // Its scripts must go before their Lua state.
     m_core.Shutdown();
 
@@ -1075,9 +1171,9 @@ void Editor::Render()
             ShowHandles();
             m_viewport->RenderToScreen(fbX, fbY, iw, ih);
         }
-        if (m_viewport->GetEffects().GetErrors().size() != m_knownEffectErrors)
+        if (m_viewport->GetEffects().GetErrors() != m_knownEffectErrors)
         {
-            UpdateControls(); // An effect didn't compile.
+            UpdateControls(); // An effect didn't compile, or does again.
         }
 
         // Restore full-screen viewport for UI compositing.
@@ -1212,6 +1308,13 @@ void Editor::UpdatePanelLimit()
         state->SetValue("data.layout.maxPanelWidth", limit);
         state->MarkDirty();
     }
+    constexpr float codeShare = 0.65f; // The rest is for the picture that the code makes.
+    const int codeLimit = static_cast<int>(m_windowManager->GetSize().y * codeShare);
+    if (codeLimit > 0 && state && state->GetValue("data.layout.maxCodeHeight").as<int>() != codeLimit)
+    {
+        state->SetValue("data.layout.maxCodeHeight", codeLimit);
+        state->MarkDirty();
+    }
 }
 
 bool Editor::HandleScroll(const InputEvent &event)
@@ -1224,6 +1327,10 @@ bool Editor::HandleScroll(const InputEvent &event)
     if (event.type != InputTypes::Scroll || IsOverlayOpen())
     {
         return false;
+    }
+    if (m_codePanel.Scroll(m_cursor, std::get<glm::vec2>(event.input)))
+    {
+        return true;
     }
     if (ToViewport(m_cursor))
     {
@@ -1302,6 +1409,12 @@ bool Editor::HandleTextInput(const InputEvent &event)
     if (ch.empty())
     {
         return false;
+    }
+
+    if (IsInCode())
+    {
+        m_codePanel.Type(ch);
+        return true;
     }
 
     // If we have a focused input field, update its value
@@ -1441,6 +1554,11 @@ bool Editor::HandleEditorInput(const InputEvent &event)
     if (key == "Q" && (event.mods & (InputMods::Control | InputMods::Super)))
     {
         RequestQuit();
+        return true;
+    }
+
+    if (IsInCode() && !IsOverlayOpen() && m_codePanel.Key(key, event.mods))
+    {
         return true;
     }
 
@@ -3120,6 +3238,10 @@ void Editor::SaveSceneDocument(bool saveAs)
             {
                 SetGamePath(game);
                 ShowGame(before);
+                if (conf.GamePath != before)
+                {
+                    OnEffectCodeChanged(""); // The game can have its own version of an effect.
+                }
             }
         }
     }
@@ -3232,18 +3354,35 @@ void Editor::UpdateEffects()
     auto state = m_reactiveUI->GetLuaState();
     sol::state &lua = ScriptManager::GetInstance().GetLuaState();
     const auto effects = m_sceneSession.GetEffects();
-    m_knownEffectErrors = m_viewport->GetEffects().GetErrors().size();
+    m_knownEffectErrors = m_viewport->GetEffects().GetErrors();
 
     sol::table list = lua.create_table();
     for (size_t i = 0; i < effects.size(); ++i)
     {
         list.add(lua.create_table_with("index", static_cast<int>(i), "name", effects[i].name, "on", effects[i].enabled,
+                                       "next", static_cast<int>(i) + 1, "last", i + 1 == effects.size(),
                                        "wrong", !GetEffectError(effects[i]).empty()));
     }
     // After an undo there can be fewer effects than before.
     const int selected = state->GetValue("data.effects.selected").as<int>();
     state->SetValue("data.effects.selected", std::clamp(selected, 0, std::max(static_cast<int>(effects.size()) - 1, 0)));
     state->SetValue("data.effects.list", list);
+
+    // The picture after one of the effects, for as long as this tab is open.
+    int upTo = state->GetValue("data.effects.upTo").as<int>();
+    if (upTo >= static_cast<int>(effects.size()))
+    {
+        upTo = -1; // After the last one is after all of them.
+    }
+    state->SetValue("data.effects.upTo", upTo);
+    m_viewport->SetEffectsShown(IsEffectsTabOpen() && upTo >= 0 ? std::make_optional(static_cast<size_t>(upTo)) : std::nullopt);
+
+    const auto shown = GetSelectedEffect();
+    m_codePanel.Show(shown ? effects[*shown].name : std::string());
+    if (IsInCode() && !m_codePanel.IsShown())
+    {
+        m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
+    }
 }
 
 void Editor::ShowEffectChoices(const std::string &kind)
@@ -3276,6 +3415,19 @@ std::string Editor::GetEffectError(const SceneEffect &effect)
     const std::string error = m_effectSettings.GetError(effect, conf.GetResources());
     const auto drawing = errors.find(effect.name);
     return error.empty() && drawing != errors.end() ? drawing->second : error;
+}
+
+void Editor::OnEffectCodeChanged(const std::string &name)
+{
+    m_effectSettings.Clear();
+    for (const auto &effect : m_sceneSession.GetEffects())
+    {
+        if (name.empty() || name == effect.name)
+        {
+            m_viewport->GetEffects().Reload(effect.name);
+        }
+    }
+    UpdateControls();
 }
 
 void Editor::EditEffects(bool changed, size_t selected)
@@ -3322,7 +3474,13 @@ void Editor::UpdateControls()
     {
         const auto effects = m_sceneSession.GetEffects();
         owner = selected ? "effect " + std::to_string(*selected) + " " + effects[*selected].name : "effects";
-        problem = selected ? GetEffectError(effects[*selected]) : "";
+        // The shader panel shows every mistake at its line. The controls would jump up and down while one types there.
+        const auto mistakes = ShaderMistake::Read(selected && !m_codePanel.IsShown() ? GetEffectError(effects[*selected]) : "");
+        if (!mistakes.empty())
+        {
+            const int line = mistakes.front().line;
+            problem = (line > 0 ? "Line " + std::to_string(line) + " of the code: " : "") + mistakes.front().text;
+        }
     }
     else if (IsLightTabOpen())
     {

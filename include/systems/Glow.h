@@ -44,10 +44,11 @@ public:
     /**
      * @brief Draw @p picture with its glow into the rectangle @p x, @p y, @p width, @p height of the bound framebuffer
      * @param picture Texture of exactly @p width by @p height
+     * @param mix effects/Bloom.shader, with any setting of its own that GlowSettings doesn't have already in it
      * @return false if the driver or the shaders can't do it; nothing is drawn then
      * @note Leaves OpenGL state as it was
      */
-    bool Draw(GLuint picture, int x, int y, int width, int height, const GlowSettings &settings);
+    bool Draw(GLuint picture, int x, int y, int width, int height, const GlowSettings &settings, Shader &mix);
 
     void Shutdown();
 
@@ -68,7 +69,6 @@ private:
     std::unique_ptr<Shader> m_bright;
     std::unique_ptr<Shader> m_shrink;
     std::unique_ptr<Shader> m_grow;
-    std::unique_ptr<Shader> m_mix;
     GLuint m_emptyVao = 0; ///< Core profile needs one bound even when a draw reads no vertices
     std::vector<Level> m_levels;
     int m_width = 0;

@@ -43,7 +43,9 @@ set(IMHOTEP_SCENE_ENVIRONMENT_SOURCES
     "src/systems/SceneEffect.cpp"
     "src/systems/SkySun.cpp"
     "src/util/ResourceFolders.cpp"
+    "src/util/ShaderMistakes.cpp"
     "src/util/ShaderSettings.cpp"
+    "src/util/SourceText.cpp"
     "src/util/YamlText.cpp"
 )
 
@@ -364,6 +366,8 @@ set(IMHOTEP_EDITOR_SOURCES
     "src/editor/Editor.cpp"
     "src/editor/EditorCamera.cpp"
     "src/editor/SceneViewport.cpp"
+    "src/editor/CodeBox.cpp"
+    "src/editor/EffectCodePanel.cpp"
     "src/editor/EffectSettings.cpp"
     "src/editor/LightSettings.cpp"
     "src/editor/PictureSettings.cpp"
@@ -377,6 +381,7 @@ set(IMHOTEP_EDITOR_SOURCES
     "src/editor/SceneSession.cpp"
     "src/editor/PlaySession.cpp"
     "src/editor/EditorSnapshotIpc.cpp"
+    "src/util/OpenInCodeEditor.cpp"
 )
 add_executable(imhotep-editor "src/editor/main.cpp" ${IMHOTEP_EDITOR_SOURCES})
 target_link_libraries(imhotep-editor PRIVATE core)
@@ -685,6 +690,11 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-editor-camera-tests PRIVATE imhotep_test_support core)
     add_test(NAME editor.camera COMMAND imhotep-editor-camera-tests)
 
+    add_executable(imhotep-code-box-tests "tests/CodeBoxTests.cpp" "src/editor/CodeBox.cpp")
+    target_include_directories(imhotep-code-box-tests PRIVATE include ${core_INCLUDE_DIRS})
+    target_link_libraries(imhotep-code-box-tests PRIVATE imhotep_test_support)
+    add_test(NAME editor.code-box COMMAND imhotep-code-box-tests)
+
     add_executable(imhotep-transform-gizmo-tests "tests/TransformGizmoTests.cpp" "src/editor/TransformGizmo.cpp")
     target_link_libraries(imhotep-transform-gizmo-tests PRIVATE imhotep_test_support core)
     add_test(NAME editor.gizmo COMMAND imhotep-transform-gizmo-tests)
@@ -934,6 +944,10 @@ if(IMHOTEP_BUILD_TESTS)
         TARGET imhotep-editor
         ARGS --scene ../res/scenes/tests/EffectsDemo.yaml --render-capture @OUT_DIR@/editor.ppm --render-capture-tab effects
         CAPTURE_FILE editor.ppm)
+    imhotep_add_render_test(editor-code
+        TARGET imhotep-editor
+        ARGS --scene ../res/scenes/tests/EffectsDemo.yaml --render-capture @OUT_DIR@/editor.ppm --render-capture-tab code
+        CAPTURE_FILE editor.ppm)
 
     # Play runs with a log (--play). Draws nothing, but loading needs OpenGL, so it runs with the render tests.
     if(Python3_Interpreter_FOUND)
@@ -960,11 +974,16 @@ if(IMHOTEP_BUILD_TESTS)
     target_compile_definitions(imhotep-editor-window-tests PRIVATE
         IMHOTEP_PLAY_EXECUTABLE="$<TARGET_FILE:imhotep>")
     add_dependencies(imhotep-editor-window-tests imhotep)
-    add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests)
-    set_tests_properties(render.editor-window PROPERTIES
+    # In two parts, so that they can run side by side.
+    add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests "--test-suite-exclude=shader panel")
+    add_test(NAME render.editor-shader-panel COMMAND imhotep-editor-window-tests "--test-suite=shader panel")
+    set_tests_properties(render.editor-window render.editor-shader-panel PROPERTIES
         LABELS render TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    # The shader panel's tests keep an effect of their own in res/ for a moment. Tests that read the whole folder wait.
+    set_tests_properties(render.editor-shader-panel editor.script-preview editor.scene-document PROPERTIES
+        RESOURCE_LOCK effects-folder)
     if(NOT APPLE AND NOT WIN32)
-        set_tests_properties(render.editor-window PROPERTIES
+        set_tests_properties(render.editor-window render.editor-shader-panel PROPERTIES
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
     endif()
 

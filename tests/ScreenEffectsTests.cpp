@@ -5,6 +5,9 @@
 #include "support/SceneSquare.h"
 #include "support/TestFiles.h"
 #include "systems/ScreenEffects.h"
+#include "util/PathResolver.h"
+#include "util/ShaderMistakes.h"
+#include "util/SourceText.h"
 
 #include <doctest/doctest.h>
 #include <yaml-cpp/yaml.h>
@@ -151,6 +154,77 @@ TEST_CASE_FIXTURE(EffectsFixture, "An effect that can't be drawn is left out, wi
     CHECK(effects.GetErrors().empty());
 }
 
+TEST_CASE_FIXTURE(EffectsFixture, "While a file changes, the last version that works is drawn, and the mistake has its line")
+{
+    const std::string file = SceneEffect::FileFor(folder.Path().generic_string(), "Half");
+    Write("Half", "", "color * 0.5");
+    REQUIRE(Draw({{"Half", true, {}}}));
+    CHECK(At(10, 10)[0] == 100);
+
+    // Unsaved text comes before the file.
+    std::string text = SourceText::Read(file);
+    text.replace(text.find("0.5"), 3, "0.25");
+    SourceText::SetDraft(file, text);
+    REQUIRE(Draw({{"Half", true, {}}}));
+    CHECK_MESSAGE(At(10, 10)[0] == 100, "nobody said that it changed");
+    effects.Reload("Half");
+    REQUIRE(Draw({{"Half", true, {}}}));
+    CHECK(At(10, 10)[0] == 50);
+
+    text.replace(text.find("color * "), 5, "colour");
+    SourceText::SetDraft(file, text);
+    effects.Reload("Half");
+    REQUIRE(Draw({{"Half", true, {}}}));
+    CHECK(At(10, 10)[0] == 50);
+    REQUIRE(effects.GetErrors().size() == 1);
+    const auto mistakes = ShaderMistake::Read(effects.GetErrors().at("Half"));
+    REQUIRE_FALSE(mistakes.empty());
+    CHECK(mistakes[0].line == 14);
+    CHECK(mistakes[0].text == doctest::Contains("colour"));
+
+    SourceText::ClearDraft(file);
+    effects.Reload("Half");
+    REQUIRE(Draw({{"Half", true, {}}}));
+    CHECK(At(10, 10)[0] == 100);
+    CHECK(effects.GetErrors().empty());
+}
+
+TEST_CASE_FIXTURE(EffectsFixture, "A mistake in an included file shows at its #include")
+{
+    WriteFile(folder.Path() / "shaders/effects/Part.glsl", "float Half()\n{\n    return haalf;\n}\n");
+    Write("Uses", "#include \"Part.glsl\"", "color * Half()");
+    CHECK_FALSE(Draw({{"Uses", true, {}}}));
+    const auto mistakes = ShaderMistake::Read(effects.GetErrors().at("Uses"));
+    REQUIRE_FALSE(mistakes.empty());
+    CHECK(mistakes[0].line == 10);
+    CHECK(mistakes[0].text == doctest::Contains("in the included file, line 3"));
+
+    Write("Uses", "#include \"Gone.glsl\"", "color");
+    effects.Reload("Uses");
+    CHECK_FALSE(Draw({{"Uses", true, {}}}));
+    CHECK(ShaderMistake::Read(effects.GetErrors().at("Uses"))[0].line == 10);
+}
+
+TEST_CASE("The line of a mistake is found in what each graphics driver says")
+{
+    const auto check = [](const std::string &message, int line, const std::string &text)
+    {
+        CAPTURE(message);
+        const auto mistakes = ShaderMistake::Read(message);
+        REQUIRE(mistakes.size() == 1);
+        CHECK(mistakes[0].line == line);
+        CHECK(mistakes[0].text == doctest::Contains(text.c_str()));
+    };
+    check("Wave.shader: Shader compilation failed: 0:14(19): error: `colour' undeclared\n", 14, "`colour' undeclared");
+    check("Wave.shader: Shader compilation failed: ERROR: 0:14: Use of undeclared identifier 'colour'\n", 14, "Use of");
+    check("0(14) : error C1008: undefined variable \"colour\"\n", 14, "undefined variable");
+    check("0:3(1): warning: unused\n0:15(1): error: syntax error, unexpected '}'\n", 15, "missing ;");
+    check("ERROR: 5:3: 'x' : undeclared identifier\n", 5, "included file, line 3");
+    check("Wave.shader line 12: write a setting as ...", 12, "write a setting");
+    check("There is no effect 'Gone'", 0, "There is no effect");
+    CHECK(ShaderMistake::Read("").empty());
+}
+
 TEST_CASE("Effects that are off, and a bloom without strength, draw exactly the picture without effects")
 {
     const auto plain = DrawSquare(kMagenta, {}).rgb;
@@ -193,6 +267,32 @@ namespace
         }
         return range;
     }
+}
+
+TEST_CASE("Bloom can get another setting while its file is edited")
+{
+    ScreenEffects effects;
+    const std::string file = SceneEffect::FileFor(PathResolver::GetResourcePath(), SceneEffect::Bloom);
+    std::string text = SourceText::Read(file);
+    text.replace(text.find("uniform float strength"), 0, "uniform float all = 0.0; // { label = \"All\", min = 0, max = 1 }\n");
+    const std::string result = "    FragColor = vec4(";
+    text.replace(text.find(result), result.size(), "    FragColor = all > 0.5 ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(");
+    GLuint picture = 0;
+    glGenTextures(1, &picture);
+    glBindTexture(GL_TEXTURE_2D, picture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    const std::vector<SceneEffect> bloom = {{SceneEffect::Bloom, true, {}}};
+    REQUIRE(effects.Draw(picture, 0, 0, 64, 64, bloom, 0.0f));
+    SourceText::SetDraft(file, text);
+    effects.Reload(SceneEffect::Bloom);
+    REQUIRE(effects.Draw(picture, 0, 0, 64, 64, {{SceneEffect::Bloom, true, {{"all", 1.0f}}}}, 0.0f));
+    std::uint8_t rgb[3] = {};
+    glReadPixels(32, 32, 1, 1, GL_RGB, GL_UNSIGNED_BYTE, rgb);
+    CHECK(rgb[1] == 255);
+    CHECK(rgb[0] == 0);
+    SourceText::ClearDraft(file);
+    effects.Shutdown();
+    glDeleteTextures(1, &picture);
 }
 
 TEST_CASE("An effect whose settings ask for nothing leaves the picture as it was")

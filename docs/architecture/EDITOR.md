@@ -123,8 +123,22 @@ The inspector's Effects tab (also Tools > Screen effects) lists what happens to 
 - **Presets** lists ready-made combinations. Use replaces the list, Add puts the preset after it. Its effects are then ordinary ones, to tune, reorder or remove.
 - Click an effect in the list to see its settings, which work like [script settings](#script-settings).
 - On/Off keeps an effect in the list without drawing it. Move up and Move down change the order, which matters: a Bloom after Lines makes the lines glow.
-- An effect that can't be drawn is marked, and its settings say why. After fixing a shader file, open the scene again.
+- **Up to here** shows the picture as it is after that effect, or before all of them, to see what each one adds. Only the scene view changes.
+- An effect that can't be drawn is marked, and its settings say why.
 - The selection outline and clicks ignore effects, so with curved glass they are a little off near the edges.
+
+### Shader panel
+
+**Show code** (also Tools > Effect code) opens the selected effect's file under its picture. Drag the edge above it to resize it.
+
+- Click a line to see what its words mean. The notes come from `res/shaders/words.yaml`.
+- Type, and the picture follows a moment later. While a line has a mistake, the picture stays as the last version that worked, and the line says what is wrong. Click the mistake below the code to go there.
+- A new [setting](API_CONTRACTS.md#screen-effects) gets its slider as soon as its line is complete.
+- Until you save, only this editor sees the change. **Save** (Ctrl/Cmd+S with the cursor in the code) writes the shader file, which changes the effect in every scene that has it. Play and closing the editor ask you to save first.
+- Undo and redo work on the code while the cursor is in it, and on the scene otherwise. Ctrl/Cmd+/ switches lines off and on.
+- **Open in my code editor** saves the file and opens it in Visual Studio Code, or in the system's text editor without it. For another one, set the environment variable `IMHOTEP_CODE_EDITOR` to its command. macOS and Linux only.
+- In a [game with its own folder](#games-in-their-own-folder), the panel shows and saves the game's version of an effect if it has one.
+- What any program saves in `shaders/effects/` or `shaders/include/`, of the game or the engine, shows within a second, also while the panel is closed. If the same file has unsaved changes here, you choose which version stays.
 
 ## Menus and closing
 
@@ -162,6 +176,7 @@ The viewport is hidden when the active view is not `scene`. Its size follows the
 - `src/editor/ScreenLines.cpp` and `res/shaders/ScreenLines.shader` — lines over the scene view.
 - `src/editor/ScriptPreview.cpp` — reads scripts' settings and runs the previews.
 - `src/editor/LightSettings.cpp` — turns the scene's light into controls and back.
+- `src/editor/EffectCodePanel.cpp` — the shader panel: open files, unsaved code, changes from other programs. `CodeBox.cpp` is the box to type in, which knows nothing of effects, so other pages can use it. Unsaved code reaches the shaders through `SourceText`, and `ShaderMistakes` finds the lines in what graphics drivers say.
 - `src/editor/PictureSettings.cpp` — turns an object's picture into controls and back.
 - `src/editor/EffectSettings.cpp` — reads effect shaders' settings. `SettingControl.cpp` has what it shares with scripts.
 - `src/editor/SelectionOutline.cpp` and `res/shaders/SelectionMask.shader`, `SelectionOutline.shader` — selection outline.

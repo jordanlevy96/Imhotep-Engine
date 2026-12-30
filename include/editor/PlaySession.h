@@ -24,6 +24,9 @@ public:
     bool Start(const std::string &scenePath, bool dirty, const std::string &executable,
                const std::string &workingDirectory);
 
+    /// Shows why Play can't start, for something that only the editor knows.
+    void Refuse(const std::string &reason) { m_status = "Play failed: " + reason; }
+
     void Poll(); // Reaps an exited child without blocking.
     void Stop(); // Terminates and reaps the child; safe to call repeatedly.
 
