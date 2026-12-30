@@ -61,6 +61,8 @@ Golden-image tests (CTest label `render`) draw a fixed frame and compare it with
 | `render.terrain-peaks` | VaporQube's sky and ground with the `peaks` terrain and the terrain sliders, frame 30 (`--config ../res/conf/terrain_demo.yaml`) |
 | `render.vaporqube-scenario` | VaporQube, seed 1, scenario tick 4 (`--scenario-test`) |
 | `render.graphics-demo` | Shapes turning over a floor under a lamp and a sun that casts shadows, tick 160 (`--config ../res/conf/graphics_demo.yaml`; run it without `--capture-frame` to watch) |
+| `render.flat-view` | Equal blocks in rows from a fixed angle without perspective, with shadows, tick 10 (`--config ../res/conf/graphics_demo.yaml --scene scenes/tests/FlatView.yaml`) |
+| `render.pictures-demo` | Pictures that cover each other and a 3D block, tick 102 (`--config ../res/conf/pictures_demo.yaml`) |
 | `render.many-lights` | Shapes with a lamp each, a floor without one and a glass pane, tick 80 (`--config ../res/conf/many_lights.yaml`) |
 | `render.grid-demo` | Belts, miners and chests on a small grid, tick 240 (`--config ../res/conf/grid_demo.yaml`; run it without `--capture-frame` to watch) |
 | `render.game-folder` | `examples/game-folder`, whose model and shader are its own, tick 40 (`--game ../examples/game-folder`) |

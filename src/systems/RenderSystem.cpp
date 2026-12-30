@@ -2,6 +2,7 @@
 #include "systems/DrawPlan.h"
 #include "systems/InstanceBuffer.h"
 #include "systems/ShadowMap.h"
+#include "systems/SpriteSystem.h"
 #include "controllers/Registry.h"
 #include "components/WorldTransform.h"
 #include "util/TransformUtils.h"
@@ -73,7 +74,8 @@ const std::optional<SkySun> &RenderSystem::GetSkySun()
 
 glm::vec3 RenderSystem::GetSunDirection(const Camera &cam)
 {
-    return environment.sunFollowsSky && skySun
+    // A place on the screen is in no particular direction without perspective.
+    return environment.sunFollowsSky && skySun && (skySun->direction || !cam.IsOrthographic())
                ? skySun->LightDirection(cam.Projection * ViewMatrix(cam), environment.sunRaise)
                : environment.sunDirection;
 }
@@ -89,6 +91,7 @@ void RenderSystem::Shutdown()
     shadowView.reset();
     shadowMap.Shutdown();
     objectBuffer.Shutdown();
+    SpriteSystem::Shutdown();
 }
 
 void RenderSystem::DrawShadows(const Camera &cam, std::optional<float> groundHeight)
@@ -158,7 +161,8 @@ void RenderSystem::SetFrameUniforms(const Shader &shader, const Camera &cam)
 {
     shader.SetMat4("view", ViewMatrix(cam));
     shader.SetMat4("projection", cam.Projection);
-    shader.SetVec3("viewPos", cam.transform.Pos);
+    // Without perspective every object is seen from the same direction, as if from very far away.
+    shader.SetVec3("viewPos", cam.transform.Pos - (cam.IsOrthographic() ? cam.front * 100000.0f : glm::vec3(0.0f)));
     shader.SetVec3("sunColor", environment.sunColor);
     shader.SetFloat("sunIntensity", environment.sunIntensity);
     shader.SetVec3("ambientSky", environment.ambientSky);
@@ -280,6 +284,7 @@ void RenderSystem::Update(Camera *cam, float delta)
 
     sunDirection = GetSunDirection(*cam);
     DrawObjects(*cam);
+    SpriteSystem::Draw(*cam);
 
     // Disable blending after rendering
     glDisable(GL_BLEND);

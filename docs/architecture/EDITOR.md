@@ -52,7 +52,7 @@ Type the numbers in the inspector, or drag in the scene view. Select an object f
 
 ## Looking around
 
-The scene view opens where the scene's `editorCamera` says, or behind and above the origin. The mouse in the view moves it:
+The scene view opens where the scene's `editorCamera` or else its `camera` says, or behind and above the origin. The mouse in the view moves it:
 
 | Do | To |
 |---|---|
@@ -62,7 +62,12 @@ The scene view opens where the scene's `editorCamera` says, or behind and above 
 | F, or View > Look at selected | Bring the selected object into view |
 | Home, or **Reset view** in the menu bar | Go back to where the scene opened |
 
-This is the editor's own view. It is not saved, not part of undo, and the game doesn't see it. To change where a scene opens, edit its `editorCamera`. `EditorCamera` does the moving, `Editor::HandleViewDrag` reads the mouse.
+This is the editor's own view. It is not saved, not part of undo, and the game doesn't see it, with one exception:
+
+- **View > Perspective on/off** shows the scene [without perspective](API_CONTRACTS.md#camera), or with it again. What you look at keeps its size.
+- **Tools > Put game camera here** writes this view into the scene's `camera`, so the game starts from it and the scene opens there. **Remove game camera** takes it out. Both can be undone.
+
+A scene with an `editorCamera` opens there instead. `EditorCamera` does the moving, `Editor::HandleViewDrag` reads the mouse.
 
 ## Script settings
 

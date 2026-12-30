@@ -10,6 +10,7 @@
 #include "controllers/ResourceManager.h"
 #include "controllers/WindowManager.h"
 #include "systems/RenderSystem.h"
+#include "systems/SpriteSystem.h"
 
 #include <exception>
 
@@ -87,6 +88,38 @@ namespace imhotep::perf
         }
 
         info.drawnEntities = registry.GetComponentSet<RenderComponent>().GetEntities().size();
+        return true;
+    }
+
+    bool AttachStressSprites(Registry &registry, const std::string &resourceRoot, StressRenderInfo &info, std::string &error)
+    {
+        try
+        {
+            SpriteSettings figure;
+            figure.picture = "textures/placeholders/figure.png";
+            figure.columns = figure.frames = 4;
+            figure.rows = 3;
+            SpriteSettings belt;
+            belt.picture = "textures/placeholders/belt.png";
+            belt.columns = belt.frames = 8;
+            SpriteSettings crate;
+            crate.picture = "textures/placeholders/crate.png";
+            SpriteSettings tower;
+            tower.picture = "textures/placeholders/tower.png";
+            const SpriteSettings kinds[] = {figure, belt, crate, tower};
+            for (const EntityID id : registry.GetComponentSet<HierarchyComponent>().GetEntities())
+            {
+                registry.GetComponent<Transform>(id).Pos.z = static_cast<float>((id * 37) % 100) / 5.0f;
+                Sprite sprite = SpriteSystem::Create(resourceRoot, kinds[id % 4]);
+                registry.RegisterComponent(id, sprite);
+            }
+        }
+        catch (const std::exception &e)
+        {
+            error = std::string("could not load the stress scene's pictures: ") + e.what();
+            return false;
+        }
+        info.drawnEntities = registry.GetComponentSet<Sprite>().Size();
         return true;
     }
 

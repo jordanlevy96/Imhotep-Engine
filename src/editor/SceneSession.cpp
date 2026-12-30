@@ -673,6 +673,24 @@ bool SceneSession::SetEnvironment(const std::string &setting,
     return Edit([&](SceneDocument &document) { return document.SetEnvironment(fields); }, {}, "environment/" + setting);
 }
 
+bool SceneSession::SetCamera(const std::optional<SceneCamera> &camera)
+{
+    EndEditGroup();
+    return Edit([&](SceneDocument &document) { return document.SetCamera(camera); }, {});
+}
+
+std::optional<SceneCamera> SceneSession::GetCamera() const
+{
+    try
+    {
+        return SceneCamera::FromScene(m_document.Snapshot());
+    }
+    catch (const YAML::Exception &)
+    {
+        return std::nullopt;
+    }
+}
+
 std::vector<SceneEffect> SceneSession::GetEffects() const
 {
     try

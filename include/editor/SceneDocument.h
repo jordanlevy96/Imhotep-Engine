@@ -3,6 +3,7 @@
 
 #include "util/ResourceFolders.h"
 
+#include "systems/SceneCamera.h"
 #include <yaml-cpp/yaml.h>
 #include <functional>
 #include <map>
@@ -41,8 +42,10 @@ public:
     /// to have its object's name.
     bool RenameObject(const std::string &name, const std::string &newName);
 
-    /// Component types SetComponent can author: RenderComponent, LuaScript, Lighting.
+    /// Component types SetComponent can author: RenderComponent, Sprite, LuaScript, Lighting.
     static const std::vector<std::string> &AuthorableComponentTypes();
+    /// Files a Sprite can show, with their dot
+    static const std::vector<std::string> &PictureExtensions();
     /// Adds a component of this type, or merges fields into the object's existing one. A null field
     /// value removes that field; other values must be scalars. The merged component is validated
     /// (shader/model/script name files in resources, a Lighting light is an earlier object),
@@ -79,6 +82,9 @@ public:
     /// Sets fields of the scene's `environment` by path, such as "sun.color.r". No value takes a field out, and a map
     /// that is left empty with it. Keeps the scene as it was if the light could then not be read.
     bool SetEnvironment(const std::map<std::string, std::optional<std::string>> &fields);
+
+    /// Writes the scene's `camera` block, where the game starts to look from, or takes it out.
+    bool SetCamera(const std::optional<SceneCamera> &camera);
 
     SceneDocument Clone() const;
     bool IsLoaded() const { return m_loaded; }

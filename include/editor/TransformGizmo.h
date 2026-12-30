@@ -26,6 +26,7 @@ public:
     const glm::vec3 &GetFront() const { return m_front; }
 
 private:
+    bool m_flat; ///< No perspective
     glm::mat4 m_viewProjection;
     glm::mat4 m_fromScreen;
     glm::vec2 m_size;
