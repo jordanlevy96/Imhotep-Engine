@@ -640,4 +640,11 @@ TEST_CASE("Every picture in the resource folder is offered, and nothing else")
     CHECK(PictureSettings::ListFiles(folder.Path().string()) ==
           std::vector<std::string>{"art/people/walk.png", "art/wall.jpg", "b.png"});
     CHECK(PictureSettings::ListFiles((folder.Path() / "missing").string()).empty());
+
+    // A game's own beside the engine's. The one that both have is there once.
+    std::filesystem::create_directories(folder.Path() / "game");
+    WriteFile(folder.Path() / "game" / "wall.jpg", "");
+    WriteFile(folder.Path() / "game" / "own.png", "");
+    CHECK(PictureSettings::ListFiles({(folder.Path() / "game").string(), (folder.Path() / "art").string()}) ==
+          std::vector<std::string>{"own.png", "people/walk.png", "wall.jpg"});
 }

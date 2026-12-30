@@ -21,7 +21,7 @@ struct ShaderSetting;
 /**
  * @brief Runs a picture through effects, one after the other
  *
- * An effect is one file in res/shaders/effects: a full-screen shader that reads the picture so far and returns its
+ * An effect is one file in shaders/effects: a full-screen shader that reads the picture so far and returns its
  * own. It gets `uniform sampler2D picture`, read smoothly between pixels, `uniform float time` in seconds if it has
  * one, and its settings (ShaderSetting). So a new effect needs no C++. Bloom is the exception: Glow draws its blurs.
  *
@@ -32,8 +32,8 @@ struct ShaderSetting;
 class ScreenEffects
 {
 public:
-    /// @param resourceRoot Folder with shaders/effects; empty for the engine's own resources
-    explicit ScreenEffects(const std::string &resourceRoot = "");
+    /// @param resources Where shaders/effects is; empty for what the running game or the open scene uses
+    explicit ScreenEffects(const ResourceFolders &resources = {});
     ~ScreenEffects();
 
     /**
@@ -68,7 +68,7 @@ private:
     bool Resize(int width, int height);
     void ReleasePictures();
 
-    std::string m_resourceRoot;
+    ResourceFolders m_resources;
     std::map<std::string, Effect> m_effects; ///< By name
     std::map<std::string, std::string> m_errors;
     Glow m_glow;

@@ -426,7 +426,10 @@ namespace LuaBindings
                                          "UpdateHoverState", &HTMLRendererMT::UpdateHoverState);
 
         lua.new_usertype<Config>("Config",
-                                 "resPath", &Config::ResourcePath);
+                                 "resPath", &Config::ResourcePath,
+                                 "gamePath", sol::readonly(&Config::GamePath),
+                                 "findResource", [](const Config &conf, const std::string &name)
+                                 { return conf.GetResources().Find(name); });
 
         lua.new_usertype<WindowManager>("Window",
                                         "CloseWindow", &WindowManager::CloseWindow,
@@ -526,7 +529,7 @@ namespace LuaBindings
                     component[name] = value.as<std::string>();
                 }
             }
-            Sprite sprite = SpriteSystem::Create(Game::GetInstance().conf.ResourcePath, SpriteSettings::Read(component));
+            Sprite sprite = SpriteSystem::Create(Game::GetInstance().conf.GetResources(), SpriteSettings::Read(component));
             Registry::GetInstance().RegisterComponent<Sprite>(id, sprite); });
 
         lua.set_function("GetSprite", [](EntityID id) -> Sprite &
@@ -995,6 +998,11 @@ void ScriptManager::PreInitializePython()
 {
     std::string pythonHome = PathResolver::GetBundledPythonHome();
     Config& conf = Game::GetInstance().conf;
+    std::string scriptsPath = conf.ResourcePath + "scripts";
+    if (!conf.GamePath.empty())
+    {
+        scriptsPath = conf.GamePath + "/scripts:" + scriptsPath;
+    }
 
     // Config override takes precedence
     if (!conf.PythonHome.empty())
@@ -1009,7 +1017,7 @@ void ScriptManager::PreInitializePython()
 
         std::string pythonPath = pythonHome + "/lib/python3.13:" +
                                  pythonHome + "/lib/python3.13/site-packages:" +
-                                 conf.ResourcePath + "scripts";
+                                 scriptsPath;
 
         // Append any additional configured paths
         if (!conf.PythonPath.empty())
@@ -1024,8 +1032,6 @@ void ScriptManager::PreInitializePython()
     else
     {
         // Development mode - just add scripts to path
-        std::string scriptsPath = conf.ResourcePath + "scripts";
-
         // Append any additional configured paths
         if (!conf.PythonPath.empty())
         {

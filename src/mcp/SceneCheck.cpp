@@ -61,21 +61,21 @@ namespace
     }
 }
 
-std::vector<SceneProblem> CheckScene(const std::string &resourceRoot, const std::string &scenePath)
+std::vector<SceneProblem> CheckScene(const ResourceFolders &resources, const std::string &scenePath)
 {
-    const std::string sceneFile = (fs::path(resourceRoot) / scenePath).string();
+    const std::string sceneFile = resources.Find(scenePath);
     SceneDocument document;
     if (!document.Load(sceneFile))
     {
         return {{document.GetErrorLine(), "", document.GetError(), ""}};
     }
-    auto problems = document.FindProblems(resourceRoot);
+    auto problems = document.FindProblems(resources);
 
     std::set<std::string> parsed;
     const auto checkScript = [&](const std::string &script, const std::string &object, int line)
     {
         std::string source;
-        if (!ReadScript(fs::path(resourceRoot) / script, source))
+        if (!ReadScript(resources.Find(script), source))
         {
             return; // Missing files are already reported by FindProblems.
         }

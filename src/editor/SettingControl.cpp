@@ -145,7 +145,7 @@ double SettingControl::Across(double value) const
     return std::clamp((value - min) / (max - min), 0.0, 1.0);
 }
 
-std::optional<std::string> SettingControl::FromTyping(const std::string &typed, const std::string &resourceRoot,
+std::optional<std::string> SettingControl::FromTyping(const std::string &typed, const ResourceFolders &resources,
                                                      std::string &error) const
 {
     if (kind == Kind::Slider)
@@ -172,7 +172,7 @@ std::optional<std::string> SettingControl::FromTyping(const std::string &typed, 
     while (std::getline(names, name, ','))
     {
         name = Trim(name);
-        if (!SceneDocument::IsResourceFile(resourceRoot + "/" + folder, name, extension))
+        if (!resources.Has(folder, name, extension))
         {
             error = name.empty() ? label + " has an empty name in its list."
                                  : "There is no " + extension + " file named '" + name + "' in " + folder + "/.";

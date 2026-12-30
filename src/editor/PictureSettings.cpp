@@ -128,20 +128,24 @@ YAML::Node PictureSettings::Change(const YAML::Node &component, const std::strin
     return fields;
 }
 
-std::vector<std::string> PictureSettings::ListFiles(const std::string &resourceRoot)
+std::vector<std::string> PictureSettings::ListFiles(const ResourceFolders &resources)
 {
     namespace fs = std::filesystem;
     std::vector<std::string> files;
     const auto &kinds = SceneDocument::PictureExtensions();
-    std::error_code error;
-    for (fs::recursive_directory_iterator at(resourceRoot, fs::directory_options::skip_permission_denied, error), end;
-         !error && at != end; at.increment(error))
+    for (const std::string &folder : resources.GetFolders())
     {
-        if (at->is_regular_file(error) && std::find(kinds.begin(), kinds.end(), at->path().extension()) != kinds.end())
+        std::error_code error;
+        for (fs::recursive_directory_iterator at(folder, fs::directory_options::skip_permission_denied, error), end;
+             !error && at != end; at.increment(error))
         {
-            files.push_back(at->path().lexically_relative(resourceRoot).generic_string());
+            if (at->is_regular_file(error) && std::find(kinds.begin(), kinds.end(), at->path().extension()) != kinds.end())
+            {
+                files.push_back(at->path().lexically_relative(folder).generic_string());
+            }
         }
     }
     std::sort(files.begin(), files.end());
+    files.erase(std::unique(files.begin(), files.end()), files.end()); // The game's one stands in for the engine's.
     return files;
 }

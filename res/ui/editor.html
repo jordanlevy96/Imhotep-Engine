@@ -876,7 +876,10 @@
                 <div class="ui-editor-error" v-if="data.scene.error and data.scene.sidebarTab ~= 'scene'">{{ data.scene.error:gsub('/', '/\n') }}</div>
                 <div v-if="data.scene.sidebarTab == 'game'">
                 <h3>Game configuration</h3>
-                <div class="hint">Resource paths are relative to res/.</div>
+                <div v-if="data.play.gamePath == ''" class="hint">Paths are relative to the engine's res/. To open a game that has its own folder, enter that folder as the scene path.</div>
+                <div v-if="data.play.gamePath ~= ''" class="field-label">Game folder</div>
+                <div v-if="data.play.gamePath ~= ''" class="path">{{ data.play.gamePath:gsub('/', '/\n') }}</div>
+                <div v-if="data.play.gamePath ~= ''" class="hint">Files are looked up here first, then in the engine's res/.</div>
                 <div class="inspector-input" @click="focusInput('data.play.configPath')">
                     <span v-if="data.focusedField == 'data.play.configPath'">{{ data.inspectorDisplay:gsub('/', '/\n') }}</span>
                     <span v-if="data.focusedField ~= 'data.play.configPath'">{{ data.play.configPath:gsub('/', '/\n') }}</span>
@@ -1043,7 +1046,7 @@
                         <div v-if="data.scene.shaderProblem ~= ''" class="ui-editor-error">{{ data.scene.shaderProblem }}</div>
                     </div>
                     <div v-if="data.scene.assignmentMode == 'lua'">
-                        <div class="field-label">Lua script (relative to res/)</div>
+                        <div class="field-label">Lua script (such as scripts/Name.lua)</div>
                         <div class="inspector-input" @click="focusInput('data.scene.script')">
                             <span v-if="data.focusedField == 'data.scene.script'">{{ data.inspectorDisplay }}</span>
                             <span v-if="data.focusedField ~= 'data.scene.script'">{{ data.scene.script }}</span>

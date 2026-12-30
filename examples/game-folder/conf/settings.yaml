@@ -1,0 +1,14 @@
+# This file makes a folder a game's folder. Paths are looked up in the folder first, then in the engine's res/.
+# From build/: ./imhotep --game ../examples/game-folder
+game:
+  appName: Example
+  logPath: example.log
+  scenePath: scenes/Main.yaml
+  htmlPath: ui/templates/hud.html
+  cssPath: ui/styles/hud.css
+  luaStatePath: ui/state/hud.lua
+  templateName: Hud
+
+window:
+  windowWidth: 1000
+  windowHeight: 600

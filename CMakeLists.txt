@@ -42,6 +42,7 @@ set(IMHOTEP_SCENE_ENVIRONMENT_SOURCES
     "src/systems/SpriteSettings.cpp"
     "src/systems/SceneEffect.cpp"
     "src/systems/SkySun.cpp"
+    "src/util/ResourceFolders.cpp"
     "src/util/ShaderSettings.cpp"
     "src/util/YamlText.cpp"
 )
@@ -622,6 +623,11 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-registry-iteration-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.registry-iteration COMMAND imhotep-registry-iteration-tests)
 
+    add_executable(imhotep-resource-folders-tests "tests/ResourceFoldersTests.cpp" "src/util/ResourceFolders.cpp")
+    target_include_directories(imhotep-resource-folders-tests PRIVATE include)
+    target_link_libraries(imhotep-resource-folders-tests PRIVATE imhotep_test_support)
+    add_test(NAME engine.resource-folders COMMAND imhotep-resource-folders-tests)
+
     add_executable(imhotep-game-clock-tests "tests/GameClockTests.cpp")
     target_link_libraries(imhotep-game-clock-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.game-clock COMMAND imhotep-game-clock-tests)
@@ -877,6 +883,12 @@ if(IMHOTEP_BUILD_TESTS)
         TARGET imhotep
         ARGS --config ../res/conf/many_lights.yaml --capture-frame @OUT_DIR@/lights.png --capture-frames 80
         CAPTURE_FILE lights.png)
+
+    # A game that has its own folder: its model and its shader, which includes the engine's files.
+    imhotep_add_render_test(game-folder
+        TARGET imhotep
+        ARGS --game ../examples/game-folder --capture-frame @OUT_DIR@/game.png --capture-frames 40
+        CAPTURE_FILE game.png)
 
     # VaporQube's ground and sky with the "peaks" terrain. The default "folds" are in vaporqube-scenario.
     imhotep_add_render_test(terrain-peaks

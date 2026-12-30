@@ -12,6 +12,18 @@ The Game view plays the saved scene in a separate process, with the game configu
 
 `imhotep-editor --scene <file.yaml>` opens that scene at the start.
 
+### Games in their own folder
+
+Enter the game's folder as the scene path and press **Open**, or start with `imhotep-editor --game <folder>`. That opens the scene the game starts with. A path to one of its scenes works too: the editor finds the game by the `conf/settings.yaml` in a folder around the scene.
+
+While such a scene is open:
+
+- Files are looked up in the game's folder first, then in the engine's `res/` ([details](API_CONTRACTS.md#where-files-are-looked-up)).
+- The Game tab shows the folder, and plays with the game's own `conf/settings.yaml`.
+- **New** suggests the game's `scenes/`, and the UI templates view has the game's `ui/`.
+
+Opening one of the engine's scenes leaves the game again.
+
 ## Renaming and deleting objects
 
 Select an object and use the buttons under its name, the Edit menu, or a key: F2 renames, Delete (or Backspace, the delete key of a Mac) deletes. Enter takes the new name, Esc forgets it. Each is one undo step, and undo selects what it brings back.

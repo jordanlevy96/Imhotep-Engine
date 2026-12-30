@@ -2,6 +2,7 @@
 #pragma once
 
 #include "editor/SettingControl.h"
+#include "util/ResourceFolders.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -31,6 +32,6 @@ namespace PictureSettings
      */
     YAML::Node Change(const YAML::Node &component, const std::string &key, const std::optional<std::string> &value);
 
-    /// Every picture in the resource folder, as scene files name it, in order of name
-    std::vector<std::string> ListFiles(const std::string &resourceRoot);
+    /// Every picture in the resource folders, as scene files name it, each once and in order of name
+    std::vector<std::string> ListFiles(const ResourceFolders &resources);
 }

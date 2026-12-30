@@ -23,11 +23,11 @@
 
 bool SceneLoader::LoadScripts(const std::string &scenePath)
 {
-    const std::string &res = Game::GetInstance().conf.ResourcePath;
+    const ResourceFolders resources = Game::GetInstance().conf.GetResources();
 
     try
     {
-        m_sceneYAML = YAML::LoadFile(res + scenePath);
+        m_sceneYAML = YAML::LoadFile(resources.Find(scenePath));
 
         // Parse scene name
         std::string sceneName = "Unnamed Scene";
@@ -73,7 +73,7 @@ bool SceneLoader::LoadScripts(const std::string &scenePath)
             std::vector<std::string> scriptPaths;
             for (const auto &scriptPath : m_sceneYAML["scripts"])
             {
-                scriptPaths.push_back(res + scriptPath.as<std::string>());
+                scriptPaths.push_back(resources.Find(scriptPath.as<std::string>()));
             }
 
             sol::state &lua = ScriptManager::GetInstance().GetLuaState();

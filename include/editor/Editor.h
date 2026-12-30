@@ -155,7 +155,12 @@ private:
     void SaveUITemplate();
     void CreateUITemplate(const std::string &templateName);
     void UpdatePreview();
+    /// Opens the scene at the path in the page. The path of a game's folder opens the scene the game starts with.
     void OpenSceneDocument(bool discardEdits = false);
+    /// Looks files up in this game's folder first from now on. Empty: only in the engine's res/.
+    void SetGamePath(const std::string &folder);
+    /// Shows the game of conf.GamePath in the page, with its config for Play and its templates, if it isn't @p before.
+    void ShowGame(const std::string &before);
     void CreateSceneDocument(bool discardEdits = false);
     void AddSceneObject();
     void DeleteSelectedObject();
@@ -234,6 +239,7 @@ private:
 
     // Configuration
     Config conf;
+    std::string m_engineGameConfig; ///< Config that Play used before a game with its own folder was opened
 
     // Core engine helper
     EngineCore m_core;

@@ -71,17 +71,17 @@ bool Sprite::IsOver() const
     return settings.IsOverAt(SpriteSystem::GetClock() - startedAt);
 }
 
-Sprite SpriteSystem::Create(const std::string &resourcePath, const SpriteSettings &settings)
+Sprite SpriteSystem::Create(const ResourceFolders &resources, const SpriteSettings &settings)
 {
-    ResourceManager &resources = ResourceManager::GetInstance();
+    ResourceManager &manager = ResourceManager::GetInstance();
     Sprite sprite;
-    sprite.sheet = resources.GetSpriteSheet(resourcePath + settings.picture, settings.columns, settings.rows, settings.smooth);
+    sprite.sheet = manager.GetSpriteSheet(resources.Find(settings.picture), settings.columns, settings.rows, settings.smooth);
     sprite.settings = settings;
     sprite.startedAt = settings.loop ? 0.0 : gameSeconds; // What loops is in step with the rest; what plays once starts now.
     if (!shader)
     {
-        shader = resources.GetShader(resourcePath + "shaders/Sprite.shader");
-        square = resources.GetMesh(resourcePath + "models/square.obj");
+        shader = manager.GetShader(resources.Find("shaders/Sprite.shader"));
+        square = manager.GetMesh(resources.Find("models/square.obj"));
     }
     return sprite;
 }

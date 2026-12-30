@@ -71,6 +71,7 @@ return {
         },
 
         play = {
+            gamePath = "",         -- folder of the open scene's game, or "" for one in the engine's res/
             configPath = "games/vaporqube/conf/settings.yaml",
             selectedConfig = "",
             running = false,

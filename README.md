@@ -53,12 +53,17 @@ cd build
 ./imhotep                # game
 ./imhotep-editor         # editor
 ./imhotep-editor --scene ../res/games/vaporqube/scenes/Scene.yaml   # editor with VaporQube open
+./imhotep --game ../examples/game-folder          # a game that has its own folder, anywhere
+./imhotep-editor --game ../examples/game-folder   # the same in the editor
 ```
+
+A game can live outside this repository: [what its folder needs](docs/guides/WORKFLOWS.md#make-a-game-in-its-own-folder).
 
 | Option | Applies to | Effect |
 |---|---|---|
+| `--game <folder>` | game, editor | Open the game in this folder, with its `conf/settings.yaml` |
 | `--config <path>` | game | Use another game config |
-| `--scene <path>` | game | Load this scene (relative to `res/`) instead of the config's |
+| `--scene <path>` | game | Load this scene (relative to the game's folder or `res/`) instead of the config's |
 | `--glow <strength>` | game | Use this strength for the scene's bloom ([screen effects](docs/architecture/API_CONTRACTS.md#screen-effects)), adding one if it has none; 0 is none |
 | `--play <ticks>` [`--play-seed <n>`] [`--play-log <file>`] | game | Play with no window and print a [log by tick](docs/architecture/TESTING.md#play-runs) |
 | `--log-level <level>` | game, editor | Override log level (`trace_l3` … `critical`, `off`); also `IMHOTEP_LOG_LEVEL` env var. Flag beats env var beats CMake default |

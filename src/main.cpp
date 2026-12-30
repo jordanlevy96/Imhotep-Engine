@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -17,7 +18,7 @@
 
 namespace
 {
-    const char *kPlayUsage = "Usage: imhotep [--config <path>] [--scene <res-relative scene>] --play <ticks 1..216000>"
+    const char *kPlayUsage = "Usage: imhotep [--game <folder>] [--config <path>] [--scene <scene in the game or res/>] --play <ticks 1..216000>"
                              " [--play-seed <uint32>] [--play-log <file>]\n";
 
     /// Parse a whole decimal number in [min, max]; false on anything else.
@@ -72,6 +73,7 @@ int main(int argc, char* argv[])
     int scenarioVideoFrames = 0;
     std::string configPath;
     std::string scenePath;
+    std::string gamePath;
     std::string captureFramePath;
     int captureFrames = 30;
     PlayRunOptions playOptions;
@@ -175,6 +177,10 @@ int main(int argc, char* argv[])
         {
             configPath = argv[++i];
         }
+        else if (std::strcmp(argv[i], "--game") == 0 && i + 1 < argc)
+        {
+            gamePath = argv[++i];
+        }
         else if (std::strcmp(argv[i], "--scene") == 0 && i + 1 < argc)
         {
             scenePath = argv[++i];
@@ -255,6 +261,21 @@ int main(int argc, char* argv[])
         // A log level above error would hide the errors that decide a play run's result.
         std::cerr << "--play is its own mode; do not combine it with --log-level or the test and capture modes.\n" << kPlayUsage;
         return 2;
+    }
+
+    if (!gamePath.empty())
+    {
+        if (!ResourceFolders::IsGame(gamePath))
+        {
+            std::cerr << "No game in " << gamePath << ": it needs a " << ResourceFolders::GameConfig << '\n';
+            return 2;
+        }
+        const std::string folder = std::filesystem::canonical(gamePath).generic_string();
+        Game::GetInstance().conf.GamePath = folder;
+        if (configPath.empty())
+        {
+            configPath = ResourceFolders(folder).Find(ResourceFolders::GameConfig);
+        }
     }
 
     // Resolve config path if not explicitly specified

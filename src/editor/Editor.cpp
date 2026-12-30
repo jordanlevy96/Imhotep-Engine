@@ -61,6 +61,13 @@ namespace
     constexpr const char *kAxes[] = {"x", "y", "z"};
     constexpr const char *kFieldAxes[] = {"X", "Y", "Z"};
 
+    /// A path with the user's own folder in place of a ~ at its start, as a shell reads it.
+    std::string FromHome(const std::string &path)
+    {
+        const char *home = std::getenv("HOME");
+        return home && (path == "~" || path.rfind("~/", 0) == 0) ? home + path.substr(1) : path;
+    }
+
     /// A number as the shortest text that reads back the same.
     std::string FormatNumber(double value)
     {
@@ -157,6 +164,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     OpenSceneDocument(true); // A starting editor has no edits to protect.
     if (m_sceneSession.GetPath().empty())
     {
+        LOG_CRITICAL("Could not open the first scene: {}", m_sceneSession.GetError());
         return false;
     }
 
@@ -273,19 +281,19 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         endTyping();
         const size_t place = m_sceneSession.GetEffects().size();
         ShowEffectChoices(""); // Makes room for its settings.
-        EditEffects(m_sceneSession.AddEffect(conf.ResourcePath, name), place);
+        EditEffects(m_sceneSession.AddEffect(conf.GetResources(), name), place);
     };
     // The presets stay open, so that they can be tried one after the other.
     methods["usePreset"] = [this, endTyping](sol::table, const std::string &id)
     {
         endTyping();
-        EditEffects(m_sceneSession.UseEffectPreset(conf.ResourcePath, id, true), 0);
+        EditEffects(m_sceneSession.UseEffectPreset(conf.GetResources(), id, true), 0);
     };
     methods["addPreset"] = [this, endTyping](sol::table, const std::string &id)
     {
         endTyping();
         const size_t place = m_sceneSession.GetEffects().size();
-        EditEffects(m_sceneSession.UseEffectPreset(conf.ResourcePath, id, false), place);
+        EditEffects(m_sceneSession.UseEffectPreset(conf.GetResources(), id, false), place);
     };
     methods["showEffectChoices"] = [this](sol::table, const std::string &kind)
     {
@@ -319,7 +327,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
             YAML::Node fields;
             fields["enabled"] = !effects[static_cast<size_t>(index)].enabled;
             // The selection stays, so one effect can be tuned while another goes on and off.
-            EditEffects(m_sceneSession.SetEffect(conf.ResourcePath, static_cast<size_t>(index), fields),
+            EditEffects(m_sceneSession.SetEffect(conf.GetResources(), static_cast<size_t>(index), fields),
                         GetSelectedEffect().value_or(0));
         }
     };
@@ -2359,7 +2367,8 @@ void Editor::InitializeUIEditor()
 {
     // Initialize template manager
     m_templateManager = &UITemplateManager::GetInstance();
-    m_templateManager->Initialize("../res/ui/templates/", "../res/ui/styles/", "../res/ui/state/");
+    const std::string ui = (conf.GamePath.empty() ? "../res" : conf.GamePath) + "/ui/";
+    m_templateManager->Initialize(ui + "templates/", ui + "styles/", ui + "state/");
 
     // Populate template list in Lua state
     auto luaState = m_reactiveUI->GetLuaState();
@@ -2750,19 +2759,19 @@ bool Editor::ApplySceneOperation(const std::function<bool(const SceneSession::Pr
                         const auto type = component["type"].as<std::string>();
                         if (type == "Sprite")
                         {
-                            Sprite sprite = SpriteSystem::Create(conf.ResourcePath, SpriteSettings::Read(component));
+                            Sprite sprite = SpriteSystem::Create(conf.GetResources(), SpriteSettings::Read(component));
                             m_registry->RegisterComponent<Sprite>(id, sprite);
                             continue;
                         }
                         if (type != "RenderComponent" && type != "Lighting")
                             continue; // Script and unknown components remain authored data only.
-                        const auto shader = std::filesystem::path(conf.ResourcePath) / "shaders" / component["shader"].as<std::string>();
-                        const auto model = std::filesystem::path(conf.ResourcePath) / "models" / component["model"].as<std::string>();
+                        const std::string shader = conf.GetResources().Find("shaders/" + component["shader"].as<std::string>());
+                        const std::string model = conf.GetResources().Find("models/" + component["model"].as<std::string>());
                         if (!std::filesystem::is_regular_file(shader) || !std::filesystem::is_regular_file(model))
                         {
                             throw std::runtime_error("Scene references a missing shader or model");
                         }
-                        RenderComponent render(shader.string(), model.string());
+                        RenderComponent render(shader, model);
                         m_registry->RegisterComponent<RenderComponent>(id, render);
                         if (type == "Lighting")
                         {
@@ -2870,9 +2879,19 @@ void Editor::OpenSceneDocument(bool discardEdits)
     const auto requested = m_reactiveUI->GetLuaState()->GetValue("data.scene.path");
     if (requested.is<std::string>())
     {
-        ApplySceneOperation([&](const SceneSession::PreparePreview &prepare)
+        auto state = m_reactiveUI->GetLuaState();
+        std::string path = FromHome(requested.as<std::string>());
+        const std::string game = ResourceFolders::GameAround(path, conf.ResourcePath);
+        Config start;
+        if (ResourceFolders::IsGame(path) && ConfigLoader::LoadConfig(ResourceFolders(path).Find(ResourceFolders::GameConfig), start))
         {
-            if (!m_sceneSession.Open(requested.as<std::string>(), discardEdits, prepare))
+            path = ResourceFolders(game, conf.ResourcePath).Find(start.ScenePath); // The scene the game starts with.
+        }
+        const std::string before = conf.GamePath;
+        SetGamePath(game); // Before opening, because the scene view needs the game's files.
+        const bool opened = ApplySceneOperation([&](const SceneSession::PreparePreview &prepare)
+        {
+            if (!m_sceneSession.Open(path, discardEdits, prepare))
             {
                 return false;
             }
@@ -2882,7 +2901,41 @@ void Editor::OpenSceneDocument(bool discardEdits)
             PlaceCamera();
             return true;
         });
+        if (!opened)
+        {
+            SetGamePath(before);
+            return;
+        }
+        state->SetValue("data.scene.path", path);
+        ShowGame(before);
     }
+}
+
+void Editor::SetGamePath(const std::string &folder)
+{
+    conf.GamePath = folder;
+    Game::GetInstance().conf.GamePath = folder; // What scripts ask for files.
+}
+
+void Editor::ShowGame(const std::string &before)
+{
+    if (conf.GamePath == before)
+    {
+        return;
+    }
+    auto state = m_reactiveUI->GetLuaState();
+    if (before.empty())
+    {
+        m_engineGameConfig = state->GetValue("data.play.configPath").as<std::string>();
+    }
+    state->SetValue("data.play.gamePath", conf.GamePath);
+    state->SetValue("data.play.configPath", conf.GamePath.empty() ? m_engineGameConfig : ResourceFolders::GameConfig);
+    for (const char *field : {"currentTemplate", "htmlCode", "cssCode", "luaCode"})
+    {
+        state->SetValue(std::string("data.uiEditor.") + field, std::string());
+    }
+    state->SetValue("data.uiEditor.isDirty", false);
+    InitializeUIEditor(); // The game has its own templates.
 }
 
 void Editor::CreateSceneDocument(bool discardEdits)
@@ -2895,7 +2948,7 @@ void Editor::CreateSceneDocument(bool discardEdits)
         }))
     {
         PlaceCamera();
-        state->SetValue("data.scene.path", "../res/scenes/" + name.as<std::string>() + ".yaml");
+        state->SetValue("data.scene.path", (conf.GamePath.empty() ? "../res" : conf.GamePath) + "/scenes/" + name.as<std::string>() + ".yaml");
         state->MarkDirty();
     }
 }
@@ -2976,8 +3029,8 @@ void Editor::AssignSceneComponent(bool luaScript)
     const auto script = text("data.scene.script");
     ApplySceneOperation([&](const SceneSession::PreparePreview &prepare)
     {
-        return luaScript ? m_sceneSession.AssignLuaScript(name, conf.ResourcePath, script, shader, model, prepare)
-                         : m_sceneSession.AssignRenderComponent(name, conf.ResourcePath, shader, model, prepare);
+        return luaScript ? m_sceneSession.AssignLuaScript(name, conf.GetResources(), script, shader, model, prepare)
+                         : m_sceneSession.AssignRenderComponent(name, conf.GetResources(), shader, model, prepare);
     }, name);
 }
 
@@ -3000,7 +3053,7 @@ void Editor::AssignPicture(const std::string &file)
     }
     if (ApplySceneOperation([&](const SceneSession::PreparePreview &prepare)
         {
-            return m_sceneSession.SetComponent(name, conf.ResourcePath, "Sprite", fields, prepare);
+            return m_sceneSession.SetComponent(name, conf.GetResources(), "Sprite", fields, prepare);
         }, name))
     {
         CallUIMethod("setAssignmentMode", "settings");
@@ -3024,7 +3077,7 @@ void Editor::UpdatePictureChoices()
     constexpr size_t most = 12; ///< What fits below the field
     sol::table choices = ScriptManager::GetInstance().GetLuaState().create_table();
     size_t found = 0;
-    for (const auto &file : filter ? PictureSettings::ListFiles(conf.ResourcePath) : std::vector<std::string>())
+    for (const auto &file : filter ? PictureSettings::ListFiles(conf.GetResources()) : std::vector<std::string>())
     {
         if (file.find(*filter) != std::string::npos && ++found <= most)
         {
@@ -3056,7 +3109,19 @@ void Editor::SaveSceneDocument(bool saveAs)
             state->MarkDirty();
             return;
         }
-        m_sceneSession.Save(requested.as<std::string>());
+        const std::string path = FromHome(requested.as<std::string>());
+        if (m_sceneSession.Save(path))
+        {
+            // The scene now belongs to the game whose folder it is in. A copy that is in no game's folder still needs
+            // the files of the one it came from.
+            const std::string before = conf.GamePath;
+            const std::string game = ResourceFolders::GameAround(path, conf.ResourcePath);
+            if (!game.empty() || !ResourceFolders(conf.ResourcePath).NameOf(path).empty())
+            {
+                SetGamePath(game);
+                ShowGame(before);
+            }
+        }
     }
     else
     {
@@ -3094,7 +3159,7 @@ void Editor::EditSceneModules(int index, int direction)
             std::swap(modules[index], modules[index + direction]);
         }
     }
-    if (m_sceneSession.SetModules(conf.ResourcePath, modules))
+    if (m_sceneSession.SetModules(conf.GetResources(), modules))
     {
         ShowScripts();
     }
@@ -3114,11 +3179,11 @@ bool Editor::SelectGameConfig()
 {
     const auto shown = m_reactiveUI->GetLuaState()->GetValue("data.play.configPath");
     const std::string path = shown.is<std::string>() ? shown.as<std::string>() : "";
-    if (!path.empty() && path == m_playSession.GetConfigPath())
+    if (m_playSession.IsSelected(conf.GetResources(), path))
     {
         return true; // Start() reads it again.
     }
-    return m_playSession.SelectConfig(conf.ResourcePath, path);
+    return m_playSession.SelectConfig(conf.GetResources(), path);
 }
 
 void Editor::UpdatePlayStatus()
@@ -3188,14 +3253,14 @@ void Editor::ShowEffectChoices(const std::string &kind)
     sol::table choices = lua.create_table();
     if (kind == "effect")
     {
-        for (const auto &name : EffectSettings::ListEffects(conf.ResourcePath))
+        for (const auto &name : EffectSettings::ListEffects(conf.GetResources()))
         {
-            choices.add(lua.create_table_with("id", name, "label", name, "hint", EffectSettings::Describe(conf.ResourcePath, name)));
+            choices.add(lua.create_table_with("id", name, "label", name, "hint", EffectSettings::Describe(conf.GetResources(), name)));
         }
     }
     else if (kind == "preset")
     {
-        for (const auto &preset : EffectPreset::List(conf.ResourcePath))
+        for (const auto &preset : EffectPreset::List(conf.GetResources()))
         {
             choices.add(lua.create_table_with("id", preset.id, "label", preset.label, "hint", preset.hint));
         }
@@ -3208,7 +3273,7 @@ void Editor::ShowEffectChoices(const std::string &kind)
 std::string Editor::GetEffectError(const SceneEffect &effect)
 {
     const auto &errors = m_viewport->GetEffects().GetErrors();
-    const std::string error = m_effectSettings.GetError(effect, conf.ResourcePath);
+    const std::string error = m_effectSettings.GetError(effect, conf.GetResources());
     const auto drawing = errors.find(effect.name);
     return error.empty() && drawing != errors.end() ? drawing->second : error;
 }
@@ -3229,7 +3294,7 @@ std::vector<EditorSetting> Editor::GetShownSettings()
     if (IsEffectsTabOpen())
     {
         const auto selected = GetSelectedEffect();
-        return selected ? m_effectSettings.Get(m_sceneSession.GetEffects()[*selected], conf.ResourcePath)
+        return selected ? m_effectSettings.Get(m_sceneSession.GetEffects()[*selected], conf.GetResources())
                         : std::vector<EditorSetting>();
     }
     if (IsLightTabOpen())
@@ -3349,7 +3414,7 @@ bool Editor::SetControl(const std::string &key, const std::optional<std::string>
     {
         YAML::Node fields;
         fields[key] = value ? YAML::Node(*value) : YAML::Node(YAML::NodeType::Null);
-        const bool set = effect && m_sceneSession.SetEffect(conf.ResourcePath, *effect, fields);
+        const bool set = effect && m_sceneSession.SetEffect(conf.GetResources(), *effect, fields);
         EditEffects(set, effect.value_or(0));
         return set;
     }
@@ -3373,7 +3438,7 @@ bool Editor::SetControl(const std::string &key, const std::optional<std::string>
     {
         return false;
     }
-    const bool set = m_sceneSession.SetScriptField(selected->second, conf.ResourcePath, key, value);
+    const bool set = m_sceneSession.SetScriptField(selected->second, conf.GetResources(), key, value);
     if (set)
     {
         ShowScripts();
@@ -3405,7 +3470,7 @@ bool Editor::SetPictureControl(const std::string &key, const std::optional<std::
     }
     // Only this object's picture is made again, so that a drag stays smooth in a large scene.
     std::optional<Sprite> sprite;
-    const bool set = m_sceneSession.SetComponent(name, conf.ResourcePath, "Sprite", fields,
+    const bool set = m_sceneSession.SetComponent(name, conf.GetResources(), "Sprite", fields,
                                                  [&](const YAML::Node &scene, std::string &error)
     {
         try
@@ -3416,7 +3481,7 @@ bool Editor::SetPictureControl(const std::string &key, const std::optional<std::
                 {
                     if (object["name"].as<std::string>() == name && component["type"].as<std::string>("") == "Sprite")
                     {
-                        sprite = SpriteSystem::Create(conf.ResourcePath, SpriteSettings::Read(component));
+                        sprite = SpriteSystem::Create(conf.GetResources(), SpriteSettings::Read(component));
                     }
                 }
             }
@@ -3470,7 +3535,7 @@ bool Editor::ApplyControlText()
         return true;
     }
     std::string error;
-    const auto value = control->FromTyping(state->GetValue("data.controls.text").as<std::string>(), conf.ResourcePath, error);
+    const auto value = control->FromTyping(state->GetValue("data.controls.text").as<std::string>(), conf.GetResources(), error);
     if (!value)
     {
         state->SetValue("data.controls.error", error);
@@ -3505,7 +3570,7 @@ void Editor::ShowScripts()
     {
         surroundings.objects[name] = id;
     }
-    m_scriptPreview.Show(m_sceneSession.Snapshot(), conf.ResourcePath, surroundings);
+    m_scriptPreview.Show(m_sceneSession.Snapshot(), conf.GetResources(), surroundings);
     m_viewport->SetSelectedParts(m_scriptPreview.GetCreated(m_registry->GetEntityName(m_selectedEntityId)));
 }
 

@@ -1,6 +1,7 @@
 /** @file SpriteSystem.h Draws the pictures in a scene. */
 #pragma once
 
+#include "util/ResourceFolders.h"
 #include "Camera.h"
 #include "components/Sprite.h"
 #include "components/Transform.h"
@@ -25,10 +26,10 @@ class SpriteSystem
 public:
     /**
      * @brief Load a picture and make a component of it
-     * @param resourcePath Resource folder, ending in '/'
+     * @param resources Where the picture and the engine's own files are looked up
      * @throws std::runtime_error, in words for the user, if the picture can't be used
      */
-    static Sprite Create(const std::string &resourcePath, const SpriteSettings &settings);
+    static Sprite Create(const ResourceFolders &resources, const SpriteSettings &settings);
 
     /// Moves all frames on by game time, so that they stop in a pause and speed up with the game.
     static void AdvanceClock(double seconds);
