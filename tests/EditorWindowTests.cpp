@@ -548,6 +548,27 @@ TEST_CASE_FIXTURE(EditorWindow, "A script's slider changes the scene view while 
     }
 }
 
+TEST_CASE_FIXTURE(EditorWindow, "The grid's colors have sliders, and going back brings today's look")
+{
+    TemporaryDirectory folder("imhotep-editor-window");
+    OpenVaporQube(folder.Path() / "Scene.yaml", "TiledBackground");
+    const std::string today = Picture();
+    Click("showControlGroup(\"Colors\")");
+    std::vector<std::string> pictures{today};
+    for (const std::string color : {"minorLineColor.r", "majorLineColor.g"})
+    {
+        CAPTURE(color);
+        Drag(color, 0.05f, 0.95f);
+        CHECK(std::stod(Setting(color)) > 0.8);
+        pictures.push_back(Picture());
+        CHECK(pictures.back() != pictures[pictures.size() - 2]);
+    }
+    CHECK(Get<std::string>("data.scene.error").empty());
+    Click("undoScene");
+    Click("undoScene");
+    CHECK(Picture() == today);
+}
+
 TEST_CASE_FIXTURE(EditorWindow, "Settings can be chosen, typed and scrolled")
 {
     TemporaryDirectory folder("imhotep-editor-window");
