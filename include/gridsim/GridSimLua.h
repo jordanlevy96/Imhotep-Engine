@@ -27,9 +27,9 @@ namespace imhotep::gridsim
     bool ReadMachines(const sol::table &file, Catalog &catalog, std::string &error);
 
     /**
-     * @brief Makes the global `GridSim` in a Lua state
+     * @brief Makes the globals `GridSim` and `GridWalker` in a Lua state
      *
-     * Scripts create one with `GridSim.new(machines, width, height)` and call Step() on every tick.
+     * Scripts create a grid with `GridSim.new(machines, width, height)` and call Step() on every tick.
      */
     void RegisterGridSim(sol::state_view lua);
 } // namespace imhotep::gridsim

@@ -30,9 +30,11 @@ namespace
 
         LuaGrid()
         {
-            lua.open_libraries(sol::lib::base, sol::lib::string);
+            lua.open_libraries(sol::lib::base, sol::lib::string, sol::lib::math);
             RegisterGridSim(lua);
             lua.script(Machines);
+            lua["GridBuilder"] =
+                lua.script_file(IMHOTEP_SOURCE_DIR "/res/scripts/grid/GridBuilder.lua").get<sol::table>();
         }
 
         /// The error a script ends with, or an empty string.
@@ -117,6 +119,11 @@ TEST_CASE("GridSim in Lua: builds and runs a line")
         assert(miner.name == "miner" and miner.x == 4 and miner.y == 10 and miner.turn == "north")
         assert(grid:At(0, 0) == nil)
 
+        local outX, outY = grid:OutletOf("miner", 4, 10, "north")
+        assert(outX == 4 and outY == 9 and grid:OutletOf("belt", 1, 1) == nil)
+        outX, outY = grid:OutletOf("miner", 4, 10, "east")
+        assert(outX == 6 and outY == 10)
+
         local item, amount = grid:GetDeposit(4, 11)
         assert(item == "stone" and amount < 500 and amount > 400)
         grid:SetDeposit(4, 11)
@@ -191,4 +198,112 @@ TEST_CASE("GridSim in Lua: a wrong call is a Lua error, not a crash")
     CHECK(has("GridSim.new(nil, 5, 5)", "machine file"));
     CHECK(has("GridSim.new(machines, 0, 5)", "from 1 to 20000"));
     CHECK(has("GridSim.new({ pieces = { { name = 'x' } } }, 5, 5)", "'x': kind"));
+}
+
+TEST_CASE("GridWalker in Lua: walks at its speed and bumps into machines")
+{
+    LuaGrid grid;
+    const std::string error = grid.Error(R"(
+        local grid = GridSim.new(machines, 20, 20)
+        local walker = GridWalker.new(2.5, 2.5, 0.6)
+        for step = 1, 60 do assert(walker:Walk(grid, 1, 0, 4)) end
+        assert(walker:GetPosition() == 6.5)
+        assert(not walker:Walk(grid, 0, 0, 4))
+        grid:Place("chest", 8, 2)
+        for step = 1, 60 do walker:Walk(grid, 1, 0, 4) end
+        assert(math.abs(walker:GetPosition() - 7.7) < 0.001)
+        assert(walker:Reaches(8, 2, 1, 1, 0.5) and not walker:Reaches(12, 2, 1, 1, 3))
+        assert(grid:IsInTheWay(8, 2) and not grid:IsInTheWay(7, 2))
+        local x, y = walker:GetPosition()
+        local copy = GridWalker.new(x, y, 0.6)
+        assert(copy:GetPosition() == x)
+    )");
+    CHECK_MESSAGE(error == "", error);
+    CHECK(grid.Error("GridWalker.new(1, 1, 0)").find("the size") != std::string::npos);
+    CHECK(grid.Error("GridWalker.new(1, 1, 1).Walk()").find("with a colon") != std::string::npos);
+    CHECK(grid.Error("GridWalker.new(1, 1, 1):Walk(nil, 1, 1, 1)").find("GridSim") != std::string::npos);
+}
+
+TEST_CASE("GridBuilder: belts follow a drag, each turned towards the next")
+{
+    LuaGrid grid;
+    const std::string error = grid.Error(R"(
+        local grid = GridSim.new(machines, 20, 20)
+        local builder = GridBuilder.new(grid)
+        grid:Place("chest", 8, 6)
+        builder:pick("belt")
+        builder:hover(3.5, 3.2)
+        assert(builder:press())
+        assert(grid:At(3, 3).turn == "north")
+        assert(not builder:press(), "holding still places nothing more")
+        builder:hover(6.5, 3.5)     -- a fast mouse skips tiles
+        assert(builder:press())
+        builder:hover(6.5, 6.5)
+        assert(builder:press())
+        for _, belt in ipairs({ {3, 3, "east"}, {4, 3, "east"}, {5, 3, "east"}, {6, 3, "south"}, {6, 5, "south"} }) do
+            assert(grid:At(belt[1], belt[2]).turn == belt[3], belt[1] .. ", " .. belt[2])
+        end
+        builder:hover(8.5, 6.5)
+        local done, reason = builder:press()
+        assert(not done and reason == "occupied")
+        assert(grid:At(7, 6).turn == "east" and grid:At(6, 6).turn == "east", "the last belt points at the chest")
+
+        builder:release()
+        local edits = builder.edits
+        builder:hover(3.5, 3.5)
+        builder.turn = "west"
+        assert(builder:check(), "a belt can be placed on a belt to turn it")
+        assert(builder:press() and grid:At(3, 3).turn == "west" and builder.edits == edits + 1)
+    )");
+    CHECK_MESSAGE(error == "", error);
+}
+
+TEST_CASE("GridBuilder: places, turns and takes away within reach")
+{
+    LuaGrid grid;
+    const std::string error = grid.Error(R"(
+        local grid = GridSim.new(machines, 20, 20)
+        local walker = GridWalker.new(5.5, 5.5, 0.6)
+        local builder = GridBuilder.new(grid, walker, 4)
+        local function why()
+            return select(2, builder:check())
+        end
+        assert(why() == "nothing")
+        builder:pick("miner")
+        assert(why() == "nothing")
+        builder:hover(8.0, 8.0)
+        assert(select(2, builder:place()) == 7, "the middle of a big piece is at the cursor")
+        assert(builder:press() and grid:At(8, 8).name == "miner")
+        builder:release()
+        builder:hover(5.4, 5.4)
+        assert(why() == "someone is there")
+        builder:hover(15, 5)
+        assert(why() == "too far")
+        builder:hover(9, 8)
+        assert(why() == "occupied")
+        walker:SetPosition(1, 5)
+        builder:hover(-1, 5)
+        assert(why() == "off the grid")
+        walker:SetPosition(5.5, 5.5)
+
+        builder:pick("belt")
+        builder:hover(5.4, 5.4)
+        assert(builder:check(), "a belt can go under someone")
+
+        builder:pick(nil)
+        builder:hover(8.2, 8.2)
+        assert(builder:rotate() and grid:At(8, 8).turn == "east")
+        assert(builder:rotate(true) and grid:At(8, 8).turn == "north")
+        walker:SetPosition(1, 1)
+        assert(select(2, builder:remove()) == "too far" and select(2, builder:rotate()) == "too far")
+        walker:SetPosition(5.5, 5.5)
+        assert(builder:remove() and grid:At(8, 8) == nil)
+        assert(select(2, builder:remove()) == "empty")
+
+        grid:Place("chest", 6, 6)
+        grid:PutIn(6, 6, "stone", 7)
+        builder:hover(6.5, 6.5)
+        assert(builder:remove() and builder.left.stone == 7)
+    )");
+    CHECK_MESSAGE(error == "", error);
 }

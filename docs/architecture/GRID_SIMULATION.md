@@ -1,6 +1,6 @@
 # Grid simulation
 
-Belts, miners and chests on a grid of tiles, for games with many machines. Watch it from `build/` with `./imhotep --config ../res/conf/grid_demo.yaml`. The code is in `include/gridsim/` and `src/gridsim/`, namespace `imhotep::gridsim`, library `imhotep_gridsim`; its Lua side is `imhotep_gridsim_lua`. It is optional (`-DIMHOTEP_BUILD_GRIDSIM=OFF` leaves it out), uses no other part of the engine and draws nothing. A program can have any number of `GridSim`s.
+Belts, miners and chests on a grid of tiles, for games with many machines. Try it from `build/` with `./imhotep --config ../res/conf/grid_demo.yaml`. The code is in `include/gridsim/` and `src/gridsim/`, namespace `imhotep::gridsim`, library `imhotep_gridsim`; its Lua side is `imhotep_gridsim_lua`. It is optional (`-DIMHOTEP_BUILD_GRIDSIM=OFF` leaves it out), uses no other part of the engine and draws nothing. A program can have any number of `GridSim`s.
 
 ## In a game
 
@@ -61,6 +61,7 @@ Sizes and outlets are for a piece that faces north. Placing it with another turn
 | `grid:GetMiner(x, y)` | `"mining"`, `"blocked"` or `"empty"`, and how far it is with its item, from 0 to 1 |
 | `grid:ItemsIn(x, y, toX, toY)` | List of `{ x, y, item }` for the items on belts in that rectangle. For small views: a table for each item is slow for thousands |
 | `grid:GetSize()` | Width and height |
+| `grid:SizeOf(name, turn)`, `grid:KindOf(name)`, `grid:OutletOf(name, x, y, turn)` | What a piece would cover there; `"belt"`, `"miner"` or `"chest"`; and the tile a miner would give to |
 | `grid:Save()`, `GridSim.load(machines, saved)` | A string with the whole state, and a grid made from it. `load` gives nil and the reason if the string is damaged or a machine it needs is gone |
 
 ## What a piece does
@@ -75,6 +76,22 @@ Sizes and outlets are for a piece that faces north. Placing it with another turn
 - A belt gives its item only when the next place has room. A full chest stops the belt, then the miners.
 - x grows to the east, y to the south. A bigger piece takes the tiles to the east and south of the one it is placed on.
 - In C++, belt speed is in units per step, 240 units to a tile. It must divide 60, the room one item takes, so that a full belt moves without gaps. Steps are sixtieths of a second, so 6 units a step is also 6 items a second.
+
+## Walking and building
+
+**Walkers.** A `GridWalker` is a square figure that walks freely over the tiles. Miners, chests and the edge of the grid stop it, and it slides along them; it walks over belts. It isn't part of the grid: make as many as there are figures, player or not, and save where they are.
+
+| Call | Does |
+|---|---|
+| `GridWalker.new(x, y, size)` | Middle and size in tiles |
+| `walker:Walk(grid, wayX, wayY, speed)` | One step towards a direction, at `speed` tiles a second. True if it moved |
+| `walker:GetPosition()`, `walker:SetPosition(x, y)` | Its middle, in tiles |
+| `walker:IsOn(x, y, width, height)` | Is some of it on these tiles? |
+| `walker:Reaches(x, y, width, height, reach)` | Is the nearest point of these tiles at most `reach` tiles away? |
+
+**The tile under the mouse.** `GameManager.window:GetCursor()` gives the mouse, `GetGroundPoint(cursor.x, cursor.y, height)` the x and z of the ground it is over (nil in the sky), for any camera. `GameManager.window:IsMousePressed(0)` tells if the left button is held.
+
+**Building.** `res/scripts/grid/GridBuilder.lua` holds the rules of building by hand, without keys or pictures: a piece at the cursor, a turn, a reach, and belts that follow a drag. Its head shows how to use it, and `res/scripts/tests/GridDemo.lua` is a whole example.
 
 ## Saving
 
