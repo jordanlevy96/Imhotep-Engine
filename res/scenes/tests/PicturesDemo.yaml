@@ -169,6 +169,7 @@ scene:
       components:
         - type: "Sprite"
           picture: "textures/placeholders/tower.png"
+          shadow: 0.35
 
     - name: "Block"
       transform:
@@ -186,6 +187,7 @@ scene:
       components:
         - type: "Sprite"
           picture: "textures/placeholders/figure.png"
+          shadow: 0.35
           columns: 4
           rows: 3
           frame: 8
@@ -198,6 +200,7 @@ scene:
       components:
         - type: "Sprite"
           picture: "textures/placeholders/figure.png"
+          shadow: 0.35
           columns: 4
           rows: 3
 
@@ -208,6 +211,7 @@ scene:
       components:
         - type: "Sprite"
           picture: "textures/placeholders/figure.png"
+          shadow: 0.35
           columns: 4
           rows: 3
           frame: 4

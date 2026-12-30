@@ -5,6 +5,7 @@
 #include "controllers/Registry.h"
 #include "controllers/ResourceManager.h"
 #include "systems/InstanceBuffer.h"
+#include "systems/RenderSystem.h"
 #include "util/SpriteSheet.h"
 
 #include <glad/glad.h>
@@ -124,6 +125,9 @@ void SpriteSystem::DrawAll(const Camera &cam, const std::function<std::optional<
 
     const glm::vec3 &eye = cam.transform.Pos;
     const View view(cam);
+    const SceneEnvironment &environment = RenderSystem::GetEnvironment();
+    const float shadows = colorOf || environment.sunIntensity <= 0.0f ? 0.0f : environment.sunShadows;
+    const glm::vec3 sun = shadows > 0.0f ? glm::normalize(RenderSystem::GetSunDirection(cam)) : glm::vec3(0.0f);
     registry.ForEach<Sprite>([&](EntityID id, Sprite &sprite)
     {
         const glm::mat4 &world = registry.GetComponent<WorldTransform>(id).matrix;
@@ -138,10 +142,20 @@ void SpriteSystem::DrawAll(const Camera &cam, const std::function<std::optional<
             color = *plain;
         }
         const SpriteSettings &settings = sprite.settings;
-        items.push_back({sprite.sheet.get(), settings.layer, settings.facing, glm::dot(glm::vec3(world[3]) - eye, cam.front)});
-        unsorted.push_back({PlaceSprite(sprite, world, view),
-                            glm::vec4(glm::vec3(color) * color.a, color.a), // As the sheet's own colors
-                            glm::vec2(settings.FrameAt(gameSeconds - sprite.startedAt), 0.0f)});
+        const bool lies = settings.facing == SpriteFacing::Ground;
+        const float distance = glm::dot(glm::vec3(world[3]) - eye, cam.front);
+        const SpriteQuad quad = PlaceSprite(sprite, world, view);
+        const glm::vec2 frame(settings.FrameAt(gameSeconds - sprite.startedAt), 0.0f);
+        items.push_back({sprite.sheet.get(), settings.layer, lies ? SpriteRank::Ground : SpriteRank::Standing, distance});
+        unsorted.push_back({quad, glm::vec4(glm::vec3(color) * color.a, color.a), frame}); // As the sheet's own colors
+        if (const float dark = settings.shadow * shadows * color.a; dark > 0.0f && !lies)
+        {
+            if (const auto shadow = SpriteQuad::PlaceShadow(quad, settings, sun))
+            {
+                items.push_back({sprite.sheet.get(), settings.layer, SpriteRank::Shadow, distance});
+                unsorted.push_back({*shadow, glm::vec4(0.0f, 0.0f, 0.0f, dark), frame}); // The same picture in black
+            }
+        }
     });
     if (items.empty())
     {

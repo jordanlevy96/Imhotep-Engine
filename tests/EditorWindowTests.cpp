@@ -1453,6 +1453,16 @@ TEST_CASE_FIXTURE(EditorWindow, "Pictures are picked by their shape, placed, cho
     CHECK(Picture() == before);
     CHECK_FALSE(Get<bool>("data.scene.dirty"));
 
+    // Its shadow lies beside it and belongs to nobody: a click there reaches the floor.
+    Drag("picture/shadow", 0.35f, 0.0f);
+    CHECK(Setting("picture/shadow") == "0.00");
+    CHECK(Picture() != before);
+    Key("Z", InputMods::Control);
+    CHECK(Picture() == before);
+    clickAt(spot("Tower", {1.4f, 0.25f}));
+    CHECK(selected() == "Floor");
+    Select("Tower");
+
     // Dragging the picture moves its object.
     const double x = std::stod(Get<std::string>("data.inspector.posX"));
     const glm::vec2 wall = spot("Tower", {0.2f, 0.6f});

@@ -12,7 +12,7 @@ SpriteSettings SpriteSettings::Read(const YAML::Node &component)
 {
     using SceneFields::Read;
     SceneFields::RequireMapOf(component, "Sprite", {"type", "picture", "columns", "rows", "frame", "frames", "fps", "loop",
-                                                    "pixelsPerUnit", "pivotX", "pivotY", "facing", "flip", "layer", "smooth"});
+                                                    "pixelsPerUnit", "pivotX", "pivotY", "facing", "shadow", "flip", "layer", "smooth"});
     SpriteSettings sprite;
     const YAML::Node picture = component["picture"];
     if (!picture || !picture.IsScalar() || picture.Scalar().empty())
@@ -42,6 +42,7 @@ SpriteSettings SpriteSettings::Read(const YAML::Node &component)
     Read(component["pixelsPerUnit"], "pixelsPerUnit", sprite.pixelsPerUnit, 0.001f);
     Read(component["pivotX"], "pivotX", sprite.pivot.x);
     Read(component["pivotY"], "pivotY", sprite.pivot.y);
+    Read(component["shadow"], "shadow", sprite.shadow, 0.0f, 1.0f);
     Read(component["loop"], "loop", sprite.loop);
     Read(component["flip"], "flip", sprite.flip);
     Read(component["smooth"], "smooth", sprite.smooth);

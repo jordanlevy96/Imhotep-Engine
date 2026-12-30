@@ -146,6 +146,7 @@ A `Sprite` component shows a picture file at an object's place, for games drawn 
 | `pixelsPerUnit` | 64 | So many pixels are one unit in the world, times the object's scale. Use one value for a whole game, and pictures fit together |
 | `facing` | camera | `camera` stands upright and always faces the camera. `ground` lies flat and turns with the object's `rotation`, for floors and paths |
 | `pivotX`, `pivotY` | 0.5, 0 | The spot of a frame that is at the object's position, from 0 left or bottom to 1. For `ground` it is the middle, 0.5 and 0.5 |
+| `shadow` | 0 | How dark the shadow of a standing picture is, to 1. See below |
 | `flip` | false | Mirrors left and right |
 | `layer` | 0 | A higher layer covers a lower one, wherever they are |
 | `smooth` | true | false keeps the pixels of pixel art sharp |
@@ -155,8 +156,14 @@ The object's `color` tints the picture, and its `a` makes it see-through.
 **What covers what.** By layer, then what lies on the ground before what stands on it, then far before near. What counts is where an object's position is, so put `pivot` where the picture touches the ground. A figure then passes behind a tall tower and in front of a path.
 
 - Solid 3D objects and pictures hide each other by distance too. See-through 3D objects are drawn before all pictures.
-- Pictures show the colors they were drawn in; the scene's light doesn't change them.
+- Pictures show the colors they were drawn in; the scene's light changes only their shadows.
 - Frames follow game time: they stop in a pause and speed up with the game. All that loop are in step, so the tiles of a moving path fit.
+
+**Shadows.** With `shadow`, the same frame is drawn once more in black, laid on the ground at the object's position. The scene's [sun](#light-and-color) says which way it falls, how long it is and, with `sun.shadows`, how dark. No sun, no shadow.
+
+- It falls on what lies on the ground in its layer and those below, not up a wall or over other standing pictures.
+- A sun right beside a picture would make a line of it, so a shadow always keeps some width. A low sun makes it at most 3 times as long as the picture is tall.
+- Two shadows on one spot are darker than one. 3D objects cast none on pictures, and pictures none on the sides of 3D objects.
 
 **From Lua:**
 
@@ -166,7 +173,7 @@ RegisterSprite(id, { picture = "textures/figure.png", columns = 4, rows = 3 })  
 
 local sprite = GetSprite(id)
 sprite:Play(8, 4, 8, true)   -- first frame, how many, frames per second, loop; starts now
-sprite.flip = true           -- also layer, and frame for one that stands still
+sprite.flip = true           -- also layer, shadow, and frame for one that stands still
 if sprite:IsOver() then ... end
 ```
 
