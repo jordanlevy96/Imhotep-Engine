@@ -36,6 +36,6 @@ private:
     std::string m_resourceRoot;
     std::string m_configPath;
     std::string m_logPath;
-    std::string m_status = "Select an existing game configuration.";
+    std::string m_status = "Play Saved Scene runs the saved scene with the configuration above.";
     int m_pid = -1;
 };

@@ -23,6 +23,7 @@
 #include "controllers/ScriptManager.h"
 #include "systems/RenderSystem.h"
 #include "systems/SceneLoader.h"
+#include "systems/SceneTransform.h"
 #include "systems/ScriptFields.h"
 
 #include <iostream>
@@ -284,32 +285,7 @@ bool Registry::LoadScene(const std::string &src)
             const std::string &name = objectNode["name"].as<std::string>();
             where = res + src + ", object '" + name + "'";
             EntityID id = RegisterEntity(name);
-            Transform &transform = GetComponent<Transform>(id);
-            if (objectNode["transform"])
-            {
-                if (objectNode["transform"]["pos"])
-                {
-                    const auto position = objectNode["transform"]["pos"];
-                    if (position["x"]) transform.Pos.x = position["x"].as<float>();
-                    if (position["y"]) transform.Pos.y = position["y"].as<float>();
-                    if (position["z"]) transform.Pos.z = position["z"].as<float>();
-                }
-                if (objectNode["transform"]["scale"])
-                {
-                    const auto scale = objectNode["transform"]["scale"];
-                    if (scale["x"]) transform.Scale.x = scale["x"].as<float>();
-                    if (scale["y"]) transform.Scale.y = scale["y"].as<float>();
-                    if (scale["z"]) transform.Scale.z = scale["z"].as<float>();
-                }
-                if (objectNode["transform"]["color"])
-                {
-                    const auto color = objectNode["transform"]["color"];
-                    if (color["r"]) transform.Color.r = color["r"].as<float>();
-                    if (color["g"]) transform.Color.g = color["g"].as<float>();
-                    if (color["b"]) transform.Color.b = color["b"].as<float>();
-                    if (color["a"]) transform.Color.a = color["a"].as<float>();
-                }
-            }
+            SceneTransform::Read(objectNode["transform"], GetComponent<Transform>(id));
 
             if (objectNode["components"])
             {

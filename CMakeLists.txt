@@ -40,6 +40,7 @@ set(IMHOTEP_SCENE_ENVIRONMENT_SOURCES
     "src/systems/SceneEffect.cpp"
     "src/systems/SkySun.cpp"
     "src/util/ShaderSettings.cpp"
+    "src/util/YamlText.cpp"
 )
 
 add_library(core SHARED
@@ -57,6 +58,7 @@ add_library(core SHARED
     ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
     "src/systems/ScreenEffects.cpp"
     "src/systems/ScriptFields.cpp"
+    "src/systems/SceneTransform.cpp"
     "src/systems/SceneTarget.cpp"
     "src/systems/DrawPlan.cpp"
     "src/systems/InstanceBuffer.cpp"
@@ -353,12 +355,15 @@ set_target_properties(imhotep PROPERTIES ENABLE_EXPORTS ON)
 # Editor executable
 set(IMHOTEP_EDITOR_SOURCES
     "src/editor/Editor.cpp"
+    "src/editor/EditorCamera.cpp"
     "src/editor/SceneViewport.cpp"
     "src/editor/EffectSettings.cpp"
     "src/editor/LightSettings.cpp"
     "src/editor/ScriptPreview.cpp"
     "src/editor/SettingControl.cpp"
     "src/editor/SelectionOutline.cpp"
+    "src/editor/ScreenLines.cpp"
+    "src/editor/TransformGizmo.cpp"
     "src/editor/UITemplateManager.cpp"
     "src/editor/SceneDocument.cpp"
     "src/editor/SceneSession.cpp"
@@ -600,6 +605,14 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-draw-plan-tests PRIVATE imhotep_test_support)
     add_test(NAME engine.draw-plan COMMAND imhotep-draw-plan-tests)
 
+    add_executable(imhotep-editor-camera-tests "tests/EditorCameraTests.cpp" "src/editor/EditorCamera.cpp")
+    target_link_libraries(imhotep-editor-camera-tests PRIVATE imhotep_test_support core)
+    add_test(NAME editor.camera COMMAND imhotep-editor-camera-tests)
+
+    add_executable(imhotep-transform-gizmo-tests "tests/TransformGizmoTests.cpp" "src/editor/TransformGizmo.cpp")
+    target_link_libraries(imhotep-transform-gizmo-tests PRIVATE imhotep_test_support core)
+    add_test(NAME editor.gizmo COMMAND imhotep-transform-gizmo-tests)
+
     add_executable(imhotep-editor-template-tests
         "tests/EditorTemplateTests.cpp"
         "src/editor/UITemplateManager.cpp"
@@ -609,6 +622,11 @@ if(IMHOTEP_BUILD_TESTS)
     target_include_directories(imhotep-editor-template-tests PRIVATE include)
     target_link_libraries(imhotep-editor-template-tests PRIVATE imhotep_test_support quill::quill)
     add_test(NAME editor.templates COMMAND imhotep-editor-template-tests)
+
+    add_executable(imhotep-yaml-text-tests "tests/YamlTextTests.cpp" "src/util/YamlText.cpp")
+    target_include_directories(imhotep-yaml-text-tests PRIVATE include)
+    target_link_libraries(imhotep-yaml-text-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
+    add_test(NAME engine.yaml-text COMMAND imhotep-yaml-text-tests)
 
     add_executable(imhotep-editor-scene-tests
         "tests/EditorSceneDocumentTests.cpp"
@@ -745,7 +763,7 @@ if(IMHOTEP_BUILD_TESTS)
         CAPTURE_FILE scenario-seed-1-tick-4.ppm)
 
     # Screen effects on simple shapes, by numbers. Needs OpenGL, so it runs with the render tests.
-    add_executable(imhotep-screen-effects-tests "tests/ScreenEffectsTests.cpp" "tests/GlowTests.cpp")
+    add_executable(imhotep-screen-effects-tests "tests/ScreenEffectsTests.cpp" "tests/GlowTests.cpp" "tests/GroundTests.cpp")
     target_link_libraries(imhotep-screen-effects-tests PRIVATE imhotep_test_support core)
     add_test(NAME render.screen-effects COMMAND imhotep-screen-effects-tests)
     set_tests_properties(render.screen-effects PROPERTIES LABELS render TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")

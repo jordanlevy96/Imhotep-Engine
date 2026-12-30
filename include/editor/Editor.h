@@ -6,7 +6,9 @@
 #include "controllers/Registry.h"
 #include "systems/HTMLRendererMT.h"
 #include "systems/ReactiveUI.h"
+#include "editor/EditorCamera.h"
 #include "editor/SceneViewport.h"
+#include "editor/TransformGizmo.h"
 #include "editor/EffectSettings.h"
 #include "editor/ScriptPreview.h"
 #include "editor/UITemplateManager.h"
@@ -101,6 +103,34 @@ private:
     bool IsQuitDialogOpen() const;
     /// A menu or dialog is drawn over the scene viewport, so clicks there belong to it.
     bool IsOverlayOpen() const;
+    bool IsSceneViewOpen() const;
+    /// Pixel of the scene view under a place in the window, or none when something else is there.
+    std::optional<glm::ivec2> ToViewport(const glm::vec2 &at);
+    /// Dragging in the scene view moves what it holds of the selected object. Elsewhere it turns the view, or slides it
+    /// with another button or Shift.
+    bool HandleViewDrag(const InputEvent &event);
+    /// The scene view as the selected object's handles need it.
+    GizmoView GetGizmoView() const;
+    /// The same place in window units from the scene view's top left corner, also outside of it.
+    glm::vec2 InView(const glm::vec2 &at) const;
+    /// Where the scene file has the selected object, or none.
+    std::optional<ObjectPlace> GetSelectedPlace();
+    /// Starts to drag the selected object, if that or one of its handles is under the mouse.
+    bool GrabObject(const glm::vec2 &at);
+    /// Puts the held object where the mouse last was. Runs once per frame, however often the mouse moved.
+    void ApplyObjectDrag();
+    void EndObjectDrag();
+    /// Hands the selected object's arrows and rings to the viewport.
+    void ShowHandles();
+    /// What the view turns around and zooms to: the selected object, or else the middle of the scene.
+    glm::vec3 GetViewTarget() const;
+    void LookAtSelected();
+    /// Back to where the scene opened: its editorCamera, or the usual place.
+    void ResetView();
+    /// Tells the page whether there is a way back to offer.
+    void ShowViewMoved();
+    /// An object is selected and the inspector shows it.
+    bool IsObjectShown() const;
     void SelectEntity(EntityID entityId);
     /// Selects what someone clicked on, and shows it in the inspector.
     void PickEntity(EntityID entityId);
@@ -115,6 +145,11 @@ private:
     void OpenSceneDocument(bool discardEdits = false);
     void CreateSceneDocument(bool discardEdits = false);
     void AddSceneObject();
+    void DeleteSelectedObject();
+    /// Opens the selected object's name for typing.
+    void EditObjectName();
+    /// Takes over the typed name. False when the scene refuses it, which leaves the field open.
+    bool ApplyObjectName();
     void AssignSceneComponent(bool luaScript);
     /// Lists the settings the inspector shows: those of the light, of the selected effect, or of the selected object's script.
     void UpdateControls();
@@ -142,6 +177,8 @@ private:
     void EndControlDrag();
     /// Takes over the text typed into a setting. False when it isn't valid, which leaves the field open.
     bool ApplyControlText();
+    /// Takes over text that waits for Enter: a setting's or an object's name. False when it isn't valid.
+    bool ApplyTypedText();
     /// Puts the camera where the scene file wants the editor to look from.
     void PlaceCamera();
     // Swap authored preview entities only after the session accepts the candidate.
@@ -149,13 +186,17 @@ private:
                              const std::string &selectedName = "");
     /// Undoes (or redoes) one authored scene edit and rebuilds the preview entities.
     bool StepSceneHistory(bool redo);
-    /// Copies an object's authored position into its preview entity after an outside edit.
+    /// Puts an object's preview entity where the authored scene has the object.
+    void ShowAuthoredTransform(EntityID entity, const std::string &name);
+    /// The same after an outside edit, and in the inspector.
     void SyncAuthoredPosition(const std::string &name);
     void SaveSceneDocument(bool saveAs = false);
     void UpdateSceneStatus();
     // Negative index adds; otherwise direction is -1/0/+1 for move up/remove/move down.
     void EditSceneModules(int index, int direction);
     void ToggleSceneCapability(const std::string &name);
+    /// Takes the configuration the Game page shows. False if it can't be used; the play status then says why.
+    bool SelectGameConfig();
     void UpdatePlayStatus();
     PlaySession m_playSession;
     SceneSession m_sceneSession;
@@ -200,8 +241,34 @@ private:
     size_t m_keyboardHandlerId = std::numeric_limits<size_t>::max();
     size_t m_clickHandlerId = std::numeric_limits<size_t>::max();
     size_t m_scrollHandlerId = std::numeric_limits<size_t>::max();
-    float m_cursorX = 0.0f;    ///< Window units
+    size_t m_viewDragHandlerId = std::numeric_limits<size_t>::max();
+    glm::vec2 m_cursor{0.0f};  ///< Window units
     float m_scrollRows = 0.0f; ///< Part of a row still to scroll
+
+    /// A mouse button that went down in the scene view and is still held.
+    struct ViewDrag
+    {
+        int button = 0;
+        bool slides = false;
+        glm::vec2 start{0.0f}; ///< Window units
+        glm::vec2 last{0.0f};
+        glm::vec3 ahead{0.0f}; ///< Point the view turns around
+        bool moved = false;
+        bool onNothing = false; ///< There is no object where it went down
+    };
+    /// The selected object, or one of its handles, while the mouse holds it.
+    struct ObjectDrag
+    {
+        TransformDrag drag;
+        glm::vec2 start{0.0f};         ///< Window units
+        std::optional<glm::vec2> next; ///< Where the mouse went, until ApplyObjectDrag()
+        bool moved = false;
+    };
+    std::optional<EditorCamera> m_view;
+    std::optional<ObjectDrag> m_objectDrag;
+    std::optional<ObjectPlace> m_selectedPlace; ///< Of the entity and scene revision below, to read the scene only once
+    std::pair<EntityID, uint64_t> m_selectedPlaceOf{ENTITY_NULL, 0};
+    std::optional<ViewDrag> m_viewDrag;
 
     // UI Editor state
     std::chrono::steady_clock::time_point m_lastCodeChange;

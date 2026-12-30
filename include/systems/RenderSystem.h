@@ -50,6 +50,14 @@ public:
     static void Update(Camera *cam, float delta);
 
     /**
+     * @brief Why an object's shader can't show it, in words for the user, or empty if nothing is known to be wrong
+     *
+     * Finds shaders that still read their object's place or color as uniforms, which nothing sets.
+     * Update() logs it once per shader file.
+     */
+    static std::string FindShaderProblem(const RenderComponent &object);
+
+    /**
      * @brief Make the sun's shadow map. Without this call, or with size 0, nothing casts a shadow.
      * @param resourcePath Folder holding shaders/, ending in '/'
      * @param mapSize Width and height of the map in pixels (Config::ShadowMapSize)

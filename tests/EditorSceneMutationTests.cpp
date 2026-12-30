@@ -277,6 +277,35 @@ TEST_CASE_FIXTURE(HistoryFixture, "Invalid transform text blocks undo")
     REQUIRE_MESSAGE(history.Undo(), "undo failed after discarding the draft");
 }
 
+TEST_CASE_FIXTURE(HistoryFixture, "Rotation is typed like the other transform values")
+{
+    const auto rotation = [this] { return history.Snapshot()["scene"]["objects"][1]["transform"]["rotation"]; };
+    const std::string before = YAML::Dump(history.Snapshot());
+    CHECK_FALSE(rotation());
+    CHECK_FALSE(history.SetRotationText("other", 1, "4x"));
+    CHECK_MESSAGE(!history.SetPositionText("other", 1, "5x"), "invalid position accepted");
+    REQUIRE(history.SetPositionText("other", 1, "9"));
+    CHECK_MESSAGE(!history.Save(), "the wrong angle still waits");
+    REQUIRE(history.SetRotationText("other", 1, "4"));
+    REQUIRE(history.SetRotationText("other", 1, "45"));
+    CHECK(rotation()["x"].as<double>() == 0.0);
+    CHECK(rotation()["y"].as<double>() == 45.0);
+    CHECK(history.GetUndoDepth() == 2);
+    REQUIRE(history.SetRotation("other", 10, -20, 370));
+    CHECK(rotation()["z"].as<double>() == 370.0);
+    CHECK_FALSE(history.SetRotation("other", std::numeric_limits<double>::infinity(), 0, 0));
+    CHECK_FALSE(history.SetRotation("missing", 0, 0, 0));
+    for (int step = 0; step < 3; ++step)
+    {
+        REQUIRE(history.Undo());
+    }
+    CHECK(YAML::Dump(history.Snapshot()) == before);
+
+    WriteFile(scenePath, "scene:\n  objects:\n    - name: other\n      transform: {rotation: {y: left}}\n");
+    CHECK_MESSAGE(!history.Open(scenePath.string(), true), "a rotation that is no number was accepted");
+    CHECK(YAML::Dump(history.Snapshot()) == before);
+}
+
 // Live position edits by name (from MCP): revision-checked, one undo step each, blocked by drafts.
 TEST_CASE_FIXTURE(HistoryFixture, "Live position edits by name")
 {
@@ -374,6 +403,54 @@ TEST_CASE_FIXTURE(AuthoringFixture, "Deleting an object undoes as one step")
     CHECK_MESSAGE(authoring.GetObjectHandle("lamp"), "undo did not restore the deleted object");
 }
 
+TEST_CASE_FIXTURE(AuthoringFixture, "Renaming an object takes the objects it lights along, and undoes as one step")
+{
+    YAML::Node lighting;
+    lighting["shader"] = "Basic.shader";
+    lighting["model"] = "cube.obj";
+    lighting["light"] = "lamp";
+    REQUIRE(authoring.SetComponent("crate", res, "Lighting", lighting));
+    const std::string before = YAML::Dump(authoring.Snapshot());
+    const uint64_t revision = authoring.GetRevision();
+    const size_t depth = authoring.GetUndoDepth();
+    for (const std::string wrong : {"crate", "", "two words", "9lives", "a/b"})
+    {
+        CAPTURE(wrong);
+        CHECK_FALSE(authoring.RenameObject("lamp", wrong));
+        CHECK_FALSE(authoring.GetError().empty());
+    }
+    CHECK_FALSE(authoring.RenameObject("missing", "other"));
+    CHECK_MESSAGE(authoring.RenameObject("lamp", "lamp"), "keeping the name is no mistake");
+    CHECK(authoring.GetRevision() == revision);
+    CHECK(authoring.GetUndoDepth() == depth);
+
+    REQUIRE(authoring.RenameObject("lamp", "street_lamp"));
+    CHECK(authoring.GetUndoDepth() == depth + 1);
+    const auto objects = authoring.Snapshot()["scene"]["objects"];
+    CHECK_MESSAGE(objects[0]["name"].as<std::string>() == "street_lamp", "the object must keep its place in the list");
+    CHECK(objects[1]["components"][0]["light"].as<std::string>() == "street_lamp");
+    CHECK_FALSE(authoring.GetObjectHandle("lamp"));
+    CHECK(authoring.GetObjectHandle("street_lamp"));
+    REQUIRE(authoring.Undo());
+    CHECK(YAML::Dump(authoring.Snapshot()) == before);
+    REQUIRE(authoring.Redo());
+    CHECK(authoring.GetObjectHandle("street_lamp"));
+}
+
+TEST_CASE_FIXTURE(AuthoringFixture, "An object keeps the name of the script it runs")
+{
+    YAML::Node script;
+    script["script"] = "scripts/crate.lua";
+    REQUIRE(authoring.SetComponent("crate", res, "LuaScript", script));
+    CHECK_FALSE(authoring.RenameObject("crate", "box"));
+    CHECK(authoring.GetError() == doctest::Contains("crate.lua"));
+
+    // A scene whose names don't match, which the game refuses to load, can be put right.
+    WriteFile(scenePath, "scene:\n  objects:\n    - name: box\n      components: [{type: LuaScript, script: scripts/crate.lua}]\n");
+    REQUIRE(authoring.Open(scenePath.string(), true));
+    CHECK(authoring.RenameObject("box", "crate"));
+}
+
 // For external clients, such as the MCP server.
 TEST_CASE_FIXTURE(AuthoringFixture, "Handles resolve only at the current revision")
 {
@@ -442,6 +519,51 @@ TEST_CASE_FIXTURE(AuthoringFixture, "Screen effects can be added, tuned, reorder
         REQUIRE(authoring.Undo());
     }
     CHECK_MESSAGE(YAML::Dump(authoring.Snapshot()) == before, "a scene without effects must not keep an empty list");
+}
+
+TEST_CASE_FIXTURE(AuthoringFixture, "Moving or removing one of many effects keeps every other one")
+{
+    fs::create_directories(resources / "shaders/effects");
+    std::vector<std::string> start;
+    for (const std::string name : {"A", "B", "C", "D", "E", "F"})
+    {
+        WriteFile(resources / "shaders/effects" / (name + ".shader"), "");
+        REQUIRE(authoring.AddEffect(res, name));
+        start.push_back(name);
+        const auto names = [&]()
+        {
+            std::vector<std::string> list;
+            for (const auto &effect : authoring.GetEffects())
+            {
+                list.push_back(effect.name);
+            }
+            return list;
+        };
+        for (size_t from = 0; from < start.size(); ++from)
+        {
+            CAPTURE(start.size());
+            CAPTURE(from);
+            auto expected = start;
+            expected.erase(expected.begin() + from);
+            REQUIRE(authoring.RemoveEffect(from));
+            CHECK(names() == expected);
+            REQUIRE(authoring.Undo());
+            for (size_t to = 0; to < start.size(); ++to)
+            {
+                if (to == from)
+                {
+                    continue;
+                }
+                CAPTURE(to);
+                auto moved = expected;
+                moved.insert(moved.begin() + to, start[from]);
+                REQUIRE(authoring.MoveEffect(from, to));
+                CHECK(names() == moved);
+                REQUIRE(authoring.Undo());
+            }
+        }
+        CHECK(names() == start);
+    }
 }
 
 TEST_CASE_FIXTURE(AuthoringFixture, "Wrong changes to effects are refused with a reason and leave the scene alone")

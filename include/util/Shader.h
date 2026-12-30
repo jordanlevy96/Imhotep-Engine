@@ -47,6 +47,7 @@ class Shader
 {
 public:
     unsigned int ID;  ///< OpenGL shader program ID
+    const std::string path; ///< File it came from
 
     /**
      * @brief Load and compile shader from file

@@ -547,9 +547,9 @@ void WindowManager::EmitCursor(glm::vec2 position)
     DispatchInput(event);
 }
 
-void WindowManager::SendTestMouseButton(glm::vec2 position, bool pressed, int button)
+void WindowManager::SendTestMouseButton(glm::vec2 position, bool pressed, int button, int mods)
 {
-    EmitMouseButton(position, button, pressed ? GLFW_PRESS : GLFW_RELEASE, 0);
+    EmitMouseButton(position, button, pressed ? GLFW_PRESS : GLFW_RELEASE, mods);
 }
 
 void WindowManager::SendTestKey(const std::string &keyName, int mods)

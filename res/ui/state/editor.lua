@@ -4,7 +4,8 @@
 -- The menu bar. To add an item, add a line. Each item has a unique id, a label, and any of:
 --   action, arg  method to call, and its argument
 --   view, tab    view to switch to, and sidebar tab to show in it
---   key          shortcut to show (the key itself is handled in Editor::HandleEditorInput)
+--   key          shortcut to show, with Ctrl or Cmd (the key itself is handled in Editor::HandleEditorInput)
+--   plainKey     the same for a key that works alone
 --   needs        {group, field} under data that must be true, or the item is off
 local menus = {
     { id = "file", label = "File", items = {
@@ -17,10 +18,14 @@ local menus = {
     { id = "edit", label = "Edit", items = {
         { id = "undo", label = "Undo", action = "undoScene", key = "Z", needs = { "scene", "canUndo" } },
         { id = "redo", label = "Redo", action = "redoScene", key = "Y", needs = { "scene", "canRedo" } },
+        { id = "rename", label = "Rename object", action = "editObjectName", plainKey = "F2", view = "scene", needs = { "scene", "objectSelected" } },
+        { id = "delete", label = "Delete object", action = "deleteObject", plainKey = "Del", view = "scene", needs = { "scene", "objectSelected" } },
     } },
     { id = "view", label = "View", items = {
         { id = "viewScene", label = "Scene", view = "scene" },
         { id = "viewUI", label = "UI templates", view = "ui" },
+        { id = "lookAt", label = "Look at selected", action = "lookAtSelected", plainKey = "F", view = "scene", needs = { "scene", "objectSelected" } },
+        { id = "resetView", label = "Reset view", action = "resetView", plainKey = "Home", view = "scene" },
         { id = "fontUp", label = "Larger text", action = "increaseFont" },
         { id = "fontDown", label = "Smaller text", action = "decreaseFont" },
     } },
@@ -39,6 +44,7 @@ return {
     data = {
         activeView = "scene",
         fontSize = 18,
+        viewMoved = false,     -- the scene view looks from another place than when the scene opened
         focusedField = "",
         cursorPos = 0,
 
@@ -65,15 +71,17 @@ return {
             configPath = "games/vaporqube/conf/settings.yaml",
             selectedConfig = "",
             running = false,
-            status = "Select an existing game configuration."
+            status = "Play Saved Scene runs the saved scene with the configuration above."
         },
         scene = {
             name = "Scene",
             canUndo = false,
             canRedo = false,
+            objectSelected = false,
             objectName = "",
             script = "",
             shader = "",
+            shaderProblem = "",   -- why the selected object draws nothing
             model = "",
             luaShader = "",
             luaModel = "",
@@ -115,6 +123,7 @@ return {
         firstEntity = 0,
         selectedEntityId = nil,
         selectedEntityName = "",
+        objectName = "",       -- the selected object's new name while it is typed
         inspector = {
             posX = "0",
             posY = "0",

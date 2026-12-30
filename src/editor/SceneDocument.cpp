@@ -1,9 +1,11 @@
 /** @file SceneDocument.cpp Authored YAML scene validation and persistence. */
 #include "editor/SceneDocument.h"
 #include "systems/SceneEnvironment.h"
+#include "util/YamlText.h"
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <cstdlib>
 #include <cctype>
@@ -22,7 +24,13 @@ bool SceneDocument::Load(const std::string &path)
 {
     try
     {
-        YAML::Node scene = YAML::LoadFile(path);
+        std::ifstream file(path, std::ios::binary);
+        if (!file)
+        {
+            throw YAML::BadFile(path);
+        }
+        const auto source = std::make_shared<const std::string>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        YAML::Node scene = YAML::Load(*source);
         const YAML::Node objects = scene["scene"]["objects"];
         if (!scene.IsMap() || !objects.IsSequence())
         {
@@ -95,7 +103,7 @@ bool SceneDocument::Load(const std::string &path)
             {
                 continue;
             }
-            for (const char *group : {"pos", "scale", "color"})
+            for (const char *group : {"pos", "rotation", "scale", "color"})
             {
                 const auto values = transform[group];
                 if (!values)
@@ -118,6 +126,7 @@ bool SceneDocument::Load(const std::string &path)
             }
         }
         m_scene = scene;
+        m_source = source;
         m_loaded = true;
         m_dirty = false;
         m_error.clear();
@@ -142,6 +151,11 @@ bool SceneDocument::SetScale(const std::string &objectName, double x, double y, 
     return SetTransformVector(objectName, "scale", x, y, z);
 }
 
+bool SceneDocument::SetRotation(const std::string &objectName, double x, double y, double z)
+{
+    return SetTransformVector(objectName, "rotation", x, y, z);
+}
+
 bool SceneDocument::SetTransformVector(const std::string &objectName, const std::string &group, double x, double y, double z)
 {
     if (!m_loaded || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
@@ -163,10 +177,15 @@ bool SceneDocument::SetTransformVector(const std::string &objectName, const std:
                 m_error.clear();
                 return true;
             }
-            // Replace only this transform vector; retain components and unrecognized authored fields.
-            object["transform"][group]["x"] = x;
-            object["transform"][group]["y"] = y;
-            object["transform"][group]["z"] = z;
+            // Replace only the numbers that differ, so that a 1.0 next to an edited value isn't saved as 1.
+            const std::pair<const char *, double> values[] = {{"x", x}, {"y", y}, {"z", z}};
+            for (const auto &[axis, value] : values)
+            {
+                if (!position || !position[axis] || position[axis].as<double>() != value)
+                {
+                    object["transform"][group][axis] = value;
+                }
+            }
             m_dirty = true;
             m_error.clear();
             return true;
@@ -196,8 +215,15 @@ bool SceneDocument::Save(const std::string &path)
     bool saved = false;
     try
     {
+        // Change only what was edited in the text of the file that was opened. A new scene has none, and some
+        // edits can't be made that way; then the whole file is written, without comments.
+        auto text = m_source ? YamlText::Update(*m_source, m_scene) : std::nullopt;
         YAML::Emitter output;
-        output << m_scene;
+        if (!text)
+        {
+            output << m_scene;
+            text = std::string(output.c_str()) + '\n';
+        }
         if (!output.good())
         {
             m_error = output.GetLastError();
@@ -205,7 +231,7 @@ bool SceneDocument::Save(const std::string &path)
         else
         {
             std::ofstream file(temporaryFile, std::ios::binary);
-            file << output.c_str() << '\n';
+            file << *text;
             file.close();
             if (!file)
             {
@@ -238,6 +264,9 @@ bool SceneDocument::Save(const std::string &path)
 
 namespace
 {
+    const char *const kObjectNameRule =
+        "Open a scene and use an object name containing letters, digits or underscores, starting with a letter or underscore.";
+
     bool IsObjectName(const std::string &name)
     {
         if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name[0])) || name[0] == '_'))
@@ -279,7 +308,7 @@ bool SceneDocument::IsResourceFile(const std::string &root, const std::string &r
 }
 
 SceneDocument::SceneDocument(SceneDocument &&other) noexcept
-    : m_scene(other.m_scene), m_loaded(other.m_loaded), m_dirty(other.m_dirty), m_error(std::move(other.m_error))
+    : m_scene(other.m_scene), m_source(std::move(other.m_source)), m_loaded(other.m_loaded), m_dirty(other.m_dirty), m_error(std::move(other.m_error))
 {
     other.m_scene.reset();
     other.m_loaded = false;
@@ -291,6 +320,7 @@ SceneDocument &SceneDocument::operator=(SceneDocument &&other) noexcept
     if (this != &other)
     {
         m_scene.reset(other.m_scene);
+        m_source = std::move(other.m_source);
         m_loaded = other.m_loaded;
         m_dirty = other.m_dirty;
         m_error = std::move(other.m_error);
@@ -305,6 +335,7 @@ SceneDocument SceneDocument::Clone() const
 {
     SceneDocument copy;
     copy.m_scene = YAML::Clone(m_scene);
+    copy.m_source = m_source;
     copy.m_loaded = m_loaded;
     copy.m_dirty = m_dirty;
     copy.m_error = m_error;
@@ -322,6 +353,7 @@ bool SceneDocument::Create(const std::string &name)
     scene["name"] = name;
     scene["scene"]["objects"] = YAML::Node(YAML::NodeType::Sequence);
     m_scene = scene;
+    m_source.reset();
     m_loaded = true;
     m_dirty = true;
     m_error.clear();
@@ -332,7 +364,7 @@ bool SceneDocument::AddObject(const std::string &name)
 {
     if (!m_loaded || !IsObjectName(name))
     {
-        m_error = "Open a scene and use an object name containing letters, digits or underscores, starting with a letter or underscore.";
+        m_error = kObjectNameRule;
         return false;
     }
     for (const auto &object : m_scene["scene"]["objects"])
@@ -639,6 +671,57 @@ bool SceneDocument::RemoveObject(const std::string &name)
         }
     }
     m_scene["scene"]["objects"] = kept;
+    m_dirty = true;
+    m_error.clear();
+    return true;
+}
+
+bool SceneDocument::RenameObject(const std::string &name, const std::string &newName)
+{
+    if (!m_loaded || !IsObjectName(newName))
+    {
+        m_error = kObjectNameRule;
+        return false;
+    }
+    const long index = FindObjectIndex(m_scene, name);
+    if (index < 0)
+    {
+        m_error = "Authored object not found: " + name;
+        return false;
+    }
+    if (name == newName)
+    {
+        m_error.clear();
+        return true;
+    }
+    if (FindObjectIndex(m_scene, newName) >= 0)
+    {
+        m_error = "An object named '" + newName + "' already exists.";
+        return false;
+    }
+    auto renamed = m_scene["scene"]["objects"][static_cast<std::size_t>(index)];
+    for (const auto &component : renamed["components"])
+    {
+        const auto type = component["type"].as<std::string>("");
+        const std::filesystem::path script = component["script"].as<std::string>("");
+        if (type == "PythonScript" || (type == "LuaScript" && script.stem() != newName))
+        {
+            m_error = "'" + name + "' runs the script " + script.filename().string() +
+                      ", and an object and its script share one name, so it can't be renamed here.";
+            return false;
+        }
+    }
+    renamed["name"] = newName;
+    for (auto object : m_scene["scene"]["objects"])
+    {
+        for (auto component : object["components"])
+        {
+            if (component["type"].as<std::string>("") == "Lighting" && component["light"].as<std::string>("") == name)
+            {
+                component["light"] = newName;
+            }
+        }
+    }
     m_dirty = true;
     m_error.clear();
     return true;
@@ -1040,7 +1123,16 @@ bool SceneDocument::RemoveEffect(size_t index)
             m_error = "The scene has no effect at this place.";
             return false;
         }
-        effects.erase(effects.begin() + static_cast<std::ptrdiff_t>(index));
+        // Built anew: assigning one YAML::Node to another changes what it refers to, so erase() would mix up the list.
+        std::vector<YAML::Node> others;
+        for (size_t i = 0; i < effects.size(); ++i)
+        {
+            if (i != index)
+            {
+                others.push_back(effects[i]);
+            }
+        }
+        effects = std::move(others);
         return true;
     });
 }
@@ -1054,17 +1146,24 @@ bool SceneDocument::MoveEffect(size_t index, size_t to)
             m_error = "The scene has no effect at this place.";
             return false;
         }
-        const YAML::Node moved = effects[index];
-        std::vector<YAML::Node> others;
+        // Built anew, for the reason in RemoveEffect: insert() would assign nodes too.
+        std::vector<YAML::Node> reordered;
         for (size_t i = 0; i < effects.size(); ++i)
         {
             if (i != index)
             {
-                others.push_back(effects[i]);
+                if (reordered.size() == to)
+                {
+                    reordered.push_back(effects[index]);
+                }
+                reordered.push_back(effects[i]);
             }
         }
-        others.insert(others.begin() + static_cast<std::ptrdiff_t>(to), moved);
-        effects = std::move(others);
+        if (reordered.size() < effects.size())
+        {
+            reordered.push_back(effects[index]);
+        }
+        effects = std::move(reordered);
         return true;
     });
 }

@@ -9,7 +9,10 @@
 
 #include <glad/glad.h>
 
+#include <algorithm>
 #include <cstddef>
+#include <filesystem>
+#include <iterator>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -164,6 +167,27 @@ void RenderSystem::SetFrameUniforms(const Shader &shader, const Camera &cam)
     SetShadowUniforms(shader);
 }
 
+std::string RenderSystem::FindShaderProblem(const RenderComponent &object)
+{
+    for (const std::string name : {"model", "objectColor"})
+    {
+        const GLint location = glGetUniformLocation(object.shader->ID, name.c_str());
+        if (location == -1 || object.uniforms.count({name, UniformTypeMap::mat4}) != 0)
+        {
+            continue;
+        }
+        float value[16] = {}; // A shader may give it a value of its own.
+        glGetUniformfv(object.shader->ID, location, value);
+        if (std::all_of(std::begin(value), std::end(value), [](float number) { return number == 0.0f; }))
+        {
+            return std::filesystem::path(object.shader->path).filename().string() + " draws nothing: it expects the uniform " +
+                   name + ", and nothing sets it. Use #include \"include/Object.glsl\" instead: " +
+                   "see \"Shaders for scene objects\" in API_CONTRACTS.md.";
+        }
+    }
+    return "";
+}
+
 void RenderSystem::DrawObjects(const Camera &cam)
 {
     // Kept between frames to reuse their memory.
@@ -220,6 +244,14 @@ void RenderSystem::DrawObjects(const Camera &cam)
         if (ready.insert(item.shader).second)
         {
             SetFrameUniforms(*item.shader, cam);
+            static std::unordered_set<std::string> checked;
+            if (checked.insert(item.shader->path).second)
+            {
+                if (const std::string problem = FindShaderProblem(rc); !problem.empty())
+                {
+                    LOG_WARNING("{}", problem);
+                }
+            }
         }
         if (item.alone)
         {
