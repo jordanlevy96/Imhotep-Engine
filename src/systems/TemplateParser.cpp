@@ -979,7 +979,7 @@ std::string TemplateParser::SubstituteLoopVariables(const std::string &expr) con
             {
                 if (value.get_type() != sol::type::table)
                 {
-                    value = sol::object();
+                    value = sol::make_object(value.lua_state(), sol::nil); // A plain sol::nil has no Lua state to read it with.
                     break;
                 }
                 value = value.as<sol::table>()[parts[p]];

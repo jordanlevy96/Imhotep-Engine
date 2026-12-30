@@ -425,6 +425,19 @@ GameManager:GetSimulationMultiplier()                 -- 2.0 at FAST, 0.0 while 
 
 To try it, from `build/`: `./imhotep --config ../res/conf/clock_demo.yaml`.
 
+### Window and UI size
+
+For a settings menu, or a key:
+
+```lua
+local window, ui = GameManager.window, GameManager.htmlRenderer
+window:SetFullscreen(not window:IsFullscreen())
+ui:SetPixelRatio(window:GetPixelRatio() * 1.25)  -- a quarter larger than normal, also on a Retina display
+```
+
+- Full screen keeps the display's resolution. `SetFullscreen(false)` goes back to the window as it was. Hidden windows, as in play runs, stay as they are.
+- `window:GetPixelRatio()` is 2 on a Retina display and can change when the window moves to another one. A game that wants to follow it calls `SetPixelRatio` again; that costs nothing when the number is the same.
+
 ## Contract boundaries
 
 - C++ owns platform integration, rendering, ECS storage, resource lifetime, and bindings.

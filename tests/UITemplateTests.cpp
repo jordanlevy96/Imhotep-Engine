@@ -125,6 +125,15 @@ TEST_CASE("Loop values become literals in event handlers")
     CHECK_MESSAGE(untouched, "substitution touched other identifiers or string literals");
 }
 
+TEST_CASE("A field of a loop value that isn't a table is nil in an event handler")
+{
+    auto state = MakeState(R"(return { data = { names = { "a" } }, methods = {} })");
+    TemplateParser parser;
+    Render("<p v-for=\"name in data.names\" @click=\"pick(name.id.first)\">x</p>", *state, &parser);
+    REQUIRE(parser.GetEventHandlers().size() == 1);
+    CHECK(parser.GetEventHandlers().begin()->second.at("click") == "pick(nil)");
+}
+
 TEST_CASE("Attribute bindings and void elements")
 {
     auto state = MakeState(kState);
