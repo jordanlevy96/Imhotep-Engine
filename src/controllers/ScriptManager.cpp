@@ -371,6 +371,8 @@ namespace LuaBindings
                                  "front", &Camera::front,
                                  // casting is necessary here because the function is overloaded, which Lua does not support
                                  "SetPerspective", std::function<void(Camera *, float)>(static_cast<void (Camera::*)(float)>(&Camera::SetPerspective)),
+                                 "SetOrthographic", &Camera::SetOrthographic,
+                                 "viewHeight", sol::readonly(&Camera::viewHeight),
                                  "Move", &Camera::Move,
                                  "SetYawPitch", &Camera::SetYawPitch,
                                  "RotateByMouse", &Camera::RotateByMouse);

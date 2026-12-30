@@ -1,6 +1,7 @@
 /** @file SceneDocument.h Authored YAML scene data and persistence. */
 #pragma once
 
+#include "systems/SceneCamera.h"
 #include <yaml-cpp/yaml.h>
 #include <functional>
 #include <map>
@@ -77,6 +78,9 @@ public:
     /// Sets fields of the scene's `environment` by path, such as "sun.color.r". No value takes a field out, and a map
     /// that is left empty with it. Keeps the scene as it was if the light could then not be read.
     bool SetEnvironment(const std::map<std::string, std::optional<std::string>> &fields);
+
+    /// Writes the scene's `camera` block, where the game starts to look from, or takes it out.
+    bool SetCamera(const std::optional<SceneCamera> &camera);
 
     SceneDocument Clone() const;
     bool IsLoaded() const { return m_loaded; }

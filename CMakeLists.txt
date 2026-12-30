@@ -34,9 +34,11 @@ configure_file(
     @ONLY
 )
 
-# Reads a scene file's environment and effects. Without OpenGL, so tools and tests build it without core.
+# Reads a scene file's environment, camera and effects. Without OpenGL, so tools and tests build it without core.
 set(IMHOTEP_SCENE_ENVIRONMENT_SOURCES
     "src/systems/SceneEnvironment.cpp"
+    "src/systems/SceneCamera.cpp"
+    "src/systems/SceneFields.cpp"
     "src/systems/SceneEffect.cpp"
     "src/systems/SkySun.cpp"
     "src/util/ShaderSettings.cpp"
@@ -589,7 +591,7 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-registry-lighting-tests PRIVATE imhotep_test_support core)
     add_test(NAME engine.registry-lighting COMMAND imhotep-registry-lighting-tests)
 
-    add_executable(imhotep-scene-environment-tests "tests/SceneEnvironmentTests.cpp" "tests/SkySunTests.cpp"
+    add_executable(imhotep-scene-environment-tests "tests/SceneEnvironmentTests.cpp" "tests/SceneCameraTests.cpp" "tests/SkySunTests.cpp"
         ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES})
     target_include_directories(imhotep-scene-environment-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-scene-environment-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
@@ -663,7 +665,7 @@ if(IMHOTEP_BUILD_TESTS)
         "tests/EditorSnapshotIpcTests.cpp"
         "src/editor/EditorSnapshotIpc.cpp"
     )
-    target_include_directories(imhotep-editor-snapshot-ipc-tests PRIVATE include)
+    target_include_directories(imhotep-editor-snapshot-ipc-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-editor-snapshot-ipc-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     add_test(NAME editor.snapshot-ipc COMMAND imhotep-editor-snapshot-ipc-tests)
     add_test(NAME editor.snapshot-ipc-paths COMMAND imhotep-editor-snapshot-ipc-tests "--test-case=*endpoint path*")
@@ -783,6 +785,12 @@ if(IMHOTEP_BUILD_TESTS)
         TARGET imhotep
         ARGS --config ../res/conf/graphics_demo.yaml --capture-frame @OUT_DIR@/demo.png --capture-frames 160
         CAPTURE_FILE demo.png)
+
+    # Equal blocks from a fixed angle without perspective, with shadows on a floor much larger than the view.
+    imhotep_add_render_test(flat-view
+        TARGET imhotep
+        ARGS --config ../res/conf/graphics_demo.yaml --scene scenes/tests/FlatView.yaml --capture-frame @OUT_DIR@/flat.png --capture-frames 10
+        CAPTURE_FILE flat.png)
 
     # A lamp for each shape: every object shows its own light, although alike ones are drawn in one call.
     imhotep_add_render_test(many-lights

@@ -129,7 +129,11 @@ private:
     /// Around all of that, for the selected object.
     SceneViewport::Ball GetSelectedBall() const;
     void LookAtSelected();
-    /// Back to where the scene opened: its editorCamera, or the usual place.
+    /// Between a view with perspective and one without.
+    void TogglePerspective();
+    /// Writes the view's place into the scene as the one the game starts with, or takes that out of the scene.
+    void SetGameCamera(bool on);
+    /// Back to where the scene opened: its editorCamera, its camera, or the usual place.
     void ResetView();
     /// Tells the page whether there is a way back to offer.
     void ShowViewMoved();
@@ -188,7 +192,7 @@ private:
     /// Puts the camera where the scene file wants the editor to look from.
     void PlaceCamera();
     /// Where the scene file wants the editor to look from, which is where its game does.
-    glm::vec3 GetSceneCamera() const;
+    SceneCamera GetSceneCamera() const;
     /// Shows what the scene's scripts have for the scene view, as the scene is now.
     void ShowScripts();
     // Swap authored preview entities only after the session accepts the candidate.
