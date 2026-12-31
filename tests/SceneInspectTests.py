@@ -119,6 +119,10 @@ with tempfile.TemporaryDirectory(prefix="imhotep-check-test-") as temporary:
     result = subprocess.run([str(helper), "--check", str(root), "scenes/Main.yaml", str(game)], text=True, capture_output=True)
     assert result.returncode == 1 and result.stdout.splitlines()[0].startswith("scenes/Main.yaml:8: a: 'shader'"), result.stdout
     assert "Missing.shader" in result.stdout and result.stdout.endswith(": 1 problem\n"), result.stdout
+    (game / "tables").mkdir()
+    (game / "tables/tools.yaml").write_text("columns:\n  weight: number\nrows:\n  - name: saw\n    weight: light\n", encoding="utf-8")
+    result = subprocess.run([str(helper), "--check", str(root), "scenes/Main.yaml", str(game)], text=True, capture_output=True)
+    assert "tables/tools.yaml:5: tools, saw, weight: must be a number, not 'light'\n" in result.stdout, result.stdout
     assert check(root, "scenes/Main.yaml").returncode == 2, "the game's scene was found without its folder"
 
 print("scene inspection boundary and scene check tests passed")

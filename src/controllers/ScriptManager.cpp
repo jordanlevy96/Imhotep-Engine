@@ -29,6 +29,7 @@
 #include "components/Lighting.h"
 #include "util/SceneTraversal.h"
 #include "util/TransformUtils.h"
+#include "systems/DataTablesLua.h"
 #include "systems/SpriteSystem.h"
 #include "systems/ReactiveUI.h"
 #include "systems/HTMLRendererMT.h"
@@ -1076,6 +1077,7 @@ void ScriptManager::Initialize()
     LuaBindings::RegisterEnums(lua);
     LuaBindings::RegisterTypes(lua);
     LuaBindings::RegisterFunctions(lua);
+    SetDataTables(lua, {}); // None yet, but scripts can ask.
 #ifdef IMHOTEP_GRIDSIM
     imhotep::gridsim::RegisterGridSim(lua);
 #endif

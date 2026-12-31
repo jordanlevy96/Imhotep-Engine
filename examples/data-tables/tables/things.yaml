@@ -1,0 +1,35 @@
+# What stands on the shelf, from left to right. Add a row, and there is one more.
+columns:
+  label: text
+  picture: picture                               # the build draws these; see src/tools/PlaceholderPictures.cpp
+  paint: { type: reference, table: paints }
+  size: { type: number, min: 0.2, max: 2, default: 1 }
+  moves:
+    type: choice
+    options: [stands, hops, slides]
+    default: stands
+    group: Movement
+  distance: { type: number, min: 0, max: 2, group: Movement, when: { moves: [hops, slides] } }
+  seconds: { type: number, min: 0.2, max: 5, group: Movement, when: { moves: [hops, slides] }, hint: For once there and back }
+
+rows:
+  - name: tower
+    label: Tower
+    picture: textures/placeholders/tower.png
+    paint: sky
+
+  - name: crate
+    label: Crate
+    picture: textures/placeholders/crate.png
+    paint: orange
+    moves: hops
+    distance: 0.6
+    seconds: 0.8
+
+  - name: walker
+    label: Walker
+    picture: { picture: textures/placeholders/figure.png, columns: 4, rows: 3, frame: 8, frames: 4 }
+    paint: green
+    moves: slides
+    distance: 0.8
+    seconds: 3

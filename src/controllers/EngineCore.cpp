@@ -15,6 +15,7 @@
 
 #include "controllers/EngineCore.h"
 #include "controllers/ResourceManager.h"
+#include "systems/DataTablesLua.h"
 #include "systems/RenderSystem.h"
 #include "systems/SkyBackgroundRenderer.h"
 #include "systems/SplashScreen.h"
@@ -133,6 +134,8 @@ bool EngineCore::Initialize(Config conf)
 {
     m_resourcePath = conf.ResourcePath;
     const ResourceFolders resources = conf.GetResources();
+    m_tableResources = resources;
+    m_tablesPath = conf.TablesPath;
     return Initialize(conf.LogPath,
                       conf.AppName,
                       conf.WindowWidth,
@@ -414,6 +417,26 @@ bool EngineCore::InitializeScriptManager()
             return false;
         }
         LOG_INFO("Seeded Lua math.random with {}", *m_luaRandomSeed);
+    }
+    return LoadDataTables(); // Before any script runs, the UI's state file included.
+}
+
+bool EngineCore::LoadDataTables()
+{
+    const DataTables tables = DataTables::Load(m_tableResources, m_tablesPath);
+    for (const TableMistake &mistake : tables.GetMistakes())
+    {
+        LOG_ERROR("[DataTables] {}", mistake.Describe());
+    }
+    if (!tables.GetMistakes().empty())
+    {
+        LOG_ERROR("[DataTables] The game can't start until its tables are right.");
+        return false;
+    }
+    SetDataTables(m_scriptManager->GetLuaState(), tables);
+    if (!tables.GetAll().empty())
+    {
+        LOG_INFO("[DataTables] {} tables from {}", tables.GetAll().size(), m_tablesPath);
     }
     return true;
 }

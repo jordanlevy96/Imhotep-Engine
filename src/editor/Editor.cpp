@@ -9,6 +9,7 @@
 #include "systems/LuaUIState.h"
 #include "systems/ScriptSystem.h"
 #include "systems/TweenSystem.h"
+#include "systems/DataTablesLua.h"
 #include "systems/HierarchySystem.h"
 #include "systems/RenderSystem.h"
 #include "systems/SceneTransform.h"
@@ -2708,8 +2709,18 @@ void Editor::OpenSceneDocument(bool discardEdits)
 
 void Editor::SetGamePath(const std::string &folder)
 {
+    const bool leavesGame = folder.empty() && !conf.GamePath.empty();
     conf.GamePath = folder;
     Game::GetInstance().conf.GamePath = folder; // What scripts ask for files.
+
+    // Previews and pages can use the game's tables.
+    Config game;
+    const std::string shown = m_reactiveUI->GetLuaState()->GetValue("data.play.configPath").as<std::string>();
+    const std::string config = conf.GetResources().Find(!folder.empty() ? ResourceFolders::GameConfig : leavesGame ? m_engineGameConfig : shown);
+    if (ConfigLoader::LoadConfig(config, game))
+    {
+        SetDataTables(ScriptManager::GetInstance().GetLuaState(), DataTables::Load(conf.GetResources(), game.TablesPath));
+    }
 }
 
 void Editor::ShowGame(const std::string &before)

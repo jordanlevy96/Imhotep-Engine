@@ -34,11 +34,12 @@ configure_file(
     @ONLY
 )
 
-# Reads parts of a scene file: environment, camera, effects and pictures. Without OpenGL, so tools and tests build it without core.
+# Reads parts of a scene file: environment, camera, effects and pictures, and the data tables. Without OpenGL, so tools and tests build it without core.
 set(IMHOTEP_SCENE_ENVIRONMENT_SOURCES
     "src/systems/SceneEnvironment.cpp"
     "src/systems/SceneCamera.cpp"
     "src/systems/SceneFields.cpp"
+    "src/systems/DataTables.cpp"
     "src/systems/SpriteSettings.cpp"
     "src/systems/SceneEffect.cpp"
     "src/systems/SkySun.cpp"
@@ -62,6 +63,7 @@ add_library(core SHARED
     "src/systems/HierarchySystem.cpp"
     "src/systems/RenderSystem.cpp"
     ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
+    "src/systems/DataTablesLua.cpp"
     "src/systems/ScreenEffects.cpp"
     "src/systems/SpritePlan.cpp"
     "src/systems/SpriteSystem.cpp"
@@ -689,6 +691,11 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-scene-environment-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     add_test(NAME engine.scene-environment COMMAND imhotep-scene-environment-tests)
 
+    add_executable(imhotep-data-tables-tests "tests/DataTablesTests.cpp")
+    target_link_libraries(imhotep-data-tables-tests PRIVATE imhotep_test_support core)
+    target_compile_definitions(imhotep-data-tables-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    add_test(NAME engine.data-tables COMMAND imhotep-data-tables-tests)
+
     add_executable(imhotep-shadow-view-tests "tests/ShadowViewTests.cpp" "src/systems/ShadowView.cpp")
     target_include_directories(imhotep-shadow-view-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-shadow-view-tests PRIVATE imhotep_test_support)
@@ -959,6 +966,12 @@ if(IMHOTEP_BUILD_TESTS)
         TARGET imhotep
         ARGS --game ../examples/game-folder --capture-frame @OUT_DIR@/game.png --capture-frames 40
         CAPTURE_FILE game.png)
+
+    # A game whose content comes from its data tables.
+    imhotep_add_render_test(data-tables
+        TARGET imhotep
+        ARGS --game ../examples/data-tables --capture-frame @OUT_DIR@/tables.png --capture-frames 40
+        CAPTURE_FILE tables.png)
 
     # VaporQube's ground and sky with the "peaks" terrain. The default "folds" are in vaporqube-scenario.
     imhotep_add_render_test(terrain-peaks

@@ -13,6 +13,7 @@ A game can live in any folder, such as a repository of its own, and use the engi
 |---|---|
 | `conf/settings.yaml` | Required, and what makes it a game's folder. Names the first scene, the three UI files and the window size |
 | the scene and UI files it names | Required |
+| `tables/` | The game's content, if it keeps that in [data tables](../architecture/DATA_TABLES.md) |
 | `scenes/`, `scripts/`, `shaders/`, `models/`, `ui/` | As in `res/`, each only if the game has some of its own |
 
 Paths in the game's files are relative to its folder: `scripts/Spinner.lua`, `models/prism.obj`. What isn't there comes from the engine's `res/` ([details](../architecture/API_CONTRACTS.md#where-files-are-looked-up)).
@@ -52,6 +53,10 @@ return module
 ```
 
 Use each role once per scene; unknown roles are accepted as custom roles with a warning. See [runtime contracts](../architecture/API_CONTRACTS.md).
+
+## Add content as a table
+
+One YAML file in the game's `tables/` folder, with its columns on top: see [Data tables](../architecture/DATA_TABLES.md). `examples/data-tables` is a small game made of three.
 
 ## Add an ECS component in C++
 

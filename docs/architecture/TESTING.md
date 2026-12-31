@@ -38,7 +38,7 @@ For any game's scenes, by hand or through the [MCP tools](../guides/MCP_SERVER.m
 
 For a game [in its own folder](../guides/WORKFLOWS.md#make-a-game-in-its-own-folder), add the folder: `./imhotep-scene-inspect --check ../res scenes/Main.yaml <folder>` and `./imhotep --game <folder> --play 300`.
 
-The check covers YAML and scene structure, component types and fields, missing files, light names and Lua syntax. Each line is `file:line: object: message`.
+The check covers YAML and scene structure, component types and fields, missing files, light names, Lua syntax and, for a game with its own folder, its [data tables](DATA_TABLES.md#mistakes). Each line is `file:line: object: message`.
 
 ### Play runs
 
@@ -65,6 +65,7 @@ Golden-image tests (CTest label `render`) draw a fixed frame and compare it with
 | `render.pictures-demo` | Pictures that cover each other and a 3D block, tick 102 (`--config ../res/conf/pictures_demo.yaml`) |
 | `render.many-lights` | Shapes with a lamp each, a floor without one and a glass pane, tick 80 (`--config ../res/conf/many_lights.yaml`) |
 | `render.game-folder` | `examples/game-folder`, whose model and shader are its own, tick 40 (`--game ../examples/game-folder`) |
+| `render.data-tables` | `examples/data-tables`, whose content comes from its tables, tick 40 (`--game ../examples/data-tables`) |
 | `render.grid-demo` | Belts, miners and chests on a small grid, tick 240 (`--config ../res/conf/grid_demo.yaml`; run it without `--capture-frame` to watch) |
 | `render.editor-selection` | Editor with `EditorTest.yaml` open and Cube1 selected (`imhotep-editor --render-capture`) |
 | `render.effects-demo` | Shapes with the presets Neon glow and Old TV, tick 60 (`--config ../res/conf/effects_demo.yaml`) |
