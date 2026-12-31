@@ -2685,6 +2685,11 @@ namespace
         TablesView()
         {
             std::filesystem::copy("../examples/data-tables", game, std::filesystem::copy_options::recursive);
+            std::string still = ReadFile(File("things"));
+            const std::string walk = "frames: 4 }";
+            REQUIRE(still.find(walk) != std::string::npos);
+            still.replace(still.find(walk), walk.size(), "frames: 4, fps: 0 }"); // Standing still, captures can be compared.
+            WriteFile(File("things"), still);
             State()->SetValue("data.scene.path", game.string());
             Click("openScene");
             REQUIRE(Get<std::string>("data.scene.error") == "");
