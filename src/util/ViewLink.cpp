@@ -232,6 +232,12 @@ void ViewLink::Flush()
 
 std::vector<ViewMessage> ViewLink::Receive()
 {
+    if (m_open)
+    {
+        // What didn't fit before. macOS has room for few messages, and maybe nothing else is sent for a while.
+        const std::lock_guard<std::mutex> lock(m_sendMutex);
+        Flush();
+    }
     std::vector<ViewMessage> messages;
     char buffer[sizeof(ViewMessage) * 32];
     while (m_open)

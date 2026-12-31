@@ -134,6 +134,22 @@ TEST_CASE_FIXTURE(BothEnds, "Messages arrive whole and in order, also when the o
     CHECK(asked < many);
 }
 
+TEST_CASE_FIXTURE(BothEnds, "What didn't fit follows without another message")
+{
+    constexpr int many = 20000;
+    for (int i = 0; i < many; ++i)
+    {
+        game.Send(ViewMessage(Type::Error, "wrong"));
+    }
+    size_t heard = 0;
+    for (int round = 0; round < 10000 && heard < many; ++round)
+    {
+        heard += editor.Receive().size();
+        CHECK(game.Receive().empty());
+    }
+    CHECK(heard == many);
+}
+
 TEST_CASE_FIXTURE(BothEnds, "Each side hears the last words of the other, and that it is gone")
 {
     game.Send(ViewMessage(Type::Error, std::string(1000, 'x')));
