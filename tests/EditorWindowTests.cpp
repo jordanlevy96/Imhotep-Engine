@@ -465,6 +465,9 @@ TEST_CASE_FIXTURE(EditorWindow, "Every handler on every page exists")
     checkPage();
     Click("runMenuItem(\"viewUI\")");
     checkPage();
+    Click("toggleMenu(\"view\")");
+    Click("runMenuItem(\"viewTables\")");
+    checkPage();
 }
 
 TEST_CASE_FIXTURE(EditorWindow, "Side panels leave room for the scene in a narrow window")
@@ -2663,6 +2666,357 @@ TEST_CASE_FIXTURE(UIView, "The game's scene shows behind its page, from where th
     Click("toggleMenu(\"view\")");
     Click("runMenuItem(\"viewScene\")");
     CHECK(editor.GetCamera()->transform.Pos == moved);
+}
+
+TEST_SUITE_END();
+
+TEST_SUITE_BEGIN("data tables");
+
+namespace
+{
+    /// The example game with data tables, copied, with the editor's tables view open on it
+    struct TablesView : EditorWindow
+    {
+        TemporaryDirectory folder{"imhotep-tables-view"};
+        const std::filesystem::path game = std::filesystem::canonical(folder.Path()) / "game";
+
+        TablesView()
+        {
+            std::filesystem::copy("../examples/data-tables", game, std::filesystem::copy_options::recursive);
+            State()->SetValue("data.scene.path", game.string());
+            Click("openScene");
+            REQUIRE(Get<std::string>("data.scene.error") == "");
+            Click("toggleMenu(\"view\")");
+            Click("runMenuItem(\"viewTables\")");
+            Open("things");
+        }
+
+        std::filesystem::path File(const std::string &table) const { return game / "tables" / (table + ".yaml"); }
+        void Open(const std::string &table) { Click("openTable(\"" + table + "\")"); }
+        void Pick(int row, const std::string &column) { Click("pickCell(\"" + std::to_string(row) + ":" + column + "\")"); }
+
+        /// What the sheet says in a cell that shows
+        std::string Cell(int row, const std::string &column) const
+        {
+            const std::string at = std::to_string(row) + ":" + column;
+            for (const auto &[line, values] : Get<sol::table>("data.tables.rows"))
+            {
+                for (const auto &[place, cell] : values.as<sol::table>()["cells"].get<sol::table>())
+                {
+                    if (cell.as<sol::table>()["at"].get<std::string>() == at)
+                    {
+                        const std::string look = cell.as<sol::table>()["look"];
+                        return cell.as<sol::table>()["text"].get<std::string>() + (look.find("wrong") != std::string::npos ? " (wrong)" : "");
+                    }
+                }
+            }
+            return "(not there)";
+        }
+
+        /// Names of the rows that show, with a space after each
+        std::string Rows() const
+        {
+            std::string names;
+            const auto rows = Get<sol::table>("data.tables.rows");
+            for (size_t i = 1; i <= rows.size(); ++i)
+            {
+                names += rows[i]["cells"][1]["text"].get<std::string>() + " ";
+            }
+            return names;
+        }
+
+        std::string Selected() const { return Get<std::string>("data.tables.row") + " " + Get<std::string>("data.tables.column"); }
+        size_t CountMistakes() const { return Get<sol::table>("data.tables.mistakes").size(); }
+    };
+}
+
+TEST_CASE_FIXTURE(TablesView, "A new row is filled in from left to right, shows what is still missing, and is saved")
+{
+    CHECK(Rows() == "tower crate walker ");
+    Pick(1, "moves");
+    CHECK(Selected() == "crate moves");
+    Click("addRow(false)");
+    CHECK(Rows() == "tower crate new walker ");
+    CHECK(CountMistakes() == 3); // Its label, picture and paint
+
+    Type("barrel"); // Takes the place of the name that it got.
+    Key("ENTER");
+    CHECK(Selected() == "barrel label");
+    Type("Barrel");
+    Key("TAB");
+    CHECK(Cell(2, "label") == "Barrel");
+    CHECK(Selected() == "barrel picture");
+    CHECK(Cell(2, "picture") == "missing (wrong)");
+    Click("pickTablePicture(\"textures/placeholders/crate.png\")");
+    CHECK(Cell(2, "picture") == ""); // The picture itself
+    Key("RIGHT");
+    CHECK(Selected() == "barrel paint");
+    Click("chooseControl(\"paint=green\")");
+    CHECK(Cell(2, "paint") == "green");
+    CHECK(CountMistakes() == 0);
+
+    CHECK(Get<bool>("data.tables.unsaved"));
+    CHECK(ReadFile(File("things")).find("barrel") == std::string::npos);
+    Key("S", InputMods::Control);
+    CHECK_FALSE(Get<bool>("data.tables.unsaved"));
+    CHECK(ReadFile(File("things")).find("\n\n  - name: barrel\n    label: Barrel\n    picture: textures/placeholders/crate.png\n    paint: green\n\n") != std::string::npos);
+}
+
+TEST_CASE_FIXTURE(TablesView, "What a table says shows in the scene view before it is saved")
+{
+    const auto show = [&](const std::string &item)
+    {
+        Click("toggleMenu(\"view\")");
+        Click("runMenuItem(\"" + item + "\")");
+    };
+    show("viewScene");
+    const std::string before = Picture();
+    show("viewTables");
+    CHECK(Get<std::string>("data.tables.name") == "things"); // As it was left
+    Pick(0, "paint");
+    Click("chooseControl(\"paint=orange\")");
+    show("viewScene");
+    const std::string after = Picture();
+    CHECK(after != before);
+
+    // Scripts can't use tables with mistakes, so they keep the last ones that had none.
+    show("viewTables");
+    Pick(0, "size");
+    Type("no number");
+    Key("ENTER");
+    CHECK(CountMistakes() == 0); // A slider takes only numbers.
+    CHECK(Get<std::string>("data.tables.error") == "size needs a number.");
+    Pick(0, "label");
+    Key("DELETE");
+    CHECK(Cell(0, "label") == "missing (wrong)");
+    show("viewScene");
+    CHECK(Picture() == after);
+    Click("setSceneSidebarTab('game')");
+    Click("startScenePlay");
+    CHECK(Get<std::string>("data.play.status").find("things.yaml") != std::string::npos); // It isn't saved,
+    Key("S", InputMods::Control);
+    show("viewTables");
+    Click("save");
+    show("viewScene");
+    Click("startScenePlay");
+    CHECK(Get<std::string>("data.play.status").find("things, tower, label: is missing") != std::string::npos); // nor right.
+    CHECK_FALSE(Get<bool>("data.play.running"));
+}
+
+TEST_CASE_FIXTURE(TablesView, "Another name goes to every table that uses it, and one undo takes it back everywhere")
+{
+    const std::string colors = ReadFile(File("colors"));
+    const std::string paints = ReadFile(File("paints"));
+    Open("colors");
+    Pick(2, "name");
+    Type("navy");
+    Key("ENTER");
+    CHECK(Selected() == "navy label");
+    Open("paints");
+    CHECK(Cell(1, "parts") == "2 yellow, 1 navy");
+    CHECK(CountMistakes() == 0);
+
+    Key("Z", InputMods::Control);
+    CHECK(Cell(1, "parts") == "2 yellow, 1 blue");
+    Open("colors");
+    CHECK(Rows() == "red yellow blue white ");
+    CHECK_FALSE(Get<bool>("data.tables.unsaved"));
+    Key("Y", InputMods::Control);
+    CHECK(Rows() == "red yellow navy white ");
+    Open("paints");
+    CHECK(Cell(1, "parts") == "2 yellow, 1 navy");
+    Key("Z", InputMods::Control);
+    Click("toggleMenu(\"edit\")");
+    CHECK_FALSE(Get<bool>("data.edit.canUndo"));
+    Click("closeMenu");
+
+    // One that others use stays.
+    Open("colors");
+    Pick(2, "name");
+    Click("removeRow");
+    CHECK(Rows() == "red yellow blue white ");
+    CHECK(Get<std::string>("data.tables.error") == "Can't delete blue: green in paints, sky in paints use it.");
+    CHECK(ReadFile(File("colors")) == colors);
+    CHECK(ReadFile(File("paints")) == paints);
+}
+
+TEST_CASE_FIXTURE(TablesView, "Rows are copied, moved and deleted, and a slider is one step of undo, at 1x and 2x")
+{
+    for (const float ratio : {1.0f, 2.0f})
+    {
+        CAPTURE(ratio);
+        window.SetSimulatedPixelRatio(ratio);
+        Settle();
+        Settle(); // The sheet fills the room that the page has for it.
+        Pick(0, "name");
+        Click("addRow(true)");
+        CHECK(Rows() == "tower tower copy crate walker ");
+        Key("ESCAPE");
+        Click("moveRow(1)");
+        CHECK(Rows() == "tower crate tower copy walker ");
+        CHECK(Selected() == "tower copy name");
+
+        for (int i = 0; i < 4; ++i) Key("RIGHT"); // It may be outside of what shows.
+        Drag("size", 0.2f, 0.9f);
+        const std::string size = Cell(2, "size");
+        CHECK(std::atof(size.c_str()) > 1.5);
+        CHECK(Selected() == "tower copy size");
+        Key("Z", InputMods::Control);
+        CHECK(Cell(2, "size") == "1");
+
+        Pick(2, "name");
+        Key("DELETE");
+        CHECK(Rows() == "tower crate walker ");
+        CHECK(Selected() == "walker name");
+        for (int i = 0; i < 3; ++i) Key("Z", InputMods::Control);
+        CHECK_FALSE(Get<bool>("data.tables.unsaved"));
+    }
+}
+
+TEST_CASE_FIXTURE(TablesView, "Keys move over the sheet, and clicking elsewhere keeps what was typed")
+{
+    Pick(0, "name");
+    for (const char *key : {"DOWN", "RIGHT", "RIGHT", "LEFT", "UP", "UP", "LEFT", "LEFT", "DOWN"}) Key(key);
+    CHECK(Selected() == "crate name");
+    Key("TAB");
+    Key("F2");
+    Type(" box");
+    CHECK(Cell(1, "label") == "Crate"); // Not yet
+    Pick(2, "seconds");
+    CHECK(Cell(1, "label") == "Crate box");
+    CHECK(Selected() == "walker seconds");
+    Type("4");
+    Key("ESCAPE");
+    CHECK(Cell(2, "seconds") == "3");
+    CHECK(Get<bool>("data.edit.canUndo"));
+
+    // Fields that only some rows have come and go with the choice.
+    Pick(2, "moves");
+    Click("chooseControl(\"moves=stands\")");
+    CHECK(Cell(2, "distance") == "");
+    CHECK_FALSE(Has("grabControl(\"distance\")", "mousedown"));
+    CHECK(CountMistakes() == 0);
+}
+
+TEST_CASE_FIXTURE(TablesView, "A mistake is found where it is, also when it was typed in the file")
+{
+    Click("toggleTableCode");
+    CHECK(Get<bool>("data.code.shown"));
+    CHECK(Get<std::string>("data.code.file") == "things.yaml");
+    Pick(2, "paint");
+    ClickCode("orange");
+    Type("s");
+    Await([&] { return CountMistakes() == 1; });
+    CHECK(Cell(1, "paint") == "oranges (wrong)");
+    Open("colors");
+    CHECK(Get<std::string>("data.code.file") == "colors.yaml");
+    Click("goToMistake(0)");
+    CHECK(Get<std::string>("data.tables.name") == "things");
+    CHECK(Selected() == "crate paint");
+    Click("chooseControl(\"paint=orange\")");
+    CHECK(CountMistakes() == 0);
+
+    // A tab of the code opens its table, and so does a file that another program saves.
+    Click("showCodeTab(\"" + File("paints").generic_string() + "\")");
+    CHECK(Get<std::string>("data.tables.name") == "paints");
+    const std::string paints = ReadFile(File("paints"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(20)); // Another time on the file
+    WriteFile(File("paints"), paints + "  - name: pink\n    label: Pink\n    parts: { red: 1, white: 2 }\n");
+    Await([&] { return Rows() == "orange green sky pink "; });
+    CHECK(Rows() == "orange green sky pink ");
+}
+
+TEST_CASE_FIXTURE(TablesView, "Tables and columns can be made here, with links to other tables")
+{
+    State()->SetValue("data.tables.newTable", std::string("not/a name"));
+    Click("createTable");
+    CHECK(Get<std::string>("data.tables.error").find("letters") != std::string::npos);
+    Click("focusInput('data.tables.newTable')");
+    for (int i = 0; i < 10; ++i) Key("BACKSPACE");
+    Type("shelves");
+    Key("ENTER");
+    CHECK(Get<std::string>("data.tables.name") == "shelves");
+    CHECK(Rows() == "first ");
+    CHECK(std::filesystem::exists(File("shelves")));
+
+    const auto addColumn = [&](const std::string &name, const std::string &type)
+    {
+        Click("toggleNewColumn");
+        Click("setColumnType(\"" + type + "\")");
+        if (type == "references" || type == "amounts") Click("setColumnTarget(\"things\")");
+        if (type == "choice")
+        {
+            Click("focusInput('data.tables.newOptions')");
+            Type("wood, glass");
+        }
+        Click("focusInput('data.tables.newColumn')");
+        Type(name);
+        Key("ENTER");
+        CHECK(Get<std::string>("data.tables.error") == "");
+        CHECK(Selected() == "first " + name);
+    };
+    addColumn("holds", "references");
+    Click("chooseControl(\"holds=crate\")");
+    Click("chooseControl(\"holds=tower\")");
+    CHECK(Cell(0, "holds") == "crate, tower");
+    Click("chooseControl(\"holds=crate\")");
+    CHECK(Cell(0, "holds") == "tower");
+    addColumn("room", "amounts");
+    Click("chooseControl(\"room/+=walker\")");
+    Drag("room/walker", 0.1f, 0.5f);
+    CHECK(Cell(0, "room") == "10 walker");
+    addColumn("made_of", "choice");
+    Click("chooseControl(\"made_of=glass\")");
+    addColumn("open", "boolean");
+    Key("ENTER"); // Flips it.
+    CHECK(Cell(0, "open") == "yes");
+    CHECK(CountMistakes() == 0);
+    Click("save");
+    CHECK(ReadFile(File("shelves")).find("  - name: first\n    label: First\n    holds: [tower]\n    room: { walker: 10 }\n    made_of: glass\n    open: true\n") != std::string::npos);
+}
+
+TEST_CASE_FIXTURE(TablesView, "A long, wide table scrolls, and the selected cell stays in view")
+{
+    std::string text = "columns:\n";
+    for (int i = 0; i < 20; ++i) text += "  field" + std::to_string(i) + ": { type: text, optional: true }\n";
+    text += "rows:\n";
+    for (int i = 0; i < 100; ++i) text += "  - name: row " + std::to_string(i) + "\n";
+    WriteFile(File("wide"), text);
+    Click("toggleMenu(\"view\")");
+    Click("runMenuItem(\"viewScene\")");
+    Click("toggleMenu(\"view\")");
+    Click("runMenuItem(\"viewTables\")");
+    Open("wide");
+    CHECK(Cell(0, "name") == "row 0");
+    CHECK(Cell(99, "name") == "(not there)");
+    CHECK(Cell(0, "field19") == "(not there)");
+    window.SendTestCursor(Center(Find("leaveCell")));
+    window.SendTestScroll({0.0f, -200.0f});
+    Settle();
+    CHECK(Cell(99, "name") == "row 99");
+    CHECK(Get<int>("data.tables.below") == 0);
+    window.SendTestScroll({-200.0f, 0.0f});
+    Settle();
+    CHECK(Cell(99, "field19") == "");
+    CHECK(Cell(99, "name") == "row 99"); // Names always show.
+    Key("DOWN");
+    CHECK(Selected() == "row 1 name");
+    CHECK(Cell(1, "name") == "row 1");
+    for (int i = 0; i < 19; ++i) Key("RIGHT");
+    CHECK(Cell(1, Get<std::string>("data.tables.column")) == "");
+}
+
+TEST_CASE_FIXTURE(TablesView, "The editor asks before unsaved tables are lost")
+{
+    Pick(0, "label");
+    Type("Castle");
+    Key("ENTER");
+    Key("Q", InputMods::Control);
+    REQUIRE(Get<bool>("data.quitDialog"));
+    CHECK(Get<std::string>("data.code.allUnsaved") == "things.yaml");
+    Click("saveAndQuit");
+    CHECK_FALSE(open);
+    CHECK(ReadFile(File("things")).find("label: Castle") != std::string::npos);
 }
 
 TEST_SUITE_END();

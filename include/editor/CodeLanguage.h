@@ -24,3 +24,4 @@ struct CodeLanguage
 std::string ColorHtml(const std::string &text);
 std::string ColorCss(const std::string &text);
 std::string ColorLua(const std::string &text);
+std::string ColorYaml(const std::string &text);

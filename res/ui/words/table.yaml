@@ -1,0 +1,17 @@
+# What the words of a data table mean. The editor shows them under its file, for the line with the cursor.
+# docs/architecture/DATA_TABLES.md has all of it.
+columns: What each row can say. A name, and the type of its values.
+rows: The things in this table, one after the other. Each starts with - name.
+type: "One of: text, number, boolean, choice, color, picture, reference, references, amounts, pair."
+label: What people read, instead of the name
+hint: What the editor says under the control
+group: The part of the right panel that has it
+options: What a choice can be, such as [small, large]
+table: Where the names of a reference, references or amounts are from
+min: The least it can be. With a max too, the editor has a slider.
+max: The most it can be
+digits: How many digits after the point. 0 is for whole numbers.
+optional: "true: a row may leave it out"
+unique: "true: no two rows can have the same"
+default: What a row has that leaves it out
+when: "Only rows with this choice have it, such as when: { kind: large }"

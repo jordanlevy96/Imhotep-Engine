@@ -368,6 +368,7 @@ set(IMHOTEP_EDITOR_SOURCES
     "src/editor/Editor.cpp"
     "src/editor/EditorCamera.cpp"
     "src/editor/EditorColorPick.cpp"
+    "src/editor/EditorTables.cpp"
     "src/editor/EditorUIView.cpp"
     "src/editor/SceneViewport.cpp"
     "src/editor/CodeBox.cpp"
@@ -383,11 +384,13 @@ set(IMHOTEP_EDITOR_SOURCES
     "src/editor/PageElements.cpp"
     "src/editor/PageSource.cpp"
     "src/editor/PictureSettings.cpp"
+    "src/editor/PictureThumbnail.cpp"
     "src/editor/ScriptPreview.cpp"
     "src/editor/SettingControl.cpp"
     "src/editor/SelectionOutline.cpp"
     "src/editor/ScreenLines.cpp"
     "src/editor/StyleText.cpp"
+    "src/editor/TableEdit.cpp"
     "src/editor/TransformGizmo.cpp"
     "src/editor/UIPage.cpp"
     "src/editor/UITemplateManager.cpp"
@@ -695,6 +698,17 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-data-tables-tests PRIVATE imhotep_test_support core)
     target_compile_definitions(imhotep-data-tables-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME engine.data-tables COMMAND imhotep-data-tables-tests)
+
+    add_executable(imhotep-table-edit-tests
+        "tests/TableEditTests.cpp"
+        "src/editor/ColorText.cpp"
+        "src/editor/PictureSettings.cpp"
+        "src/editor/SceneDocument.cpp"
+        "src/editor/SettingControl.cpp"
+        "src/editor/TableEdit.cpp"
+    )
+    target_link_libraries(imhotep-table-edit-tests PRIVATE imhotep_test_support core)
+    add_test(NAME editor.table-edit COMMAND imhotep-table-edit-tests)
 
     add_executable(imhotep-shadow-view-tests "tests/ShadowViewTests.cpp" "src/systems/ShadowView.cpp")
     target_include_directories(imhotep-shadow-view-tests PRIVATE include ${core_INCLUDE_DIRS})
@@ -1012,6 +1026,12 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --scene ../res/scenes/tests/EffectsDemo.yaml --render-capture @OUT_DIR@/editor.ppm --render-capture-tab code
         CAPTURE_FILE editor.ppm)
 
+    # An example's data table with pictures in it, and the fields of its first row.
+    imhotep_add_render_test(editor-tables
+        TARGET imhotep-editor
+        ARGS --game ../examples/data-tables --render-capture @OUT_DIR@/editor.ppm --render-capture-tab tables --render-capture-select things
+        CAPTURE_FILE editor.ppm)
+
     # VaporQube's page with its code, values and screens. The scene that is open is another one, so none shows behind it.
     imhotep_add_render_test(editor-ui
         TARGET imhotep-editor
@@ -1044,16 +1064,17 @@ if(IMHOTEP_BUILD_TESTS)
         IMHOTEP_PLAY_EXECUTABLE="$<TARGET_FILE:imhotep>")
     add_dependencies(imhotep-editor-window-tests imhotep)
     # In parts, so that they can run side by side.
-    add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests "--test-suite-exclude=shader panel,UI pages")
+    add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests "--test-suite-exclude=shader panel,UI pages,data tables")
     add_test(NAME render.editor-shader-panel COMMAND imhotep-editor-window-tests "--test-suite=shader panel")
     add_test(NAME render.editor-ui-pages COMMAND imhotep-editor-window-tests "--test-suite=UI pages")
-    set_tests_properties(render.editor-window render.editor-shader-panel render.editor-ui-pages PROPERTIES
+    add_test(NAME render.editor-data-tables COMMAND imhotep-editor-window-tests "--test-suite=data tables")
+    set_tests_properties(render.editor-window render.editor-shader-panel render.editor-ui-pages render.editor-data-tables PROPERTIES
         LABELS render TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
     # The shader panel's tests keep an effect of their own in res/ for a moment. Tests that read the whole folder wait.
     set_tests_properties(render.editor-shader-panel editor.script-preview editor.scene-document PROPERTIES
         RESOURCE_LOCK effects-folder)
     if(NOT APPLE AND NOT WIN32)
-        set_tests_properties(render.editor-window render.editor-shader-panel render.editor-ui-pages PROPERTIES
+        set_tests_properties(render.editor-window render.editor-shader-panel render.editor-ui-pages render.editor-data-tables PROPERTIES
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
     endif()
 
