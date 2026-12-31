@@ -213,3 +213,65 @@ TEST_CASE("HTML has comments with an end, two spaces for each step in, and ends 
     CHECK(page.box.CanUndo());
     CHECK_FALSE(page.box.CanRedo());
 }
+
+TEST_CASE("A number is taken hold of and turned, as one step of undo")
+{
+    const std::string css = ".a1 {\n    padding: 18px -5px;\n    color: #00ff00;\n    opacity: 0.95;\n}\n";
+    Box code(css);
+    const auto turn = [&](int row, int column, int steps)
+    {
+        if (!code.box.GrabNumber(row, column))
+        {
+            return std::string();
+        }
+        code.box.TurnNumber(steps / 2);
+        code.box.TurnNumber(steps);
+        code.box.DropNumber();
+        const std::string text = code.Text();
+        code.Keys("Z", InputMods::Control);
+        CHECK(code.Text() == css);
+        return text;
+    };
+    const auto with = [&](const std::string &from, const std::string &to)
+    {
+        std::string text = css;
+        return text.replace(text.find(from), from.size(), to);
+    };
+    CHECK(turn(1, 14, 4) == with("18px", "22px"));
+    CHECK_MESSAGE(turn(1, 17, 90) == with("18px", "108px"), "its unit is a part of it");
+    CHECK_MESSAGE(turn(1, 14, -30) == with("18px", "0px"), "one without a minus stops at 0");
+    CHECK(turn(1, 19, 8) == with("-5px", "3px"));
+    CHECK(turn(3, 15, 7) == with("0.95", "1.02"));
+    for (const auto &[row, column] : {std::pair(0, 3), {2, 14}, {2, 16}, {1, 5}, {4, 0}})
+    {
+        CAPTURE(row);
+        CAPTURE(column);
+        CHECK_MESSAGE(turn(row, column, 5).empty(), "names, colors and the rest are no numbers");
+    }
+
+    Box shader("x = a-2.50;");
+    REQUIRE(shader.box.GrabNumber(0, 7));
+    shader.box.TurnNumber(1);
+    CHECK_MESSAGE(shader.Text() == "x = a-2.51;", "a minus between two values is not the number's");
+    CHECK(shader.box.GetSelected() == "2.51");
+}
+
+TEST_CASE("Steps of several boxes can be put in order, and one that goes on is one")
+{
+    CodeBox first("a"), second("b");
+    CHECK(first.GetStepTime(false) == 0);
+    first.Replace("a1");
+    second.Replace("b1");
+    CHECK(second.GetStepTime(false) > first.GetStepTime(false));
+    first.Replace("a2", true);
+    CHECK_MESSAGE(second.GetStepTime(false) > first.GetStepTime(false), "it belongs to the older step");
+    const CodeBox::Clipboard none;
+    first.Key("Z", InputMods::Control, none);
+    CHECK(first.GetText() == "a");
+    CHECK(first.GetStepTime(true) > 0);
+
+    first.PointAt(1);
+    CHECK(first.ToHtml({}, false, 8.0f, 20).find("code-here") != std::string::npos);
+    first.Key("END", 0, none);
+    CHECK(first.ToHtml({}, false, 8.0f, 20).find("code-here") == std::string::npos);
+}

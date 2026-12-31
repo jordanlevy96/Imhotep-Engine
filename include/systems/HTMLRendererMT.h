@@ -29,6 +29,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <vector>
 #include <map>
 
@@ -93,6 +94,12 @@ public:
 
     /// Waits at most timeout for this exact revision to reach the front buffer.
     bool WaitForHTMLRevision(std::uint64_t revision, std::chrono::milliseconds timeout) const;
+
+    /// Gets each page once it is laid out, before it is drawn. Runs on the render thread; places are in CSS pixels.
+    using Inspector = std::function<void(const std::shared_ptr<litehtml::document> &)>;
+
+    /// Hands the pages from the next LoadHTML() on to @p inspector as well, for tools that need to know what is where.
+    void SetInspector(Inspector inspector);
 
     /**
      * @brief Semantic alias for LoadHTML (update existing HTML)
@@ -309,6 +316,8 @@ private:
     /// Shared state (protected by m_mutex)
     std::string m_pendingHTML;          ///< HTML queued for rendering
     std::shared_ptr<const EventHandlerMap> m_pendingHandlers; ///< Handlers captured with m_pendingHTML
+    std::shared_ptr<const Inspector> m_inspector;        ///< For the next page
+    std::shared_ptr<const Inspector> m_pendingInspector; ///< Captured with m_pendingHTML
     std::string m_lastSubmittedHTML;    ///< Most recent HTML accepted by LoadHTML (deduplication)
     std::shared_ptr<const EventHandlerMap> m_lastSubmittedHandlers; ///< Handlers submitted with it
     bool m_hasNewHTML = false;          ///< New HTML available flag

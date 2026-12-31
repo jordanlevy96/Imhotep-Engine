@@ -25,6 +25,7 @@ namespace
     constexpr auto kLookEvery = std::chrono::milliseconds(500); ///< At the files on disk
     constexpr auto kDoubleClick = std::chrono::milliseconds(400);
     constexpr size_t kMostNotes = 3;
+    constexpr float kNumberStep = 3.0f; ///< Of the mouse, for each step of a number that is dragged
     constexpr int kRulerColumns = 50; ///< Letters of .code-ruler in editor.html
 
     std::string WithoutReturns(std::string text)
@@ -123,12 +124,14 @@ bool CodePanel::IsShown() const
 
 bool CodePanel::CanUndo() const
 {
-    return IsShown() && GetShown()->box.CanUndo();
+    return IsShown() && std::any_of(m_tabs.begin(), m_tabs.end(), [this](const Tab &tab)
+                                    { const auto file = m_files.find(tab.path); return file != m_files.end() && file->second.box.CanUndo(); });
 }
 
 bool CodePanel::CanRedo() const
 {
-    return IsShown() && GetShown()->box.CanRedo();
+    return IsShown() && std::any_of(m_tabs.begin(), m_tabs.end(), [this](const Tab &tab)
+                                    { const auto file = m_files.find(tab.path); return file != m_files.end() && file->second.box.CanRedo(); });
 }
 
 void CodePanel::Open(const std::string &path)
@@ -481,9 +484,38 @@ void CodePanel::Press(const glm::vec2 &at, bool extend)
     Refresh();
 }
 
+bool CodePanel::PressNumber(const glm::vec2 &at)
+{
+    File *file = GetShown();
+    const auto cell = CellAt(at);
+    if (!file || !file->box.GrabNumber(cell.first, cell.second))
+    {
+        return false;
+    }
+    m_numberStart = at.x;
+    Refresh();
+    return true;
+}
+
+void CodePanel::Release()
+{
+    if (File *file = GetShown())
+    {
+        file->box.DropNumber();
+    }
+}
+
 void CodePanel::Drag(const glm::vec2 &at)
 {
     File *file = GetShown();
+    if (file && file->box.HoldsNumber())
+    {
+        file->box.TurnNumber(static_cast<int>((at.x - m_numberStart) / kNumberStep));
+        m_waiting = true;
+        m_lastTyped = Clock::now() - kPause; // The picture follows at once.
+        Refresh();
+        return;
+    }
     if (file && CellAt(at) != m_lastCell)
     {
         m_lastCell = CellAt(at);
@@ -519,6 +551,78 @@ void CodePanel::GoTo(int line)
         file->box.GoTo(line);
         Refresh();
     }
+}
+
+std::string CodePanel::GetText(const std::string &path)
+{
+    if (m_files.count(path) == 0)
+    {
+        Open(path);
+    }
+    const auto file = m_files.find(path);
+    return file != m_files.end() ? file->second.box.GetText() : std::string();
+}
+
+void CodePanel::PointAt(const std::string &path, int line)
+{
+    GetText(path); // Opens it.
+    if (const auto file = m_files.find(path); file != m_files.end())
+    {
+        file->second.box.PointAt(line);
+        Refresh();
+    }
+}
+
+void CodePanel::Edit(const std::string &path, const std::string &text, int line)
+{
+    if (GetText(path) == text || m_files.count(path) == 0)
+    {
+        return;
+    }
+    if (path != m_path)
+    {
+        ShowTab(path);
+    }
+    File &file = m_files.at(path);
+    const bool goesOn = std::find(m_stepFiles.begin(), m_stepFiles.end(), path) != m_stepFiles.end();
+    file.box.Replace(text, goesOn);
+    file.box.PointAt(line);
+    if (!goesOn)
+    {
+        m_stepFiles.push_back(path);
+    }
+    HandOn(path, file);
+    Refresh();
+}
+
+void CodePanel::StepLast(bool redo)
+{
+    std::string last;
+    std::uint64_t latest = 0;
+    for (const auto &tab : m_tabs)
+    {
+        const auto file = m_files.find(tab.path);
+        const std::uint64_t time = file != m_files.end() ? file->second.box.GetStepTime(redo) : 0;
+        if (time > latest)
+        {
+            latest = time;
+            last = tab.path;
+        }
+    }
+    if (last.empty())
+    {
+        return;
+    }
+    if (last != m_path)
+    {
+        ShowTab(last);
+    }
+    StartStep();
+    Key(redo ? "Y" : "Z", InputMods::Control);
+    File &file = m_files.at(last);
+    file.box.PointAt(file.box.GetCursorLine());
+    HandOn(last, file);
+    Refresh();
 }
 
 int CodePanel::GetAreaHeight()

@@ -1,6 +1,7 @@
 /** @file SettingControl.cpp Reads lists of settings from Lua tables, and converts slider places and typed text. */
 #include "editor/SettingControl.h"
 
+#include "editor/ColorText.h"
 #include "editor/SceneDocument.h"
 #include "systems/ScriptFields.h"
 #include "util/Logger.h"
@@ -157,6 +158,16 @@ std::optional<std::string> SettingControl::FromTyping(const std::string &typed, 
             return std::nullopt;
         }
         return Format(*number);
+    }
+    if (kind == Kind::Color)
+    {
+        const std::string text = Trim(typed);
+        if (!ColorText::Read(text))
+        {
+            error = "Write a color as #00ff00 or as rgba(0, 255, 0, 0.5).";
+            return std::nullopt;
+        }
+        return text;
     }
     const auto star = files.find("/*");
     if (star == std::string::npos)

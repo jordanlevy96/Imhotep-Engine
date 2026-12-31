@@ -1,6 +1,7 @@
 /** @file UIPage.h A game's UI page while it is edited: its files, the values it shows, and which screen of it. */
 #pragma once
 
+#include "editor/PageCode.h"
 #include "editor/PageSource.h"
 #include "editor/SettingControl.h"
 #include "systems/TemplateParser.h"
@@ -8,6 +9,7 @@
 
 #include <sol/sol.hpp>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -56,6 +58,11 @@ public:
     /// The page with its values filled in. While a file can't be used as it is, this is the last one that could.
     const std::string &GetHTML() const { return m_html; }
     bool IsBehind() const { return m_behind; }
+    /// The code that GetHTML() was made from. Null before the first page that could be used.
+    std::shared_ptr<const PageCode> GetCode() const { return m_code; }
+    /// Where in that HTML an element's tag starts, from the mark on it (TemplateParser::MarkSources)
+    using Places = std::function<size_t(size_t mark)>;
+    Places GetPlaces() const;
     /// What is wrong in one of the files, by line. Not everything keeps the page from showing.
     std::vector<CodeMistake> GetMistakes(const std::string &path) const;
 
@@ -95,6 +102,8 @@ private:
     TemplateParser m_parser;
     PageSource m_page;                            ///< The last whole one, which shows
     std::string m_style;
+    std::shared_ptr<const PageCode> m_code;
+    std::shared_ptr<const std::string> m_template; ///< The HTML with the CSS put in
     std::vector<Condition> m_conditions;
     std::map<std::string, std::vector<CodeMistake>> m_mistakes; ///< By path
     std::string m_html;

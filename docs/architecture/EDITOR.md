@@ -136,6 +136,7 @@ The inspector's Effects tab (also Tools > Screen effects) lists what happens to 
 - A new [setting](API_CONTRACTS.md#screen-effects) gets its slider as soon as its line is complete.
 - Until you save, only this editor sees the change. **Save** (Ctrl/Cmd+S with the cursor in the code) writes the shader file, which changes the effect in every scene that has it. Play and closing the editor ask you to save first.
 - Undo and redo work on the code while the cursor is in it, and on the scene otherwise. Ctrl/Cmd+/ switches lines off and on.
+- Hold Ctrl/Cmd and drag a number sideways to turn it.
 - **Open in my code editor** saves the file and opens it in Visual Studio Code, or in the system's text editor without it. For another one, set the environment variable `IMHOTEP_CODE_EDITOR` to its command. macOS and Linux only.
 - In a [game with its own folder](#games-in-their-own-folder), the panel shows and saves the game's version of an effect if it has one.
 - What any program saves in `shaders/effects/` or `shaders/include/`, of the game or the engine, shows within a second, also while the panel is closed. If the same file has unsaved changes here, you choose which version stays.
@@ -155,6 +156,30 @@ View > UI pages shows the pages of the game: menus, score panels, everything mad
 - **New page** makes a page with a style and a state file. To show it in a game, name it in the game's configuration.
 
 Buttons in the picture don't run. The state file is loaded for its values, and its `computed` functions run; what needs a running game is empty here.
+
+### Shaping a page with the mouse
+
+![A title that is being moved: its outline and handles, its CSS below, its colors on the right](images/shape-ui-page.png)
+
+Click anything in the picture. It gets an outline, its HTML and the CSS rule that sets its look are at hand in the code, and the **Element** tab on the right shows what can change. Then drag:
+
+| Part | To |
+|---|---|
+| An edge or a corner | Change the size. Where the code sets no size, the padding changes, so the box still fits its words |
+| A bar inside an edge | Change the padding, on both sides if they are the same. With Shift, on this side only |
+| A small dot outside an edge | Change the margin on that side |
+| The element itself | Move it: by `left`, `top` and the like if it has a `position`, by its margins otherwise |
+| An edge, with Alt | Set a width or height, also where the code has none |
+
+- A drag writes ordinary CSS into the rule the element already follows, the strongest one that sets the value. Shorthands, units, comments and layout stay. One drag is one undo step.
+- **Changes go to** names that rule and says how many places in the page use it, because they all change. **Only this one** writes to the element's `style` attribute instead, and so does an element without a rule of its own.
+- The names at the top are the elements around it. Click one to select it. Esc lets go.
+- **Size**, **Padding**, **Margin**, **Text** and **Colors** have the same values as sliders and a color picker. Click a value to type it. The picker also offers the colors that the page already has.
+- In the code, hold Ctrl/Cmd and drag a number sideways. This works in shaders too.
+
+Not with the mouse, so change these in the code: rules for `:hover`, the order of elements, gradients, and values that the page's state sets (`:style`). There are no controls for `box-shadow`, `gap` and padding in `em`, because the engine doesn't draw them.
+
+How it works: `TemplateParser` marks each element with its place in the template, `HTMLRendererMT::SetInspector` hands out the laid-out page on the render thread, and `PageElements` keeps its boxes and matched rules. `PageCode` leads from there to the code, `ElementStyle` finds and writes the CSS through `StyleText`, and `ElementHandles` turns the mouse's way into values.
 
 ## Menus and closing
 
@@ -195,6 +220,7 @@ The UI pages view draws the scene there too, behind the page, without the outlin
 - `src/editor/LightSettings.cpp` — turns the scene's light into controls and back.
 - `src/editor/CodePanel.cpp` — the code under the picture, for effects and UI pages: open files, unsaved code, changes from other programs. `CodeBox.cpp` is the box to type in, and `CodeLanguage.cpp` has the colors, comments and notes of each kind of file. Unsaved code reaches the engine through `SourceText`, and `ShaderMistakes` finds the lines in what graphics drivers say.
 - `src/editor/EditorUIView.cpp` — the UI pages view. `UIPage.cpp` is the page without a window: its HTML, screens and values. `PageSource.cpp` reads the code for its parts and its mistakes.
+- `src/editor/EditorUIElement.cpp` — the selected element of a page: clicks, drags and its settings. `EditorColorPick.cpp` is the color picker, `ColorText.cpp` reads and writes colors.
 - `src/editor/PictureSettings.cpp` — turns an object's picture into controls and back.
 - `src/editor/EffectSettings.cpp` — reads effect shaders' settings. `SettingControl.cpp` has what it shares with scripts.
 - `src/editor/SelectionOutline.cpp` and `res/shaders/SelectionMask.shader`, `SelectionOutline.shader` — selection outline.

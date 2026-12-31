@@ -197,7 +197,20 @@ return {
             sharpDisplay = false, -- a Retina display, where normalSize matters
             normalSize = false,   -- the game sets the size of its page for such a display
             newName = "",
-            error = ""
+            error = "",
+            tab = "values",       -- of the right panel, or "element"
+            element = {           -- The one selected in the picture, filled by Editor::ShowElement
+                shown = false,
+                path = {},        -- index, name: what it is inside of, from the outside in, and itself
+                htmlLine = 0,
+                cssLine = 0,      -- of its own rule, or 0 without one
+                cssInHtml = false,
+                rule = "",        -- the selector of that rule
+                users = "",       -- what else that rule is for
+                onlyThis = false, -- changes go to this element alone
+                note = ""
+            },
+            tag = { shown = false, x = 0, y = 0, text = "" } -- next to what the mouse is on
         }
     },
 

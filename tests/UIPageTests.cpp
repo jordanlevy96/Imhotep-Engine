@@ -162,11 +162,11 @@ TEST_CASE_FIXTURE(PageFixture, "A page is made from its files, and from what is 
     CHECK_FALSE(page.IsBehind());
 
     Change(files.html, html, "{{ data.title }}", "<i>{{ data.title }}</i>!");
-    CHECK(page.GetHTML() == doctest::Contains("<i>Dolor</i>!"));
+    CHECK(page.GetHTML() == doctest::Contains(">Dolor</i>!"));
     Change(files.css, css, "z-index: 5", "z-index: 6");
     CHECK(page.GetHTML() == doctest::Contains("z-index: 6"));
     Change(files.lua, lua, "Dolor", "Elit");
-    CHECK(page.GetHTML() == doctest::Contains("<i>Elit</i>!"));
+    CHECK(page.GetHTML() == doctest::Contains(">Elit</i>!"));
     CHECK(ReadFile(files.html) == html);
 }
 

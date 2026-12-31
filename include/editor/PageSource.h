@@ -19,6 +19,8 @@ struct PageSource
         std::string name;
         std::string value;
         int line = 0;
+        size_t at = 0;      ///< Of the value in the text, or 0 without one
+        bool quoted = true; ///< The value is in quotes, so it can have spaces.
     };
 
     struct Element
@@ -26,6 +28,8 @@ struct PageSource
         std::string tag;
         int line = 0;
         int parent = -1;     ///< Place in elements, or -1
+        size_t at = 0;            ///< Of its < in the text
+        size_t attributesEnd = 0; ///< Where another attribute can go
         std::string comment; ///< The one right before it, or empty
         std::vector<Attribute> attributes;
 

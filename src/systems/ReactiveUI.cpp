@@ -171,6 +171,7 @@ namespace
         event["x"] = eventData.x;
         event["y"] = eventData.y;
         event["across"] = eventData.across;
+        event["down"] = eventData.down;
         event["button"] = eventData.button;
         event["elemId"] = eventData.elemId;
         event["type"] = eventData.eventType;

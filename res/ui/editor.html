@@ -627,6 +627,40 @@
             cursor: pointer;
         }
 
+        /* ---- What is selected in a UI page ---- */
+        .element-path {
+            margin: 6px 0;
+            font-size: 0.75em;
+            font-family: monospace;
+        }
+
+        .element-part {
+            display: inline-block;
+            padding: 2px 5px;
+            margin: 0 4px 4px 0;
+            background: #23262d;
+            border-radius: 4px;
+            color: #9aa0aa;
+            cursor: pointer;
+        }
+
+        .element-part.on {
+            background: #a5641a;
+            color: #ffffff;
+        }
+
+        .element-tag {
+            position: absolute;
+            padding: 3px 7px;
+            background: #14161a;
+            border: 1px solid #ff9e2e;
+            border-radius: 4px;
+            color: #ffffff;
+            font-size: 0.78em;
+            white-space: nowrap;
+            z-index: 40;
+        }
+
         .control-swatch {
             float: right;
             width: 34px;
@@ -634,6 +668,65 @@
             margin: 2px 6px 0 0;
             border: 1px solid #434957;
             border-radius: 4px;
+        }
+
+        .control-pick {
+            float: left;
+            margin: 2px 8px 0 0;
+            cursor: pointer;
+        }
+
+        .color-value {
+            font-size: 0.85em;
+            letter-spacing: 0;
+        }
+
+        .control-pick.open {
+            border-color: #ffffff;
+        }
+
+        .picker {
+            clear: both;
+            padding-top: 8px;
+        }
+
+        .picker-field {
+            position: relative;
+            height: 130px;
+        }
+
+        .picker-white, .picker-black {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #ffffff, rgba(255, 255, 255, 0));
+        }
+
+        .picker-black {
+            background: linear-gradient(180deg, rgba(0, 0, 0, 0), #000000);
+            cursor: pointer;
+        }
+
+        .picker-dot {
+            position: absolute;
+            width: 8px;
+            height: 8px;
+            margin: -7px 0 0 -7px;
+            border: 3px solid #ffffff;
+            border-radius: 7px;
+        }
+
+        .picker .picker-hue {
+            background: linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+        }
+
+        .picker-color {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            margin: 4px 6px 0 0;
+            border: 1px solid #434957;
+            border-radius: 4px;
+            cursor: pointer;
         }
 
         .control-more {
@@ -1057,7 +1150,7 @@
                     <div v-for="mistake in data.code.mistakes" class="code-note code-problem" @click="goToCodeLine(mistake.line)"><span class="code-word">{{ mistake.line > 0 and 'Line ' .. mistake.line or 'Problem' }}</span>{{ mistake.text }}</div>
                     <div v-if="#data.code.mistakes == 0"><div v-for="note in data.code.notes" class="code-note"><span class="code-word">{{ note.word }}</span>{{ note.meaning }}</div></div>
                     <div v-if="#data.code.mistakes == 0 and #data.code.notes < 3 and data.code.unsaved" class="code-note code-warning">Not saved yet. {{ data.code.saveNote }}</div>
-                    <div v-if="#data.code.mistakes == 0 and #data.code.notes < 2 and not data.code.unsaved" class="code-note">{{ data.code.hasNotes and 'Click a line to see what its words mean. ' or '' }}Type to change the picture. {{ data.commandKey }}+S saves, {{ data.commandKey }}+Z takes back, {{ data.commandKey }}+/ switches a line off.</div>
+                    <div v-if="#data.code.mistakes == 0 and #data.code.notes < 2 and not data.code.unsaved" class="code-note">{{ data.code.hasNotes and 'Click a line for what its words mean. ' or '' }}Type, or drag a number with {{ data.commandKey }}. {{ data.commandKey }}+S saves, {{ data.commandKey }}+Z takes back, {{ data.commandKey }}+/ switches a line off.</div>
                 </div>
             </div>
         </div>
@@ -1067,9 +1160,19 @@
              @mouseup="endResize"></div>
 
         <div class="inspector" style="width: {{ data.layout.inspectorWidth < data.layout.maxPanelWidth and data.layout.inspectorWidth or data.layout.maxPanelWidth }}px;">
-            <div v-if="data.activeView == 'ui'">
-                <h3>Values</h3>
-                <div class="hint">What the page shows while no game runs. Changes here are only for this view.</div>
+            <div v-if="data.activeView == 'ui'" class="tabs"><span class="tab" v-bind:class="data.ui.tab == 'element' and 'active' or ''" @click="showUITab('element')">Element</span>
+                <span class="tab" v-bind:class="data.ui.tab == 'values' and 'active' or ''" @click="showUITab('values')">Values</span></div>
+            <div v-if="data.activeView == 'ui' and data.ui.tab == 'values'" class="hint">What the page shows while no game runs. Changes here are only for this view.</div>
+            <div v-if="data.activeView == 'ui' and data.ui.tab == 'element' and not data.ui.element.shown" class="hint">Click something in the picture to see its code, and to drag its size and the room around it.</div>
+            <div v-if="data.activeView == 'ui' and data.ui.tab == 'element' and data.ui.element.shown">
+                <div class="element-path"><span v-for="part in data.ui.element.path" class="element-part" v-bind:class="part.on and 'on' or ''" @click="pickElement(part.index)">{{ part.name }}</span></div>
+                <div class="btn-row"><span class="btn" @click="goToElement('html')">HTML line {{ data.ui.element.htmlLine }}</span>
+                    <span v-if="data.ui.element.cssLine > 0" class="btn" @click="goToElement('css')">CSS line {{ data.ui.element.cssLine }}</span></div>
+                <div v-if="data.ui.element.rule ~= ''" class="field-label">Changes go to</div>
+                <div v-if="data.ui.element.rule ~= ''" class="btn-row"><span class="btn" v-bind:class="data.ui.element.onlyThis and '' or 'primary'" @click="setOnlyThis(false)">{{ data.ui.element.rule }}</span>
+                    <span class="btn" v-bind:class="data.ui.element.onlyThis and 'primary' or ''" @click="setOnlyThis(true)">Only this one</span></div>
+                <div v-if="data.ui.element.users ~= ''" class="status">{{ data.ui.element.users }}</div>
+                <div v-if="data.ui.element.note ~= ''" class="hint">{{ data.ui.element.note }}</div>
             </div>
             <div v-if="data.activeView == 'scene'" class="tabs"><span class="tab" v-bind:class="data.inspectorTab == 'object' and 'active' or ''" @click="showInspectorTab('object')">Object</span>
                 <span class="tab" v-bind:class="data.inspectorTab == 'light' and 'active' or ''" @click="showInspectorTab('light')">Light</span>
@@ -1245,11 +1348,21 @@
                 <div v-for="control in data.controls.visible" class="control">
                     <div class="control-head">
                         <span v-if="control.kind == 'slider'" class="control-value" v-bind:class="data.focusedField == 'data.controls.text' and data.controls.editing == control.key and 'focused' or ''" @click="editControl(control.key)">{{ data.focusedField == 'data.controls.text' and data.controls.editing == control.key and data.inspectorDisplay or control.value }}</span>
-                        <span v-if="control.authored" class="control-reset" @click="resetControl(control.key)">Reset</span>
-                        <span v-if="control.color" class="control-swatch" style="background: {{ control.color }};"></span>
+                        <span v-if="control.authored and control.kind ~= 'color'" class="control-reset" @click="resetControl(control.key)">Reset</span>
+                        <span v-if="control.kind == 'color'" class="control-value color-value" v-bind:class="data.focusedField == 'data.controls.text' and data.controls.editing == control.key and 'focused' or ''" @click="editControl(control.key)">{{ data.focusedField == 'data.controls.text' and data.controls.editing == control.key and data.inspectorDisplay or control.value }}</span>
+                        <span v-if="control.kind == 'color'" class="control-swatch control-pick" v-bind:class="control.pick and 'open' or ''" style="background: {{ control.color }};" @click="pickColor(control.key)"></span>
+                        <span v-if="control.color and control.kind ~= 'color'" class="control-swatch" style="background: {{ control.color }};"></span>
                         <span class="control-label">{{ control.label }}</span>
                     </div>
                     <div v-if="control.kind == 'slider'" class="control-track" @mousedown="grabControl(control.key)" @mousemove="dragControl($event)" @mouseup="releaseControl"><div class="control-rail"><div class="control-fill" v-bind:class="control.channel" style="width: {{ control.percent }}%;"></div><div class="control-knob" style="left: {{ control.percent }}%;"></div></div></div>
+                    <div v-if="control.pick" class="picker">
+                        <div class="picker-field" style="background: {{ control.pick.pure }};"><div class="picker-white"><div class="picker-black" @mousedown="pressColor('field')" @mousemove="dragColor($event)" @mouseup="releaseColor"></div></div><div class="picker-dot" style="left: {{ control.pick.across }}%; top: {{ control.pick.down }}%;"></div></div>
+                        <div class="control-track" @mousedown="pressColor('hue')" @mousemove="dragColor($event)" @mouseup="releaseColor"><div class="control-rail picker-hue"><div class="control-knob" style="left: {{ control.pick.hue }}%;"></div></div></div>
+                        <div class="control-track" @mousedown="pressColor('solid')" @mousemove="dragColor($event)" @mouseup="releaseColor"><div class="control-rail" style="background: linear-gradient(90deg, {{ control.pick.clear }}, {{ control.pick.whole }});"><div class="control-knob" style="left: {{ control.pick.solid }}%;"></div></div></div>
+                        <div class="hint">Its shade, its hue, and how solid it is. These are the page's colors:</div>
+                        <div><span v-for="color in control.pick.colors" class="picker-color" style="background: {{ color }};" @click="useColor(color)"></span></div>
+                        <div v-if="control.authored" class="btn-row"><span class="btn" @click="resetControl(control.key)">Reset this color</span></div>
+                    </div>
                     <div v-if="control.kind == 'choice'" class="btn-row"><span v-for="option in control.options" class="btn" v-bind:class="option.on and 'primary' or ''" @click="chooseControl(option.id)">{{ option.label }}</span></div>
                     <div v-if="control.kind == 'text'" class="inspector-input control-text" v-bind:class="data.focusedField == 'data.controls.text' and data.controls.editing == control.key and 'focused' or ''" @click="editControl(control.key)">{{ (data.focusedField == 'data.controls.text' and data.controls.editing == control.key and data.inspectorDisplay or control.value):gsub(',', ', ') }}</div>
                     <div v-if="control.hint ~= ''" class="hint">{{ control.hint }}</div>
@@ -1268,6 +1381,8 @@
 
     <!-- Overlays stay outside .app: litehtml would give them a share of its flex column. -->
     <div v-if="data.openMenu ~= ''" class="menu-backdrop" @click="closeMenu"></div>
+
+    <div v-if="data.ui.tag.shown and data.activeView == 'ui' and data.openMenu == ''" class="element-tag" style="left: {{ data.ui.tag.x }}px; top: {{ data.ui.tag.y }}px;">{{ data.ui.tag.text }}</div>
 
     <div v-if="data.quitDialog" class="dialog-backdrop" @click="noop">
         <div class="dialog">

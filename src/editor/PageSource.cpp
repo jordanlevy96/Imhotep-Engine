@@ -268,9 +268,12 @@ namespace
         std::transform(element.tag.begin(), element.tag.end(), element.tag.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         element.line = line;
+        element.at = at;
         while (true)
         {
+            const size_t before = i;
             while (i < html.size() && (IsSpace(html[i]) || html[i] == '/')) ++i;
+            element.attributesEnd = before;
             if (i >= html.size() || html[i] == '<')
             {
                 mistakes.push_back({line, "This <" + element.tag + " has no >."});
@@ -313,6 +316,7 @@ namespace
                         return std::string::npos;
                     }
                     attribute.value = html.substr(i + 1, end - i - 1);
+                    attribute.at = i + 1;
                     i = end + 1;
                 }
                 else
@@ -320,6 +324,8 @@ namespace
                     const size_t value = i;
                     while (i < html.size() && !IsSpace(html[i]) && html[i] != '>') ++i;
                     attribute.value = html.substr(value, i - value);
+                    attribute.at = value;
+                    attribute.quoted = false;
                 }
             }
             if (attribute.name.empty())
