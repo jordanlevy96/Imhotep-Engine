@@ -24,6 +24,7 @@ local menus = {
     { id = "view", label = "View", items = {
         { id = "viewScene", label = "Scene", view = "scene" },
         { id = "viewUI", label = "UI pages", view = "ui" },
+        { id = "viewTables", label = "Data tables", view = "tables" },
         { id = "lookAt", label = "Look at selected", action = "lookAtSelected", plainKey = "F", view = "scene", needs = { "scene", "objectSelected" } },
         { id = "resetView", label = "Reset view", action = "resetView", plainKey = "Home", view = "scene" },
         { id = "perspective", label = "Perspective on/off", action = "togglePerspective", view = "scene" },
@@ -211,6 +212,48 @@ return {
                 note = ""
             },
             tag = { shown = false, x = 0, y = 0, text = "" } -- next to what the mouse is on
+        },
+
+        -- The tables view: a game's data tables, filled by Editor::ShowTables.
+        tables = {
+            one = "definition",   -- what the page calls a row, here only
+            many = "definitions",
+            list = {},            -- name, count, on, wrong
+            folder = "",          -- in the game's folder
+            name = "",            -- of the open one
+            count = 0,            -- its rows
+            columns = {},         -- label, width, on: those that fit, after the name
+            rows = {},            -- on, height, cells: at, text, image, color, look, width, on
+            width = 100,          -- of what fits, as the other sizes in pixels
+            rowHeight = 30,
+            headHeight = 30,
+            thumbnail = 22,
+            above = 0,            -- how many rows and columns there are outside of what shows
+            below = 0,
+            before = 0,
+            after = 0,
+            row = "",             -- names of what is selected
+            column = "",
+            mistakes = {},        -- index, where, text: in all tables
+            moreMistakes = 0,
+            pictures = {},        -- file, image, on: to choose from, for the setting with pictureKey
+            pictureKey = "",
+            morePictures = 0,
+            error = "",
+            unsaved = false,
+            codeOpen = false,     -- the user wants to see the file
+            newTable = "",
+            adding = false,       -- asking for a new column
+            newColumn = "",
+            newType = "text",
+            newOptions = "",
+            newTarget = "",
+            types = {
+                { id = "text", label = "Text" }, { id = "number", label = "Number" }, { id = "boolean", label = "Yes or no" },
+                { id = "choice", label = "Choice" }, { id = "color", label = "Color" }, { id = "picture", label = "Picture" },
+                { id = "reference", label = "Link to a row" }, { id = "references", label = "Links to rows" },
+                { id = "amounts", label = "Amounts of rows" }, { id = "pair", label = "Two numbers" }
+            }
         }
     },
 
@@ -318,6 +361,18 @@ return {
         scrollControls = function(self, rows)
             self.data.controls.first = self.data.controls.first + rows
             self.methods.refreshControls(self)
+        end,
+
+        toggleNewColumn = function(self)
+            self.methods.focusInput(self, "")
+            self.data.tables.adding = not self.data.tables.adding
+        end,
+        setColumnType = function(self, kind)
+            self.methods.focusInput(self, "")
+            self.data.tables.newType = kind
+        end,
+        setColumnTarget = function(self, name)
+            self.data.tables.newTarget = name
         end,
 
         setActiveView = function(self, viewName)

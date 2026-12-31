@@ -49,6 +49,16 @@ public:
      */
     void Replace(const std::string &text, bool goesOn = false);
 
+    /// While one of these is there, changes in all boxes count as made at the same time, so that one undo takes them back.
+    class Moment
+    {
+    public:
+        Moment();
+        ~Moment();
+        Moment(const Moment &) = delete;
+        Moment &operator=(const Moment &) = delete;
+    };
+
     /// When the change was made that undo or redo would step over next. Later is more, also between boxes; 0 for none.
     std::uint64_t GetStepTime(bool redo) const;
 

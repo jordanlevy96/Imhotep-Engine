@@ -92,7 +92,9 @@ public:
     void StartStep() { m_stepFiles.clear(); }
     /// Puts another text in a file's place, shows that file at this line, and hands the text on at once.
     void Edit(const std::string &path, const std::string &text, int line);
-    /// Undo or redo of the last change in any of the files offered. Shows that file.
+    /// The same for files that change together, by path, as one step of undo. Shows @p shown, if that is one of them.
+    void EditAll(const std::map<std::string, std::string> &texts, const std::string &shown);
+    /// Undo or redo of the last change in any of the files offered, in all that it was made in. Shows one of those.
     void StepLast(bool redo);
 
     /// Every file that is offered. False if one can't be written, and then shows that one with the reason.
@@ -103,8 +105,8 @@ public:
     void OpenOutside();
 
     /// Whether StepLast() has something to do
-    bool CanUndo() const;
-    bool CanRedo() const;
+    bool CanUndo() const { return CanStep(false); }
+    bool CanRedo() const { return CanStep(true); }
 
     /// Names of files with unsaved changes, also of those that are not offered now
     std::vector<std::string> GetUnsaved() const;
@@ -141,6 +143,8 @@ private:
     const Notes &GetNotes(const std::string &file);
     static std::optional<Stamp> Look(const std::string &path);
     void HandOn(const std::string &path, File &file);
+    /// Whether any of the files offered can go back, or forward again
+    bool CanStep(bool redo) const;
     void WatchFiles();
     void OnSavedElsewhere(const std::string &path);
     bool Write(const std::string &path, File &file);

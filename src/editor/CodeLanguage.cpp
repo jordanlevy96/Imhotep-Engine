@@ -66,7 +66,8 @@ const CodeLanguage &CodeLanguage::Of(const std::string &path)
         {".shader", {ColorShaderCode, "//", "", 4, false, "shaders/words.yaml", "void main()"}},
         {".html", {ColorHtml, "<!--", "-->", 2, true, "ui/words/html.yaml", "<body"}},
         {".css", {ColorCss, "/*", "*/", 4, true, "ui/words/css.yaml", ""}},
-        {".lua", {ColorLua, "--", "", 4, false, "", ""}}};
+        {".lua", {ColorLua, "--", "", 4, false, "", ""}},
+        {".yaml", {ColorYaml, "#", "", 2, false, "ui/words/table.yaml", "columns:"}}}; // Of these, the panel shows data tables.
     static const CodeLanguage other{nullptr, "//", "", 4, false, "", ""};
     const auto found = languages.find(std::filesystem::path(path).extension().string());
     return found != languages.end() ? found->second : other;
@@ -185,6 +186,37 @@ std::string ColorLua(const std::string &text)
             while (end < text.size() && IsWordPart(text[end])) ++end;
             const bool isWord = words.count(text.substr(paint.at, end - paint.at)) != 0;
             paint.To(end, isWord ? 'k' : end < text.size() && text[end] == '(' ? 'f' : ' ');
+        }
+        else
+        {
+            paint.To(paint.at + 1, ' ');
+        }
+    }
+    return paint.Take();
+}
+
+std::string ColorYaml(const std::string &text)
+{
+    Painter paint(text);
+    while (!paint.IsAtEnd())
+    {
+        const char c = paint.Now();
+        const bool starts = paint.at == 0 || IsSpace(text[paint.at - 1]);
+        if (c == '#' && starts)
+        {
+            paint.To(text.find('\n', paint.at), 'c');
+        }
+        else if (c == '"' || (c == '\'' && starts))
+        {
+            paint.Past(std::string(1, c), paint.at + 1, 'n');
+        }
+        else if (IsWordPart(c))
+        {
+            // Up to where the value or the name ends, which can have spaces in it.
+            size_t end = paint.at;
+            while (end < text.size() && text.find_first_of(":,[]{}\n", end) != end && text.compare(end, 2, " #") != 0) ++end;
+            const bool isName = end < text.size() && text[end] == ':';
+            paint.To(std::max(end, paint.at + 1), !isName ? 'n' : paint.at == 0 || text[paint.at - 1] == '\n' ? 'k' : 't');
         }
         else
         {
