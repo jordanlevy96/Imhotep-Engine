@@ -95,6 +95,17 @@ public:
      */
     std::string Evaluate(LuaUIState& state);
 
+    /// Name of the attribute that MarkSources() writes
+    static constexpr const char *SourceMark = "data-source";
+
+    /**
+     * @brief Write on every element where its tag starts in the template, in bytes (`data-source="120"`)
+     *
+     * For tools that go from the picture back to the code. Elements that come from one line of a v-for have the same
+     * place; those that a v-html or v-table makes have none.
+     */
+    void MarkSources(bool on) { m_marksSources = on; }
+
     /**
      * @brief Get event handlers extracted from @event directives
      * @return Map of element ID → {eventType → handlerExpression}
@@ -152,6 +163,7 @@ private:
 
     std::string m_template;                   ///< Template text that m_cachedGumboOutput was parsed from
     GumboOutput* m_cachedGumboOutput = nullptr; ///< Cached parsed DOM tree
+    bool m_marksSources = false;              ///< See MarkSources()
     std::string m_lastGoodHTML;               ///< Last successful Evaluate() output
 
     EventHandlerMap m_eventHandlers;          ///< elementId → {eventType → handlerExpression}

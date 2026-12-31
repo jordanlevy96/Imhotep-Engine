@@ -489,6 +489,13 @@ void TemplateParser::RenderOpenTag(GumboNode *node, LuaUIState &state, std::stri
 
     out += '<';
     out += TagName(element);
+    // The parser adds elements that the text leaves out, such as <tbody>. Those have no text of their own.
+    if (m_marksSources && element.original_tag.data && element.original_tag.length > 0)
+    {
+        out += ' ';
+        out += SourceMark;
+        out += "=\"" + std::to_string(element.original_tag.data - m_template.data()) + '"';
+    }
 
     // First pass: event handlers, class bindings and other attribute bindings.
     std::string elemId;

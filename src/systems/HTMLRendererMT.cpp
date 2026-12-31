@@ -165,7 +165,7 @@ public:
         }
     }
 
-    void RenderHTML(const std::string &html)
+    void RenderHTML(const std::string &html, const Inspector *inspector)
     {
         m_usedImages.clear();
         try
@@ -176,6 +176,10 @@ public:
             if (m_document)
             {
                 m_document->render(CssWidth());
+                if (inspector && *inspector)
+                {
+                    (*inspector)(m_document);
+                }
                 RenderToBuffer();
             }
             else
@@ -1174,6 +1178,7 @@ void HTMLRendererMT::Initialize(int width, int height)
             std::lock_guard<std::mutex> lock(m_mutex);
             m_pendingHTML.clear();
             m_pendingHandlers.reset();
+            m_pendingInspector.reset();
             m_lastSubmittedHTML.clear();
             m_lastSubmittedHandlers.reset();
             m_hasNewHTML = false;
@@ -1293,6 +1298,7 @@ std::uint64_t HTMLRendererMT::LoadHTMLAndGetRevision(const std::string &html)
 
         m_pendingHTML = html;
         m_pendingHandlers = handlers;
+        m_pendingInspector = m_inspector;
         m_lastSubmittedHTML = html;
         m_lastSubmittedHandlers = handlers;
         m_hasNewHTML = true;
@@ -1303,6 +1309,12 @@ std::uint64_t HTMLRendererMT::LoadHTMLAndGetRevision(const std::string &html)
 
     LOG_TRACE_L2("[HTMLRendererMT] LoadHTML revision {} queued ({} bytes)", revision, html.size());
     return revision;
+}
+
+void HTMLRendererMT::SetInspector(Inspector inspector)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_inspector = std::make_shared<const Inspector>(std::move(inspector));
 }
 
 bool HTMLRendererMT::WaitForHTMLRevision(std::uint64_t revision, std::chrono::milliseconds timeout) const
@@ -1507,6 +1519,7 @@ void HTMLRendererMT::RenderThreadLoop()
 
     std::string currentHTML;
     std::shared_ptr<const EventHandlerMap> currentHandlers;
+    std::shared_ptr<const Inspector> currentInspector;
     std::uint64_t currentHTMLRevision = 0;
     bool needsRender = false;
 
@@ -1535,6 +1548,7 @@ void HTMLRendererMT::RenderThreadLoop()
                 currentHTML.swap(m_pendingHTML);
                 m_pendingHTML.clear();
                 currentHandlers = std::move(m_pendingHandlers);
+                currentInspector = std::move(m_pendingInspector);
                 currentHTMLRevision = m_pendingHTMLRevision;
                 m_hasNewHTML = false;
                 needsRender = true;
@@ -1558,7 +1572,7 @@ void HTMLRendererMT::RenderThreadLoop()
                 m_backBuffer.pixels.assign(bufferSize, 0);
             }
 
-            renderer.RenderHTML(currentHTML);
+            renderer.RenderHTML(currentHTML, currentInspector.get());
             auto elements = std::make_shared<const InteractiveElementList>(
                 renderer.ExtractInteractiveElements(currentHandlers.get()));
 
@@ -1636,6 +1650,7 @@ bool HTMLRendererMT::DispatchToElement(const InteractiveElement &elem, const cha
     eventData.y = y / m_pixelRatio;
     eventData.button = button;
     eventData.across = elem.width > 0 ? (x - static_cast<float>(elem.x)) / static_cast<float>(elem.width) : 0.0f;
+    eventData.down = elem.height > 0 ? (y - static_cast<float>(elem.y)) / static_cast<float>(elem.height) : 0.0f;
     eventData.elemId = elem.id;
     eventData.eventType = eventType;
 

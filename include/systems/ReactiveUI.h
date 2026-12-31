@@ -142,6 +142,7 @@ public:
         float x, y;            ///< Mouse coordinates (window space)
         int button;            ///< Mouse button (0=left, 1=right, 2=middle)
         float across;          ///< Where the cursor is on the element: 0 at its left edge, 1 at its right
+        float down;            ///< The same from its top edge, 0, to its bottom one, 1
         std::string elemId;    ///< Element ID that triggered event
         std::string eventType; ///< Event type (click, mouseover, mouseout, etc.)
     };
