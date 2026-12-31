@@ -106,6 +106,8 @@ public:
     /// Writes through a sibling temporary file; failure retains dirty state. Rewrites only the lines of the opened
     /// file that edits changed, so comments, order and layout stay (YamlText::Update says what goes with what).
     bool Save(const std::string &path);
+    /// What Save() would write. Throws std::runtime_error if the scene can't be written as text.
+    std::string GetText() const;
 
     /** Returns a detached copy; edits to it do not modify this document. */
     YAML::Node Snapshot() const { return YAML::Clone(m_scene); }

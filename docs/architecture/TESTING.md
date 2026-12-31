@@ -83,6 +83,8 @@ On Linux without a display the script uses `xvfb-run`. The virtual display needs
 
 `render.grid-demo-controls` plays the grid demo with test keys and a test mouse: it walks, builds, saves and loads. `render.vaporqube-glow` is the VaporQube frame again with `--glow 2`, and `render.screen-effects` checks effects by numbers on simple shapes. `./imhotep-screen-effects-tests -ns -tc="Cost*"` (from `build/`) prints what Bloom and the preset Old TV cost per frame on your machine.
 
+`render.editor-play` plays a small game inside the editor: unsaved edits, keys and clicks, pause and single ticks, script errors, a crash and a hang. `editor.view-link` tests the connection between the two without a window.
+
 `render.window-mode` opens a window, fills the screen with it for a moment and changes the size of its UI.
 
 - **References per platform**: `tests/render/references/<linux|macos|windows>/<test>.png`. macOS draws with a different GPU, fonts and Retina scale, so its frames can't match Linux's. A platform with no reference yet reports the test as skipped; run `--update` there once and commit the images.

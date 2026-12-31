@@ -51,7 +51,7 @@ Run from `build/` so resources resolve at `../res/`. Both executables need a dis
 ```sh
 cd build
 ./imhotep                # game
-./imhotep-editor         # editor
+./imhotep-editor         # editor; Play (Ctrl/Cmd+P) runs the open scene inside it
 ./imhotep-editor --scene ../res/games/vaporqube/scenes/Scene.yaml   # editor with VaporQube open
 ./imhotep --game ../examples/game-folder          # a game that has its own folder, anywhere
 ./imhotep-editor --game ../examples/game-folder   # the same in the editor

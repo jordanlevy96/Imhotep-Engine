@@ -182,8 +182,12 @@ TEST_CASE_FIXTURE(RuntimeContractFixture, "Play starts the real game on the auth
     std::ofstream(root / "res/game.yaml") << config;
     const auto authoredConfigBytes = ReadFile(root / "res/game.yaml");
     PlaySession play;
+    PlayRequest request;
+    request.scenePath = authored.string();
+    request.executable = IMHOTEP_PLAY_EXECUTABLE;
+    request.workingDirectory = (root / "build").string();
     REQUIRE_MESSAGE(play.SelectConfig((root / "res").string(), "game.yaml"), "fixture selection failed");
-    REQUIRE_MESSAGE(play.Start(authored.string(), false, IMHOTEP_PLAY_EXECUTABLE, (root / "build").string()),
+    REQUIRE_MESSAGE(play.Start(request),
                     "real executable spawn failed");
     for (int i = 0; i < 500 && play.IsRunning(); ++i)
     {
