@@ -92,7 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Systems loop over packed component arrays with `Registry::ForEach` instead of copying ID lists; entities destroyed mid-loop are dead at once and removed when the loop ends. At 50k entities a tick is about 11% faster (tweens 34%, hierarchy 17%; `imhotep-stress-bench`, #33)
 
 ### Fixed
-- The editor builds on macOS again, where `sol::nil` can be missing. It no longer builds anywhere, so write `sol::lua_nil` (#88)
+- The editor didn't build on macOS, where `sol::nil` can be missing. Write `sol::lua_nil`: `sol::nil` is now an error on every system (#88)
 - The editor's object list no longer jumps down at the first change: Undo, Redo and the discard buttons keep their place and turn gray when there is nothing to do
 - A page whose event handler names a field of a loop value that has none, as in `@click="select(name.id)"` over a list of texts, no longer crashes the program
 - The sky's sun stays where it is in the scene when the editor's view turns, and so does a light that follows it. The game draws its sky as before
