@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <!-- CSS_PLACEHOLDER -->
+</head>
+<body>
+    <div class="list">
+        <div v-for="thing in data.things" class="thing">
+            <div class="label">{{ thing.label }}</div>
+            <div class="paint">{{ data.paints[thing.paint].label }}</div>
+            <span v-for="color in data.colors"><span v-if="data.paints[thing.paint].parts[color.name]" class="part" style="background: {{ color.color }};">{{ data.paints[thing.paint].parts[color.name] }}</span></span>
+        </div>
+    </div>
+</body>
+</html>

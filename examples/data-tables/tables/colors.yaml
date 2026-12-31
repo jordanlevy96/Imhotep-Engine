@@ -1,0 +1,18 @@
+# What paints are mixed from.
+columns:
+  label: text
+  color: color
+
+rows:
+  - name: red
+    label: Red
+    color: "#e2483d"
+  - name: yellow
+    label: Yellow
+    color: "#f5cf45"
+  - name: blue
+    label: Blue
+    color: "#3d6fe2"
+  - name: white
+    label: White
+    color: "#ffffff"

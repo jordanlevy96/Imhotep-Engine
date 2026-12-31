@@ -30,6 +30,7 @@ struct Config
     std::string HTMLPath = "";            ///< Optional HTML template file to load (a name in GetResources())
     std::string CSSPath = "";             ///< Optional CSS file to load (a name in GetResources())
     std::string LuaStatePath = "";        ///< Optional Lua state file to load (a name in GetResources())
+    std::string TablesPath = "tables";    ///< Folder of the game's data tables (a name in GetResources()). It may be missing
     std::string TemplateName = "game";    ///< Optional name of template to register with ReactiveUI
     bool Fullscreen = false;              ///< Start in fullscreen mode
     bool Debug = false;                   ///< Enable debug mode

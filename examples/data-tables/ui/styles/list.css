@@ -1,0 +1,6 @@
+body { margin: 0; padding: 0; background: transparent; color: #ffffff; font-family: sans-serif; }
+.list { position: absolute; top: 20px; left: 20px; width: 170px; padding: 6px 14px; background: rgba(20, 24, 34, 0.9); border-radius: 8px; }
+.thing { margin: 10px 0; }
+.label { font-size: 17px; font-weight: bold; }
+.paint { font-size: 14px; color: #b9c2d6; margin-bottom: 4px; }
+.part { display: inline-block; width: 22px; margin-right: 4px; border-radius: 4px; color: #1a1c2c; font-size: 14px; font-weight: bold; text-align: center; }
