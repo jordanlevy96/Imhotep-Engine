@@ -243,7 +243,7 @@ void ReactiveUI::DispatchEvent(const std::string &eventType,
 
     sol::table methods = methodsObj.as<sol::table>();
     sol::object handlerObj = methods[handlerName];
-    if (!handlerObj.valid() || handlerObj.get_type() == sol::type::nil)
+    if (!handlerObj.valid() || handlerObj.get_type() == sol::type::lua_nil)
     {
         LOG_ERROR("[ReactiveUI] {} event dispatch failed: Handler '{}' not found in methods table (elem: '{}')",
                   eventType, handlerName, eventData.elemId);
@@ -287,7 +287,7 @@ void ReactiveUI::DispatchEvent(const std::string &eventType,
             {
                 // First try to get it directly from state table (for simple keys)
                 sol::object result_obj = stateTable[args[0]];
-                if (result_obj.valid() && result_obj.get_type() != sol::type::nil)
+                if (result_obj.valid() && result_obj.get_type() != sol::type::lua_nil)
                 {
                     argValue = result_obj;
                     evaluatedSuccessfully = true;

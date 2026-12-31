@@ -116,6 +116,9 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 add_subdirectory(external/yaml-cpp)
 add_subdirectory(external/sol2)
+# Apple's headers have a nil of their own, so sol2 may leave sol::nil out there. Without it everywhere, sol::nil doesn't
+# build on any system. Write sol::lua_nil.
+target_compile_definitions(sol2 INTERFACE SOL_NO_NIL=1)
 add_subdirectory(external/litehtml)
 
 # Quill logging library (all platforms)

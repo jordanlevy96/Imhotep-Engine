@@ -75,7 +75,7 @@ sol::table SceneContext::ToLuaTable(sol::state &lua)
         LOG_DEBUG("[SceneContext] ToLuaTable: checking capability '{}'...", cap);
         sol::object capTable = BuildCapabilityTable(lua, cap);
         LOG_DEBUG("[SceneContext] ToLuaTable: got result for '{}', checking type...", cap);
-        if (capTable.valid() && capTable.get_type() != sol::type::nil)
+        if (capTable.valid() && capTable.get_type() != sol::type::lua_nil)
         {
             LOG_DEBUG("[SceneContext] ToLuaTable: adding '{}' to context", cap);
             ctx[cap] = capTable;
@@ -172,7 +172,7 @@ sol::object SceneContext::BuildCapabilityTable(sol::state &lua,
     if (!hasIt)
     {
         LOG_DEBUG("[SceneContext] BuildCapabilityTable: '{}' not enabled, returning nil", capability);
-        return sol::nil;
+        return sol::lua_nil;
     }
 
     LOG_DEBUG("[SceneContext] BuildCapabilityTable: building table for '{}'...", capability);
@@ -230,16 +230,16 @@ sol::object SceneContext::BuildCapabilityTable(sol::state &lua,
     {
         // Audio capability - placeholder for future audio system
         LOG_DEBUG("[SceneContext] Audio capability declared but not yet implemented");
-        return sol::nil;
+        return sol::lua_nil;
     }
     else if (capability == "world")
     {
         // World capability - placeholder for world simulation service
         LOG_DEBUG("[SceneContext] World capability declared but not yet implemented");
-        return sol::nil;
+        return sol::lua_nil;
     }
 
     // Unknown capability - log and return nil
     LOG_WARNING("[SceneContext] Unknown capability '{}' requested", capability);
-    return sol::nil;
+    return sol::lua_nil;
 }

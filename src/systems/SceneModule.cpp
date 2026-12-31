@@ -37,7 +37,7 @@ std::vector<std::string> SceneModule::ExtractContract(sol::state &lua)
     std::vector<std::string> warnings;
 
     // Handle nil return
-    if (!returnValue.valid() || returnValue.get_type() == sol::type::nil)
+    if (!returnValue.valid() || returnValue.get_type() == sol::type::lua_nil)
     {
         didReturnNil = true;
         isLegacy = true;

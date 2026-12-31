@@ -157,7 +157,7 @@ bool LuaUIState::LoadStateText(const std::string &text, const std::string &name)
                         }
                     }
 
-                    return sol::nil;
+                    return sol::lua_nil;
                 });
 
                 meta.set_function("__newindex", [prevNewIndexObj](sol::table t, sol::object key, sol::object value)
@@ -253,7 +253,7 @@ sol::object LuaUIState::GetValue(const std::string &key)
 {
     if (!m_isReady)
     {
-        return sol::nil;
+        return sol::lua_nil;
     }
 
     return NavigatePath(key);
@@ -298,7 +298,7 @@ sol::object LuaUIState::EvaluateObject(const std::string &expression)
     uint32_t exprId = CompileExpression(expression);
     if (exprId == UINT32_MAX)
     {
-        return sol::nil;
+        return sol::lua_nil;
     }
     return m_exprCache->Evaluate(exprId, CurrentEnvironment());
 }
@@ -333,7 +333,7 @@ sol::object LuaUIState::NavigatePath(const std::string &path)
 {
     if (!m_isReady)
     {
-        return sol::nil;
+        return sol::lua_nil;
     }
 
     // Split path by dots and navigate through tables.
@@ -349,7 +349,7 @@ sol::object LuaUIState::NavigatePath(const std::string &path)
 
         if (current.get_type() != sol::type::table)
         {
-            return sol::nil;
+            return sol::lua_nil;
         }
 
         sol::table table = current.as<sol::table>();
@@ -361,7 +361,7 @@ sol::object LuaUIState::NavigatePath(const std::string &path)
             {
                 LOG_ERROR("[LuaUIState] Key not found: {} in path: {}", key, path);
             }
-            return sol::nil;
+            return sol::lua_nil;
         }
 
         if (last)

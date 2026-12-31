@@ -166,7 +166,7 @@ sol::object ExpressionCache::Evaluate(uint32_t exprId, sol::table& env)
     if (exprId >= m_expressions.size())
     {
         LOG_ERROR("[ExpressionCache] Invalid expression ID: {}", exprId);
-        return sol::nil;
+        return sol::lua_nil;
     }
 
     CompiledExpression& expr = m_expressions[exprId];
@@ -193,7 +193,7 @@ sol::object ExpressionCache::Evaluate(uint32_t exprId, sol::table& env)
             LOG_ERROR("[ExpressionCache] Evaluation error for '{}': {}", expr.source, message);
             expr.lastError = std::move(message);
         }
-        return sol::nil;
+        return sol::lua_nil;
     }
 
     if (!expr.lastError.empty())
