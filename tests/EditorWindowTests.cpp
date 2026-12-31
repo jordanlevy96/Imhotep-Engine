@@ -2644,6 +2644,8 @@ TEST_CASE_FIXTURE(UIElement, "The selection stays with its element while the cod
     ClickCode("1000px");
     Key("ENTER");
     Type("}} .new {");
+    // The editor looks at the code a moment after the last key, however fast its frames are.
+    CHECK(Await([&] { return Setting("width").empty(); }));
     WaitForPage();
     CHECK(Setting("width").empty());
     CHECK_FALSE(Get<std::string>("data.ui.element.note").empty());
