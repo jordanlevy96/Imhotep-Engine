@@ -1,4 +1,4 @@
-# A small grid with belts, miners and chests. Used by res/conf/grid_demo.yaml and the render.grid-demo test.
+# A small grid with belts, miners, chests, arms and a mixer. Used by res/conf/grid_demo.yaml and the render.grid-demo test.
 name: "GridDemo"
 
 capabilities:

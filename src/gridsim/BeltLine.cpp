@@ -77,6 +77,41 @@ namespace imhotep::gridsim
         return item;
     }
 
+    BeltLine::Stretch BeltLine::Take(const Found &taken)
+    {
+        const std::size_t index = taken.index;
+        const bool isLast = index + 1 == Count();
+        Stretch room{taken.distance - m_gaps[m_head + index],
+                     isLast ? m_length : taken.distance + m_gaps[m_head + index + 1]};
+        if (m_ring && index == 0)
+        {
+            room.near = m_last - m_length + ItemUnits; // Behind the last one, over the seam
+        }
+        if (m_ring && isLast)
+        {
+            room.far = m_gaps[m_head] + m_length - ItemUnits;
+        }
+        if (index == 0)
+        {
+            PopFront();
+            return room;
+        }
+        const auto place = static_cast<std::ptrdiff_t>(m_head + index);
+        const int freed = m_gaps[m_head + index] + ItemUnits;
+        if (isLast)
+        {
+            m_last -= freed;
+        }
+        else
+        {
+            m_gaps[m_head + index + 1] += freed;
+        }
+        m_gaps.erase(m_gaps.begin() + place);
+        m_items.erase(m_items.begin() + place);
+        m_still = std::min(m_still, index);
+        return room;
+    }
+
     void BeltLine::DropTakenItems()
     {
         if (Empty())

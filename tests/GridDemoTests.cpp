@@ -160,6 +160,11 @@ TEST_CASE_FIXTURE(Demo, "Walk, build a line by hand, watch it run, save, take it
     CHECK(Lua<int>("GridDemo.grid:Contents(21, 4).red") >= arrived);
     CHECK_MESSAGE(walkerY() == doctest::Approx(6.5), "the figure is back too");
 
+    Press("4");
+    Press("R");
+    Click(20.5f, 7.5f);
+    CHECK(At(20, 7).rfind("arm ", 0) == 0);
+
     // Far away nothing can be built, and a miner is in the way.
     Press("3");
     Click(2.5f, 5.5f);
@@ -169,4 +174,6 @@ TEST_CASE_FIXTURE(Demo, "Walk, build a line by hand, watch it run, save, take it
     CHECK_MESSAGE(walkerY() == doctest::Approx(5.3), "stopped at the miner");
     Press("E");
     CHECK(Lua<bool>("next(GridDemo.grid:Contents(8, 10)) == nil"));
+    Run(600);
+    CHECK_MESSAGE(Lua<int>("GridDemo.grid:Contents(14, 6).green or 0") > 3, "arms fill the mixer and empty it");
 }
