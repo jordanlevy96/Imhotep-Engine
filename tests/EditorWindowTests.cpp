@@ -18,6 +18,7 @@
 #include <cmath>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -2331,6 +2332,318 @@ TEST_CASE_FIXTURE(UIView, "A new page can be made, and a game without pages says
     Click("runMenuItem(\"viewUI\")");
     CHECK(Get<std::string>("data.ui.error") == doctest::Contains("missing.yaml"));
     CHECK_FALSE(Get<bool>("data.code.shown"));
+}
+
+namespace
+{
+    /// The UI view with a page whose places are easy to work out: 1 CSS pixel is half a window unit or more
+    struct UIElement : UIView
+    {
+        const std::string boxes = "<html>\n<head></head>\n<body>\n  <div class=\"menu\">\n    <div class=\"go\">lorem</div>\n"
+                                  "    <div v-for=\"n in data.list\" class=\"row\">{{ n }}</div>\n  </div>\n  <p>ipsum</p>\n</body>\n</html>\n";
+        const std::string look = "body {\n    margin: 0;\n}\n.menu {\n    display: flex;\n    flex-direction: column;\n    align-items: center;\n"
+                                 "    width: 1000px;\n}\n.go {\n    padding: 40px 100px;\n    background: #ff0000;\n}\n.row {\n    width: 200px;\n"
+                                 "    height: 50px;\n    margin: 20px;\n    background: #00ff00;\n}\n";
+
+        void OpenBoxes()
+        {
+            WriteFile(Path("html"), boxes);
+            WriteFile(Path("css"), look);
+            WriteFile(Path("lua"), "return { data = { list = { 1, 2 } }, methods = {} }\n");
+            OpenView();
+            Settle();
+        }
+
+        /// A place on the page, in the window. The picture has the shape of the game's window, in the middle of its room.
+        glm::vec2 OnPage(float x, float y) const
+        {
+            const Box room = Find("onViewportClick($event)");
+            const float scale = GetScale();
+            const float ratio = window.GetPixelRatio();
+            const glm::vec2 corner = glm::vec2(room.x + room.width / 2.0f, room.y + room.height / 2.0f) / ratio - glm::vec2(500.0f, 250.0f) * scale;
+            return corner + glm::vec2(x, y) * scale;
+        }
+        float GetScale() const
+        {
+            const Box room = Find("onViewportClick($event)");
+            return std::min(room.width / 1000.0f, room.height / 500.0f) / window.GetPixelRatio();
+        }
+
+        void ClickPage(float x, float y)
+        {
+            window.SendTestCursor(OnPage(x, y));
+            window.SendTestMouseButton(OnPage(x, y), true);
+            window.SendTestMouseButton(OnPage(x, y), false);
+            Settle();
+        }
+
+        /// Drags by CSS pixels, slowly enough for the page to be drawn on the way
+        void DragPage(const glm::vec2 &from, const glm::vec2 &by, int mods = 0)
+        {
+            window.SendTestCursor(OnPage(from.x, from.y));
+            window.SendTestMouseButton(OnPage(from.x, from.y), true, 0, mods);
+            for (int step = 1; step <= 5; ++step)
+            {
+                const glm::vec2 at = from + by * (step / 5.0f);
+                window.SendTestCursor(OnPage(at.x, at.y));
+                WaitForPage();
+            }
+            window.SendTestMouseButton(OnPage(from.x + by.x, from.y + by.y), false);
+            WaitForPage();
+        }
+        void WaitForPage()
+        {
+            for (int frame = 0; frame < 4; ++frame)
+            {
+                Settle();
+                std::this_thread::sleep_for(std::chrono::milliseconds(15)); // The page has a thread of its own.
+            }
+        }
+
+        /// The selected element's path, as in `body div.menu`
+        std::string Selected() const
+        {
+            std::string names;
+            for (const auto &[index, part] : Get<sol::table>("data.ui.element.path"))
+            {
+                names += (names.empty() ? "" : " ") + part.as<sol::table>()["name"].get<std::string>();
+            }
+            return Get<bool>("data.ui.element.shown") ? names : "";
+        }
+
+        /// Everything typed or dragged, saved
+        std::string Saved(const std::string &kind)
+        {
+            Key("S", InputMods::Control);
+            return ReadFile(Path(kind));
+        }
+        std::string Look(const std::string &from, const std::string &to) const
+        {
+            std::string changed = look;
+            return changed.replace(changed.find(from), from.size(), to);
+        }
+    };
+}
+
+TEST_CASE_FIXTURE(UIElement, "A click in a page's picture selects what is there and goes to its code")
+{
+    OpenBoxes();
+    window.SendTestCursor(OnPage(500.0f, 60.0f));
+    Settle();
+    CHECK(Get<std::string>("data.ui.tag.text").find("div.go") == 0);
+    CHECK_MESSAGE(Selected().empty(), "only a click selects");
+    ClickPage(500.0f, 60.0f);
+    CHECK(Selected() == "body div.menu div.go");
+    CHECK(Get<int>("data.ui.element.htmlLine") == 5);
+    CHECK(Get<int>("data.ui.element.cssLine") == 10);
+    CHECK(Get<int>("data.code.line") == 5);
+    ShowTab("CSS");
+    CHECK_MESSAGE(Get<int>("data.code.line") == 10, "the other file is at its code too");
+
+    // One line of the template makes both rows.
+    ClickPage(500.0f, 215.0f);
+    CHECK(Selected() == "body div.menu div.row");
+    CHECK(Get<int>("data.ui.element.htmlLine") == 6);
+    CHECK(Get<std::string>("data.ui.element.note").find("2 of these") != std::string::npos);
+    Click("pickElement(1)");
+    CHECK(Selected() == "body div.menu");
+
+    Key("ESCAPE");
+    CHECK(Selected().empty());
+    CHECK(open);
+    CHECK_MESSAGE(Saved("css") == look, "looking changes nothing");
+}
+
+TEST_CASE_FIXTURE(UIElement, "Dragging the edge of an element writes its CSS, as one step of undo, at 1x and 2x")
+{
+    SUBCASE("1x") { window.SetSimulatedPixelRatio(1.0f); }
+    SUBCASE("2x") { window.SetSimulatedPixelRatio(2.0f); }
+    Settle();
+    const bool retina = window.GetPixelRatio() > 1.5f;
+    OpenBoxes();
+    if (retina)
+    {
+        Click("setPageSize(true)");
+        WaitForPage();
+    }
+
+    // The first row is 200 wide in the middle, so its right edge is at 600. Both edges move, so 30 more there is 60 more.
+    const float row = 80.0f + 19.0f + 20.0f + 25.0f; // About its middle
+    ClickPage(500.0f, row);
+    REQUIRE(Selected() == "body div.menu div.row");
+    DragPage({600.0f, row}, {30.0f, 0.0f});
+    CHECK(Get<std::string>("data.code.file") == "menu.css");
+    const std::string wide = Setting("width");
+    CHECK_MESSAGE(std::abs(std::stoi(wide) - 260) <= 4, "the edge follows the mouse: ", wide);
+    CHECK(Get<std::string>("data.controls.error").empty());
+    Key("Z", InputMods::Control);
+    CHECK_MESSAGE(Saved("css") == look, "one undo takes the whole drag back");
+    Key("Y", InputMods::Control);
+    CHECK(Saved("css") == Look("width: 200px", "width: " + wide + "px"));
+}
+
+TEST_CASE_FIXTURE(UIElement, "Padding, margin and the element itself can be dragged, and sliders and Esc work too")
+{
+    OpenBoxes();
+    ClickPage(500.0f, 30.0f);
+    REQUIRE(Selected() == "body div.menu div.go");
+    // What is as large as its words grows by its padding.
+    const float down = 80.0f + 19.0f;
+    const auto bottom = [&] { return glm::vec2(500.0f, std::stof(Get<std::string>("data.ui.tag.text").substr(Get<std::string>("data.ui.tag.text").rfind(' ')))); };
+    window.SendTestCursor(OnPage(500.0f, 30.0f));
+    Settle();
+    const glm::vec2 edge = bottom();
+    CHECK(edge.y == doctest::Approx(down).epsilon(0.1));
+    DragPage(edge, {0.0f, 20.0f});
+    CHECK(std::abs(std::stoi(Get<std::string>("data.controls.group") == "Padding" ? Setting("padding-top") : Setting("padding-top")) - 50) <= 1);
+    CHECK_MESSAGE(Setting("padding-top") == Setting("padding-bottom"), "the words stay in the middle");
+    CHECK(Setting("padding-left") == "100");
+    Key("Z", InputMods::Control);
+    CHECK(Setting("padding-top") == "40");
+
+    // Esc puts back what is held.
+    window.SendTestCursor(OnPage(edge.x, edge.y));
+    window.SendTestMouseButton(OnPage(edge.x, edge.y), true);
+    window.SendTestCursor(OnPage(edge.x, edge.y + 30.0f));
+    WaitForPage();
+    CHECK(Setting("padding-top") != "40");
+    Key("ESCAPE");
+    CHECK(Setting("padding-top") == "40");
+    window.SendTestMouseButton(OnPage(edge.x, edge.y + 30.0f), false);
+    CHECK(Selected() == "body div.menu div.go");
+
+    // The element itself, down: it stands first in its menu, so its margin moves it.
+    DragPage({480.0f, 30.0f}, {0.0f, 24.0f});
+    CHECK(std::abs(std::stoi(Setting("margin-top")) - 24) <= 1);
+    Key("Z", InputMods::Control);
+
+    Click("showControlGroup(\"Padding\")");
+    Drag("padding-left", 0.5f, 0.75f);
+    CHECK(Setting("padding-left") == "150");
+    CHECK(Saved("css") == Look("padding: 40px 100px", "padding: 40px 100px 40px 150px"));
+    Key("Z", InputMods::Control);
+    CHECK_MESSAGE(Saved("css") == look, "a slider's drag is one step too");
+}
+
+TEST_CASE_FIXTURE(UIElement, "Changes can go to one element alone, and undo goes back through both files in order")
+{
+    OpenBoxes();
+    ClickPage(500.0f, 30.0f);
+    Click("showControlGroup(\"Padding\")");
+    Click("editControl(\"padding-top\")");
+    for (int i = 0; i < 2; ++i) Key("BACKSPACE");
+    Type("44");
+    Key("ENTER");
+    CHECK(Get<std::string>("data.code.file") == "menu.css");
+    Click("setOnlyThis(true)");
+    Click("editControl(\"padding-top\")");
+    for (int i = 0; i < 2; ++i) Key("BACKSPACE");
+    Type("48");
+    Key("ENTER");
+    CHECK(Get<std::string>("data.code.file") == "menu.html");
+    const std::string html = Saved("html");
+    CHECK(html.find("<div class=\"go\" style=\"padding-top: 48px\">lorem</div>") != std::string::npos);
+    CHECK(ReadFile(Path("css")) == Look("padding: 40px 100px", "padding: 44px 100px 40px"));
+    CHECK(Selected() == "body div.menu div.go");
+
+    Key("Z", InputMods::Control);
+    CHECK(Get<std::string>("data.code.file") == "menu.html");
+    CHECK(Saved("html") == boxes);
+    CHECK(ReadFile(Path("css")) != look);
+    Key("Z", InputMods::Control);
+    CHECK(Get<std::string>("data.code.file") == "menu.css");
+    CHECK(Saved("css") == look);
+}
+
+TEST_CASE_FIXTURE(UIElement, "A number in the code is dragged with Ctrl held, and the picture follows")
+{
+    OpenBoxes();
+    ClickPage(500.0f, 30.0f);
+    ShowTab("CSS");
+    const int line = ClickCode("40px");
+    const Box code = Find("pressCode($event)", "mousedown");
+    const float column = Find("measureCode").width / 50.0f;
+    const float row = std::ceil(std::round(Get<float>("data.fontSize") * 0.75f) * 1.45f);
+    const glm::vec2 at(code.x + (13.5f + 6.0f) * column, code.y + (line + 0.5f) * row);
+    window.EnableTestInputOverrides(true);
+    window.SetTestKeyPressed("LEFT_CONTROL", true);
+    window.SendTestMouseButton(at, true, 0, InputMods::Control);
+    window.SendTestCursor(at + glm::vec2(31.0f, 0.0f));
+    WaitForPage();
+    CHECK_MESSAGE(Setting("padding-top") == "50", "three pixels for each step");
+    CHECK(Get<std::string>("data.ui.tag.text").empty());
+    window.SendTestMouseButton(at + glm::vec2(31.0f, 0.0f), false);
+    window.EnableTestInputOverrides(false);
+    Settle();
+    Key("Z", InputMods::Control);
+    CHECK(Saved("css") == look);
+}
+
+TEST_CASE_FIXTURE(UIElement, "A color is picked, typed and taken from the page's own, and only its part of the rule changes")
+{
+    OpenBoxes();
+    ClickPage(500.0f, 30.0f);
+    Click("showControlGroup(\"Colors\")");
+    CHECK(Setting("background-color") == "#ff0000");
+    Click("pickColor(\"background-color\")");
+    const auto press = [&](const std::string &part, float across, float down)
+    {
+        const Box box = Find("pressColor('" + part + "')", "mousedown");
+        const glm::vec2 at(box.x + box.width * across, box.y + box.height * down);
+        window.SendTestCursor(at);
+        window.SendTestMouseButton(at, true);
+        Settle();
+        window.SendTestCursor(at + glm::vec2(1.0f, 0.0f));
+        Settle();
+        window.SendTestMouseButton(at, false);
+        Settle();
+    };
+    press("hue", 0.3333f, 0.5f);
+    const std::string green = Setting("background-color");
+    CHECK_MESSAGE((green.size() == 7 && green.substr(0, 6) == "#00ff0"), green);
+    press("solid", 0.5f, 0.5f);
+    CHECK(Setting("background-color").rfind("rgba(", 0) == 0);
+    Key("Z", InputMods::Control);
+    CHECK(Setting("background-color") == green);
+    press("field", 0.5f, 0.999f);
+    press("field", 0.999f, 0.0f);
+    CHECK_MESSAGE(Setting("background-color").substr(3, 2) == "ff", "black in between did not lose its hue");
+
+    Click("useColor(\"#00ff00\")");
+    CHECK(Saved("css") == Look("#ff0000", "#00ff00"));
+    CHECK(ColorAt(0.5f, 0.05f, "#00ff00") == "#00ff00");
+    Click("editControl(\"background-color\")");
+    Type("x");
+    Key("ENTER");
+    CHECK(Get<std::string>("data.controls.error").find("#00ff00") != std::string::npos);
+    Key("ESCAPE");
+
+    Click("pickColor(\"border-color\")");
+    CHECK_FALSE(Has("pickColor(\"none\")"));
+    Click("useColor(\"#00ff00\")");
+    CHECK(Saved("css").find("    border: 1px solid #00ff00;\n}") != std::string::npos);
+}
+
+TEST_CASE_FIXTURE(UIElement, "The selection stays with its element while the code before it changes")
+{
+    OpenBoxes();
+    ClickPage(500.0f, 30.0f);
+    REQUIRE(Get<int>("data.ui.element.htmlLine") == 5);
+    ShowTab("HTML");
+    ClickCode("menu");
+    Key("ENTER");
+    Type("<b></b>");
+    REQUIRE(Await([&] { return Get<int>("data.ui.element.htmlLine") == 6; }));
+    CHECK(Selected() == "body div.menu div.go");
+
+    // Half a rule: the picture stays as it was, and nothing is written into code that isn't whole.
+    ShowTab("CSS");
+    ClickCode("1000px");
+    Key("ENTER");
+    Type("}} .new {");
+    WaitForPage();
+    CHECK(Setting("width").empty());
+    CHECK_FALSE(Get<std::string>("data.ui.element.note").empty());
 }
 
 TEST_CASE_FIXTURE(UIView, "The game's scene shows behind its page, from where the game looks, and the scene view stays as it was")

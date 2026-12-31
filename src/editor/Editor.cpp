@@ -364,7 +364,13 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
             m_reactiveUI->GetLuaState()->SetValue("data.focusedField", m_focusedInputField);
         }
         const bool shift = m_windowManager->IsKeyPressed("LEFT_SHIFT") || m_windowManager->IsKeyPressed("RIGHT_SHIFT");
-        m_codePanel.Press({event.get_or("x", 0.0f), event.get_or("y", 0.0f)}, shift);
+        const glm::vec2 at(event.get_or("x", 0.0f), event.get_or("y", 0.0f));
+        const auto held = [this](const char *key) { return m_windowManager->IsKeyPressed(key); };
+        const bool command = held("LEFT_CONTROL") || held("RIGHT_CONTROL") || held("LEFT_SUPER") || held("RIGHT_SUPER");
+        if (!command || !m_codePanel.PressNumber(at))
+        {
+            m_codePanel.Press(at, shift);
+        }
         m_codeHeld = true;
     };
     methods["dragCode"] = [this](sol::table, sol::table event)
@@ -374,7 +380,11 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
             m_codePanel.Drag({event.get_or("x", 0.0f), event.get_or("y", 0.0f)});
         }
     };
-    methods["releaseCode"] = [this](sol::table) { m_codeHeld = false; };
+    methods["releaseCode"] = [this](sol::table)
+    {
+        m_codeHeld = false;
+        m_codePanel.Release();
+    };
     methods["measureCode"] = [](sol::table) {}; // Marks the letters that CodePanel measures.
     methods["saveCode"] = [this](sol::table) { m_codePanel.Save(); };
     methods["discardCode"] = [this](sol::table) { m_codePanel.Discard(); };
@@ -410,6 +420,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     methods["grabControl"] = [this](sol::table, const std::string &key, sol::table event)
     {
         m_reactiveUI->DispatchEvent("click", "focusInput('')", {}); // Also starts a new undo step.
+        m_codePanel.StartStep();
         m_heldControl = key;
         m_heldAcross = event.get_or("across", 0.0);
     };
@@ -425,11 +436,13 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     {
         const size_t split = choice.find('=');
         m_sceneSession.EndEditGroup();
+        m_codePanel.StartStep();
         SetControl(choice.substr(0, split), choice.substr(split + 1));
     };
     methods["resetControl"] = [this](sol::table, const std::string &key)
     {
         m_sceneSession.EndEditGroup();
+        m_codePanel.StartStep();
         SetControl(key, std::nullopt);
     };
     methods["editControl"] = [this](sol::table, const std::string &key)
@@ -499,7 +512,9 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         UpdateSceneStatus();
     };
 
+    AddColorMethods(methods);
     AddUIPageMethods(methods);
+    AddUIElementMethods(methods);
 
     // Marks the element that shows the scene. HandleUIClick() and HandleViewDrag() get the mouse there first.
     methods["onViewportClick"] = [](sol::table, sol::table) {};
@@ -1015,6 +1030,14 @@ void Editor::Shutdown()
         m_viewport = nullptr;
     }
     m_pageRenderer.reset(); // Its texture goes with the window.
+    if (m_pageLines)
+    {
+        m_pageLines->Shutdown();
+        m_pageLines.reset();
+    }
+    m_shot.reset();
+    m_element.reset();
+    m_heldElement.reset();
     m_uiPage.Close();
     m_uiViewShown = false;
     m_viewBefore.reset();
@@ -1474,6 +1497,16 @@ bool Editor::HandleEditorInput(const InputEvent &event)
             }
             return true;
         }
+        if (m_heldElement)
+        {
+            const bool moved = m_heldElement->moved;
+            m_heldElement.reset();
+            if (moved)
+            {
+                m_codePanel.StepLast(false);
+            }
+            return true;
+        }
         if (IsOverlayOpen())
         {
             auto state = m_reactiveUI->GetLuaState();
@@ -1484,6 +1517,11 @@ bool Editor::HandleEditorInput(const InputEvent &event)
         if (!m_focusedInputField.empty())
         {
             m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
+            return true;
+        }
+        if (IsUIViewOpen() && m_element)
+        {
+            SelectElement(-1);
             return true;
         }
         RequestQuit();
@@ -1506,7 +1544,15 @@ bool Editor::HandleEditorInput(const InputEvent &event)
     // Scene shortcuts use the same commands as the visible Open/Save controls.
     if (IsUIViewOpen() && command && !IsOverlayOpen() && (key == "S" || key == "Z" || key == "Y"))
     {
-        m_codePanel.Key(key, event.mods); // Also with the cursor elsewhere: this view edits nothing else.
+        // Also with the cursor elsewhere: this view edits nothing else.
+        if (key == "S")
+        {
+            m_codePanel.Save();
+        }
+        else
+        {
+            StepHistory(key == "Y" || (event.mods & InputMods::Shift) != 0);
+        }
         return true;
     }
     if (key == "S" && command)
@@ -2121,6 +2167,10 @@ std::optional<glm::ivec2> Editor::ToViewport(const glm::vec2 &at)
 
 bool Editor::HandleViewDrag(const InputEvent &event)
 {
+    if (IsUIViewOpen())
+    {
+        return HandlePageMouse(event);
+    }
     if (event.type == InputTypes::MouseButton)
     {
         const auto mouse = std::get<glm::vec4>(event.input);
@@ -3151,7 +3201,7 @@ void Editor::StepHistory(bool redo)
 {
     if (IsUIViewOpen())
     {
-        m_codePanel.Key(redo ? "Y" : "Z", InputMods::Control);
+        m_codePanel.StepLast(redo);
         return;
     }
     StepSceneHistory(redo);
@@ -3170,6 +3220,11 @@ void Editor::EditEffects(bool changed, size_t selected)
 
 std::vector<EditorSetting> Editor::GetShownSettings()
 {
+    if (IsUIViewOpen() && IsElementTabOpen())
+    {
+        const auto view = LookAtElement();
+        return view ? ElementStyle(view->code, view->page, view->element, m_onlyThisElement).GetSettings() : std::vector<EditorSetting>();
+    }
     if (IsUIViewOpen())
     {
         return m_uiPage.GetValues();
@@ -3203,7 +3258,9 @@ void Editor::UpdateControls()
     std::string problem;
     if (IsUIViewOpen())
     {
-        owner = "page " + m_uiPage.GetFiles().html;
+        // Another element keeps the group that shows, to go through several of them.
+        owner = IsElementTabOpen() ? "element" : "page " + m_uiPage.GetFiles().html;
+        ShowElement();
     }
     else if (const auto selected = GetSelectedEffect(); IsEffectsTabOpen())
     {
@@ -3273,6 +3330,11 @@ void Editor::UpdateControls()
             row["options"] = options;
             break;
         }
+        case SettingControl::Kind::Color:
+            row["kind"] = "color";
+            row["color"] = value;
+            row["pick"] = ShowColorPick({control, value, across, authored});
+            break;
         case SettingControl::Kind::Text:
             row["kind"] = "text";
             break;
@@ -3303,6 +3365,10 @@ std::optional<SettingControl> Editor::FindControl(const std::string &key)
 
 bool Editor::SetControl(const std::string &key, const std::optional<std::string> &value)
 {
+    if (IsUIViewOpen() && IsElementTabOpen())
+    {
+        return SetElement({{key, value}});
+    }
     if (IsUIViewOpen())
     {
         std::string error;
@@ -3408,6 +3474,7 @@ bool Editor::SetPictureControl(const std::string &key, const std::optional<std::
 
 void Editor::ApplyControlDrag()
 {
+    ApplyColorPick();
     if (!m_heldAcross)
     {
         return;
@@ -3444,6 +3511,7 @@ bool Editor::ApplyControlText()
         return false;
     }
     m_sceneSession.EndEditGroup();
+    m_codePanel.StartStep();
     return SetControl(control->key, *value);
 }
 

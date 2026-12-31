@@ -365,19 +365,27 @@ set_target_properties(imhotep PROPERTIES ENABLE_EXPORTS ON)
 set(IMHOTEP_EDITOR_SOURCES
     "src/editor/Editor.cpp"
     "src/editor/EditorCamera.cpp"
+    "src/editor/EditorColorPick.cpp"
     "src/editor/EditorUIView.cpp"
     "src/editor/SceneViewport.cpp"
     "src/editor/CodeBox.cpp"
     "src/editor/CodeLanguage.cpp"
     "src/editor/CodePanel.cpp"
+    "src/editor/ColorText.cpp"
+    "src/editor/EditorUIElement.cpp"
     "src/editor/EffectSettings.cpp"
+    "src/editor/ElementHandles.cpp"
+    "src/editor/ElementStyle.cpp"
     "src/editor/LightSettings.cpp"
+    "src/editor/PageCode.cpp"
+    "src/editor/PageElements.cpp"
     "src/editor/PageSource.cpp"
     "src/editor/PictureSettings.cpp"
     "src/editor/ScriptPreview.cpp"
     "src/editor/SettingControl.cpp"
     "src/editor/SelectionOutline.cpp"
     "src/editor/ScreenLines.cpp"
+    "src/editor/StyleText.cpp"
     "src/editor/TransformGizmo.cpp"
     "src/editor/UIPage.cpp"
     "src/editor/UITemplateManager.cpp"
@@ -652,6 +660,7 @@ if(IMHOTEP_BUILD_TESTS)
 
     add_executable(imhotep-script-preview-tests
         "tests/ScriptPreviewTests.cpp"
+        "src/editor/ColorText.cpp"
         "src/editor/EffectSettings.cpp"
         "src/editor/LightSettings.cpp"
         "src/editor/PictureSettings.cpp"
@@ -698,6 +707,27 @@ if(IMHOTEP_BUILD_TESTS)
     target_include_directories(imhotep-code-box-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-code-box-tests PRIVATE imhotep_test_support)
     add_test(NAME editor.code-box COMMAND imhotep-code-box-tests)
+
+    add_executable(imhotep-style-text-tests "tests/StyleTextTests.cpp" "src/editor/StyleText.cpp")
+    target_include_directories(imhotep-style-text-tests PRIVATE include)
+    target_link_libraries(imhotep-style-text-tests PRIVATE imhotep_test_support)
+    add_test(NAME editor.style-text COMMAND imhotep-style-text-tests)
+
+    add_executable(imhotep-element-style-tests
+        "tests/ColorTextTests.cpp"
+        "tests/ElementStyleTests.cpp"
+        "src/editor/ColorText.cpp"
+        "src/editor/ElementHandles.cpp"
+        "src/editor/ElementStyle.cpp"
+        "src/editor/PageCode.cpp"
+        "src/editor/PageElements.cpp"
+        "src/editor/PageSource.cpp"
+        "src/editor/SceneDocument.cpp"
+        "src/editor/SettingControl.cpp"
+        "src/editor/StyleText.cpp"
+    )
+    target_link_libraries(imhotep-element-style-tests PRIVATE imhotep_test_support core)
+    add_test(NAME editor.element-style COMMAND imhotep-element-style-tests)
 
     add_executable(imhotep-transform-gizmo-tests "tests/TransformGizmoTests.cpp" "src/editor/TransformGizmo.cpp")
     target_link_libraries(imhotep-transform-gizmo-tests PRIVATE imhotep_test_support core)
@@ -785,11 +815,14 @@ if(IMHOTEP_BUILD_TESTS)
 
     add_executable(imhotep-ui-page-tests
         "tests/UIPageTests.cpp"
+        "src/editor/ColorText.cpp"
         "src/editor/CodeBox.cpp"
         "src/editor/CodeLanguage.cpp"
+        "src/editor/PageCode.cpp"
         "src/editor/PageSource.cpp"
         "src/editor/SceneDocument.cpp"
         "src/editor/SettingControl.cpp"
+        "src/editor/StyleText.cpp"
         "src/editor/UIPage.cpp"
     )
     target_link_libraries(imhotep-ui-page-tests PRIVATE imhotep_test_support core)

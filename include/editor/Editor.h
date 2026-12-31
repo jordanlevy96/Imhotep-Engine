@@ -10,7 +10,10 @@
 #include "editor/SceneViewport.h"
 #include "editor/TransformGizmo.h"
 #include "editor/CodePanel.h"
+#include "editor/ElementHandles.h"
+#include "editor/ElementStyle.h"
 #include "editor/EffectSettings.h"
+#include "editor/ScreenLines.h"
 #include "editor/ScriptPreview.h"
 #include "editor/UIPage.h"
 #include "editor/UITemplateManager.h"
@@ -165,6 +168,43 @@ private:
     /// Places a picture with the shape of the game's window in the middle of a rectangle (framebuffer pixels).
     void FitUIPage(int &x, int &y, int &width, int &height) const;
     void DrawUIPage(int fbX, int fbY, int fbWidth, int fbHeight, bool overScene);
+
+    // --- The element of the page that is selected in the picture (EditorUIElement.cpp) ---
+    /// The page as it was last drawn, with the code it was made from
+    struct PageShot
+    {
+        std::shared_ptr<const PageCode> code;
+        PageElements elements;
+    };
+    /// A page's elements with the code as it is now, which may be newer
+    struct ElementView
+    {
+        PageCode code;
+        PageElements page;
+        int element = -1;
+    };
+    void AddUIElementMethods(sol::table methods);
+    /// The renderer's next page tells where its elements are.
+    void WatchPage();
+    /// Runs every frame: follows the drawn page and the mouse.
+    void UpdateUIElement();
+    bool HandlePageMouse(const InputEvent &event);
+    /// A place in the window as one in the picture, in window units, or nothing outside of it
+    std::optional<glm::vec2> ToPage(const glm::vec2 &at) const;
+    float GetPageScale() const; ///< Window units for each CSS pixel in the picture
+    void SelectElement(int element);
+    int GetElement() const; ///< The selected one's place in the drawn page, or -1
+    bool IsElementTabOpen() const;
+    /// Empty while the code and the picture don't fit together, as while one types a new rule
+    std::optional<ElementView> LookAtElement();
+    bool SetElement(const ElementStyle::Values &values);
+    void ApplyElementDrag();
+    void EndElementDrag();
+    /// Names what is selected, where its code is, and what else changes with it.
+    void ShowElement();
+    void ShowElementTag();
+    std::vector<ScreenLine> GetElementLines() const;
+
     /// The game's window in framebuffer pixels, which a game's page takes for CSS pixels
     glm::ivec2 GetUIPageSize() const;
     bool IsGameSceneOpen() const;
@@ -265,6 +305,20 @@ private:
     bool m_codeHeld = false;             ///< The mouse button went down in the code and is still held
     std::map<std::string, std::string> m_knownEffectErrors; ///< Those the inspector knows; drawing finds them
     std::string m_controlsOwner;         ///< Object or effect whose settings the inspector last showed
+    struct ColorPick ///< The color picker that is open
+    {
+        std::string key;     ///< Of the setting
+        std::string written; ///< What it last gave the setting
+        glm::vec4 hue{0.0f}; ///< ColorText::ToHue. A gray has no hue of its own, so the picker keeps it.
+        std::string held;    ///< Part that the mouse holds: field, hue or solid
+        std::optional<glm::vec2> next; ///< Across and down on that part
+    };
+    std::optional<ColorPick> m_colorPick;
+    void AddColorMethods(sol::table methods);
+    void ApplyColorPick();
+    /// The picker's places and colors for the page, or nil if it isn't open for this setting
+    sol::object ShowColorPick(const EditorSetting &setting);
+
     std::string m_heldControl;           ///< Setting whose slider the mouse holds
     std::optional<double> m_heldAcross;  ///< Where the mouse is on it, until ApplyControlDrag()
     EditorSnapshotIpc m_snapshotIpc;
@@ -338,6 +392,35 @@ private:
     Config m_pageGame;                              ///< Its window and first scene
     std::unique_ptr<HTMLRendererMT> m_pageRenderer; ///< Apart from the editor's own page, whose style it must not get
     bool m_uiViewShown = false;
+    struct ShotBox ///< Where the thread that draws the page leaves what it found
+    {
+        std::mutex mutex;
+        std::shared_ptr<const PageShot> shot;
+    };
+    std::shared_ptr<ShotBox> m_shots = std::make_shared<ShotBox>();
+    std::shared_ptr<const PageShot> m_shot;
+    std::shared_ptr<const PageCode> m_elementCode; ///< That m_element is a place in
+    struct SelectedElement
+    {
+        size_t source = 0; ///< Where its tag is in the HTML
+        int copy = 0;
+    };
+    std::optional<SelectedElement> m_element;
+    bool m_onlyThisElement = false;
+    int m_elementUnderMouse = -1;
+    std::optional<ElementHandle> m_handleUnderMouse;
+    struct HeldElement
+    {
+        std::optional<ElementHandle> handle; ///< Nothing: a click that may select
+        glm::vec2 start{0.0f};               ///< In the picture
+        std::optional<glm::vec2> next;
+        std::optional<ElementDrag> drag;
+        bool single = false;
+        bool size = false;
+        bool moved = false;
+    };
+    std::optional<HeldElement> m_heldElement;
+    std::unique_ptr<ScreenLines> m_pageLines;
     std::optional<Camera> m_cameraBefore;           ///< The scene view's, while the UI view looks as the game does
     std::optional<EditorCamera> m_viewBefore;
 

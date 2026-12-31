@@ -76,8 +76,24 @@ public:
     void Type(const std::string &text);
     void Press(const glm::vec2 &at, bool extend); ///< Window units, as are the next ones
     void Drag(const glm::vec2 &at);
+    /// Takes hold of the number under the mouse, which Drag() then changes until Release(). False if there is none.
+    bool PressNumber(const glm::vec2 &at);
+    void Release();
     bool Scroll(const glm::vec2 &at, const glm::vec2 &offset); ///< False if the mouse is not over the code
     void GoTo(int line);
+
+    // For tools that write code, such as handles in the picture. Their changes are steps of undo like typed ones.
+
+    /// The text of a file as it is here, typed a moment ago or not. Empty if it can't be read.
+    std::string GetText(const std::string &path);
+    /// Lights up a line of a file, whether or not that is the one that shows.
+    void PointAt(const std::string &path, int line);
+    /// The next Edit() is a new step of undo. Those after it go on with that step.
+    void StartStep() { m_stepFiles.clear(); }
+    /// Puts another text in a file's place, shows that file at this line, and hands the text on at once.
+    void Edit(const std::string &path, const std::string &text, int line);
+    /// Undo or redo of the last change in any of the files offered. Shows that file.
+    void StepLast(bool redo);
 
     /// Every file that is offered. False if one can't be written, and then shows that one with the reason.
     bool Save();
@@ -86,6 +102,7 @@ public:
     void TakeFile();
     void OpenOutside();
 
+    /// Whether StepLast() has something to do
     bool CanUndo() const;
     bool CanRedo() const;
 
@@ -95,6 +112,8 @@ public:
     std::vector<std::string> GetUnsavedWatched() const;
     /// The same as Save() for all of them
     bool SaveAll();
+
+    const std::string &GetPath() const { return m_path; } ///< Of the file that shows, or empty
 
     /// Whether the panel is on the page and has something in it
     bool IsShown() const;
@@ -135,6 +154,7 @@ private:
     std::map<std::string, File> m_files; ///< Open ones, by path
     std::vector<Tab> m_tabs;
     std::string m_saveNote;
+    std::vector<std::string> m_stepFiles; ///< Changed by Edit() since StartStep()
     std::string m_path;                  ///< Of the file that shows, or empty
     std::map<std::string, Stamp> m_stamps; ///< By path
     std::chrono::steady_clock::time_point m_lastTyped;
@@ -150,4 +170,5 @@ private:
     int m_areaHeight = 0;
     std::chrono::steady_clock::time_point m_lastPress;
     std::pair<int, int> m_lastCell{-1, -1};
+    float m_numberStart = 0.0f; ///< Where the mouse took hold of a number
 };

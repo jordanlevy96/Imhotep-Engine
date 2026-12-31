@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <set>
 
 namespace
@@ -59,15 +61,28 @@ void CodeBox::SetHabits(const std::string &comment, const std::string &commentEn
     m_indent = std::max(indent, 1);
 }
 
+void CodeBox::Keep(std::vector<State> &history, State state)
+{
+    static std::uint64_t time = 0; // One clock for all boxes, so that their steps can be put in order.
+    state.time = ++time;
+    history.push_back(std::move(state));
+    if (history.size() > kMostSteps)
+    {
+        history.erase(history.begin());
+    }
+}
+
+std::uint64_t CodeBox::GetStepTime(bool redo) const
+{
+    const auto &history = redo ? m_redo : m_undo;
+    return history.empty() ? 0 : history.back().time;
+}
+
 void CodeBox::Begin(Change change)
 {
     if (change == Change::Other || change != m_lastChange || m_now.cursor != m_lastPlace)
     {
-        m_undo.push_back(m_now);
-        if (m_undo.size() > kMostSteps)
-        {
-            m_undo.erase(m_undo.begin());
-        }
+        Keep(m_undo, m_now);
     }
     m_redo.clear();
     m_lastChange = change;
@@ -81,7 +96,7 @@ void CodeBox::Splice(size_t from, size_t to, const std::string &text)
     ShowCursor();
 }
 
-void CodeBox::Replace(const std::string &text)
+void CodeBox::Replace(const std::string &text, bool goesOn)
 {
     if (text == m_now.text)
     {
@@ -89,7 +104,10 @@ void CodeBox::Replace(const std::string &text)
     }
     const int row = RowOf(m_now.cursor);
     const int column = ColumnOf(m_now.cursor);
-    Begin(Change::Other);
+    if (!goesOn || m_undo.empty())
+    {
+        Begin(Change::Other);
+    }
     m_now.text = text;
     m_now.cursor = m_now.anchor = PlaceAt(row, column);
     m_firstRow = std::clamp(m_firstRow, 0, CountLines() - 1);
@@ -247,6 +265,7 @@ void CodeBox::Move(size_t to, bool extend)
     }
     m_wantedColumn = -1;
     m_lastChange = Change::None;
+    m_pointed = false;
     ShowCursor();
 }
 
@@ -256,7 +275,7 @@ void CodeBox::Step(std::vector<State> &from, std::vector<State> &to)
     {
         return;
     }
-    to.push_back(m_now);
+    Keep(to, m_now);
     m_now = from.back();
     from.pop_back();
     m_lastChange = Change::None;
@@ -429,6 +448,68 @@ void CodeBox::SelectWord()
     m_now.cursor = to;
 }
 
+bool CodeBox::GrabNumber(int row, int column)
+{
+    m_number.reset();
+    const std::string &text = m_now.text;
+    const auto isDigit = [&text](size_t at) { return at < text.size() && std::isdigit(static_cast<unsigned char>(text[at])) != 0; };
+    const auto isPart = [&](size_t at) { return isDigit(at) || (at < text.size() && text[at] == '.' && (isDigit(at + 1) || (at > 0 && isDigit(at - 1)))); };
+    size_t at = PlaceAt(std::clamp(row, 0, m_rows - 1) + m_firstRow, std::max(column, 0) + m_firstColumn);
+    // Its unit is easier to hit than one digit: 5px
+    size_t from = at;
+    while (from > 0 && std::isalpha(static_cast<unsigned char>(text[from - 1]))) --from;
+    from = isPart(at) || !isPart(from - 1) ? at : from;
+    while (from > 0 && isPart(from - 1)) --from;
+    size_t to = from;
+    while (isPart(to)) ++to;
+    // Digits in a name or in a color such as #00ff00 are no number.
+    const char before = from > 0 ? text[from - 1] : ' ';
+    size_t word = from;
+    while (word > 0 && IsWordPart(text[word - 1])) --word;
+    if (from == to || IsWordPart(before) || before == '#' || (word > 0 && text[word - 1] == '#') || std::count(text.begin() + static_cast<long>(from), text.begin() + static_cast<long>(to), '.') > 1)
+    {
+        return false;
+    }
+    if (before == '-' && (from == 1 || !(IsWordPart(text[from - 2]) || text[from - 2] == ')')))
+    {
+        --from;
+    }
+    Number number;
+    number.at = from;
+    number.size = to - from;
+    const std::string written = text.substr(from, to - from);
+    number.start = std::strtod(written.c_str(), nullptr);
+    const size_t point = written.find('.');
+    number.digits = point == std::string::npos ? 0 : static_cast<int>(written.size() - point - 1);
+    m_number = number;
+    Move(to, false);
+    m_now.anchor = from;
+    return true;
+}
+
+void CodeBox::TurnNumber(int steps)
+{
+    if (!m_number || steps == m_number->steps)
+    {
+        return;
+    }
+    m_number->steps = steps;
+    const double least = m_number->start < 0.0 ? -1e9 : 0.0;
+    const double value = std::max(m_number->start + steps * std::pow(10.0, -m_number->digits), least);
+    char written[40];
+    std::snprintf(written, sizeof(written), "%.*f", m_number->digits, value);
+    const std::string number = std::strtod(written, nullptr) == 0.0 && written[0] == '-' ? written + 1 : written;
+    if (!m_number->changed)
+    {
+        Begin(Change::Other);
+        m_number->changed = true;
+    }
+    m_now.text.replace(m_number->at, m_number->size, number);
+    m_number->size = number.size();
+    m_now.anchor = m_number->at;
+    m_now.cursor = m_lastPlace = m_number->at + number.size();
+}
+
 void CodeBox::SetSize(int rows, int columns)
 {
     m_rows = std::max(rows, 1);
@@ -467,6 +548,12 @@ void CodeBox::GoTo(int line)
         m_firstRow = std::max(row - m_rows / 3, 0);
     }
     Move(StartOf(row), false);
+}
+
+void CodeBox::PointAt(int line)
+{
+    GoTo(line);
+    m_pointed = true;
 }
 
 int CodeBox::GetCursorLine() const
@@ -605,7 +692,7 @@ std::string CodeBox::ToHtml(const std::map<int, std::string> &marks, bool focuse
     {
         const auto mark = marks.find(row + 1);
         html += "<div class=\"code-row";
-        html += mark != marks.end() ? " code-wrong" : focused && row == cursorRow ? " code-here" : "";
+        html += mark != marks.end() ? " code-wrong" : (focused || m_pointed) && row == cursorRow ? " code-here" : "";
         char start[96];
         std::snprintf(start, sizeof(start), "\" style=\"height: %dpx;\"><span class=\"code-number\">%*d  </span>",
                       rowHeight, Gutter - 2, row + 1);

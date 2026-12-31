@@ -118,6 +118,10 @@ void Editor::UpdateUIView()
     const bool open = IsUIViewOpen();
     if (open == m_uiViewShown)
     {
+        if (open)
+        {
+            UpdateUIElement();
+        }
         return;
     }
     m_uiViewShown = open;
@@ -185,6 +189,10 @@ void Editor::OpenUIPage(const std::string &name)
 {
     const auto page = m_uiPages.find(name);
     m_reactiveUI->GetLuaState()->SetValue("data.ui.error", page != m_uiPages.end() ? std::string() : "There is no page named " + name + ".");
+    if (page == m_uiPages.end() || page->second.html != m_uiPage.GetFiles().html)
+    {
+        SelectElement(-1);
+    }
     if (page == m_uiPages.end())
     {
         m_uiPage.Close();
@@ -220,6 +228,7 @@ void Editor::ShowUIPage()
     m_pageRenderer->SetPixelRatio(state->GetValue("data.ui.normalSize").as<bool>() ? ratio : 1.0f);
     if (m_uiPage.IsOpen())
     {
+        WatchPage();
         // A page that never was whole shows nothing, not the page before it.
         m_pageRenderer->LoadHTML(m_uiPage.GetHTML().empty() ? "<html></html>" : m_uiPage.GetHTML());
     }
@@ -269,6 +278,13 @@ void Editor::DrawUIPage(int fbX, int fbY, int fbWidth, int fbHeight, bool overSc
         m_pageRenderer->Resize(size.x, size.y); // The window may have moved to another display.
         glViewport(fbX, fbY, fbWidth, fbHeight);
         m_pageRenderer->Render();
+        if (!m_pageLines)
+        {
+            m_pageLines = std::make_unique<ScreenLines>();
+            m_pageLines->Initialize();
+        }
+        const float ratio = m_windowManager->GetPixelRatio();
+        m_pageLines->Draw(GetElementLines(), glm::vec2(fbWidth, fbHeight) / ratio, ratio);
     }
 }
 

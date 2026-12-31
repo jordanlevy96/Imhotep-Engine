@@ -168,7 +168,11 @@ namespace
     }
 }
 
-UIPage::UIPage() = default;
+UIPage::UIPage()
+{
+    m_parser.MarkSources(true);
+}
+
 UIPage::~UIPage() = default;
 
 void UIPage::Open(const Files &files)
@@ -188,6 +192,8 @@ void UIPage::Close()
     m_parser.Parse("");
     m_page = {};
     m_style.clear();
+    m_code.reset();
+    m_template.reset();
     m_conditions.clear();
     m_mistakes.clear();
     m_html.clear();
@@ -246,7 +252,14 @@ void UIPage::Reload()
     }
     if (m_state && htmlMistakes.empty() && cssMistakes.empty() && !m_behind)
     {
-        m_parser.Parse(ReactiveUI::LoadTemplateFromFiles(m_files.html, m_files.css));
+        m_template = std::make_shared<const std::string>(ReactiveUI::LoadTemplateFromFiles(m_files.html, m_files.css));
+        m_parser.Parse(*m_template);
+        const auto plain = [](std::string text)
+        {
+            text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
+            return text;
+        };
+        m_code = std::make_shared<const PageCode>(PageCode::Read(plain(html), plain(css)));
         m_page = page;
         m_style = css;
         FindConditions();
@@ -258,6 +271,12 @@ void UIPage::Reload()
     {
         CheckLua(page);
     }
+}
+
+UIPage::Places UIPage::GetPlaces() const
+{
+    // Used on the thread that draws the page, while this one may be at the next text already.
+    return [code = m_code, page = m_template](size_t mark) { return code->FromTemplate(*page, mark); };
 }
 
 void UIPage::ReadState(const std::string &text)

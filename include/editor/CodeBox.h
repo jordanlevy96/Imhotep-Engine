@@ -1,8 +1,10 @@
 /** @file CodeBox.h A box of code to type in: text, cursor, selection, undo and what part of it shows. */
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -41,8 +43,14 @@ public:
     bool CanUndo() const { return !m_undo.empty(); }
     bool CanRedo() const { return !m_redo.empty(); }
 
-    /// Puts another text in its place, as one undo step. The cursor stays on its line.
-    void Replace(const std::string &text);
+    /**
+     * @brief Puts another text in its place, as one undo step. The cursor stays on its line.
+     * @param goesOn This belongs to the step before, as while something is dragged
+     */
+    void Replace(const std::string &text, bool goesOn = false);
+
+    /// When the change was made that undo or redo would step over next. Later is more, also between boxes; 0 for none.
+    std::uint64_t GetStepTime(bool redo) const;
 
     /// Types or pastes at the cursor, over what is selected.
     void Insert(const std::string &text);
@@ -59,12 +67,25 @@ public:
     void Drag(int row, int column);
     void SelectWord();
 
+    /// Takes hold of the number at a place on screen. False if there is none.
+    bool GrabNumber(int row, int column);
+    /**
+     * @brief Changes that number by whole steps of its last digit, from what it was: 0.05 goes to 0.06, 12 to 13
+     *
+     * One that has no minus stops at 0. All of it is one step of undo, until DropNumber().
+     */
+    void TurnNumber(int steps);
+    void DropNumber() { m_number.reset(); }
+    bool HoldsNumber() const { return m_number.has_value(); }
+
     /// How much of the text there is room for
     void SetSize(int rows, int columns);
     void Scroll(int rows, int columns = 0);
 
     /// Puts the cursor at the start of a line, from 1, and shows it.
     void GoTo(int line);
+    /// The same, and lights the line up until the next key or press, also while the keyboard is elsewhere.
+    void PointAt(int line);
 
     int GetCursorLine() const; ///< From 1
     int GetFirstLine() const { return m_firstRow + 1; }
@@ -86,6 +107,7 @@ private:
         std::string text;
         size_t cursor = 0;
         size_t anchor = 0; ///< Other end of the selection, or the cursor's place
+        std::uint64_t time = 0; ///< In a history: when it was put there
     };
     enum class Change
     {
@@ -99,6 +121,7 @@ private:
     void Begin(Change change);
     void Splice(size_t from, size_t to, const std::string &text);
     void Move(size_t to, bool extend);
+    static void Keep(std::vector<State> &history, State state);
     void Step(std::vector<State> &from, std::vector<State> &to);
     void ShowCursor();
     void NewLine();
@@ -124,6 +147,7 @@ private:
     std::vector<State> m_undo;
     std::vector<State> m_redo;
     Change m_lastChange = Change::None;
+    bool m_pointed = false; ///< See PointAt()
     size_t m_lastPlace = 0; ///< Where the last change left the cursor
     int m_wantedColumn = -1; ///< Column to come back to when moving over shorter lines
 
@@ -135,6 +159,17 @@ private:
     std::string m_comment = "//";
     std::string m_commentEnd;
     int m_indent = 4;
+
+    struct Number
+    {
+        size_t at = 0;
+        size_t size = 0;
+        double start = 0.0;
+        int digits = 0;     ///< After the point
+        int steps = 0;
+        bool changed = false;
+    };
+    std::optional<Number> m_number;
 
     Colors m_colors;
     std::string m_colored; ///< Text that m_letters are for
