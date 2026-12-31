@@ -20,8 +20,9 @@ namespace imhotep::gridsim
     /// Steps in a second at normal speed.
     constexpr int StepsPerSecond = 60;
 
-    using ItemID = std::uint16_t; ///< Number of an item type in its Catalog, from 1
-    using TypeID = std::uint16_t; ///< Number of a piece type in its Catalog, from 1
+    using ItemID = std::uint16_t;   ///< Number of an item type in its Catalog, from 1
+    using TypeID = std::uint16_t;   ///< Number of a piece type in its Catalog, from 1
+    using RecipeID = std::uint16_t; ///< Number of a recipe in its Catalog, from 1
     constexpr std::uint16_t None = 0;
 
     /// What a piece does. A new kind of machine starts with a new value here and its step in GridSim.
@@ -29,7 +30,25 @@ namespace imhotep::gridsim
     {
         Belt,  ///< Carries items the way it faces, and hands them to what is in front of it
         Miner, ///< Takes items from the deposits under it and puts them on the tile at its outlet
-        Chest  ///< Holds items
+        Chest, ///< Holds items
+        Maker, ///< Turns items into others, as its recipe says
+        Arm    ///< Takes items from the tile behind it to the tile in front of it, one at a time
+    };
+
+    /// A number of items of one kind.
+    struct ItemStack
+    {
+        ItemID item = None;
+        std::uint32_t count = 0;
+    };
+
+    /// What a maker turns into what, and how long it takes.
+    struct Recipe
+    {
+        std::string name;
+        std::vector<ItemStack> takes; ///< In the catalog in the order of the items' numbers, however they were given
+        std::vector<ItemStack> gives;
+        int steps = 0;
     };
 
     /**
@@ -48,10 +67,14 @@ namespace imhotep::gridsim
         int mineSteps = 0;     ///< Miner: steps it takes to get one item
         TilePos outlet{0, -1}; ///< Miner: tile beside the piece that gets the items, counted from its north-west tile
         int capacity = 0;      ///< Chest: how many items fit
+        std::vector<RecipeID> recipes; ///< Maker: what it can do. One that can do only one thing starts with it.
+        int holds =
+            2; ///< Maker: it takes in items for this many runs of its recipe, and stops when it has made as many
+        int armSteps = 0; ///< Arm: steps it takes to bring one item over and come back
     };
 
     /**
-     * @brief The item and piece types of a game
+     * @brief The items, recipes and piece types of a game
      *
      * Fill it once, then share it between simulations. Types can't be changed or removed.
      */
@@ -61,21 +84,29 @@ namespace imhotep::gridsim
         /// @return The new item's number, or None with the reason in @p error
         ItemID AddItem(const std::string &name, std::string &error);
 
-        /// @return The new type's number, or None with the reason in @p error
+        /// Its items must be there already. @return The new recipe's number, or None with the reason in @p error
+        RecipeID AddRecipe(Recipe recipe, std::string &error);
+
+        /// Its recipes must be there already. @return The new type's number, or None with the reason in @p error
         TypeID AddPiece(const PieceType &type, std::string &error);
 
-        ItemID FindItem(const std::string &name) const;  ///< None if there is no such item
-        TypeID FindPiece(const std::string &name) const; ///< None if there is no such piece type
+        ItemID FindItem(const std::string &name) const;     ///< None if there is no such item
+        TypeID FindPiece(const std::string &name) const;    ///< None if there is no such piece type
+        RecipeID FindRecipe(const std::string &name) const; ///< None if there is no such recipe
 
         bool HasItem(ItemID id) const { return id != None && id <= m_items.size(); }
         bool HasPiece(TypeID id) const { return id != None && id <= m_pieces.size(); }
+        bool HasRecipe(RecipeID id) const { return id != None && id <= m_recipes.size(); }
         const std::string &ItemName(ItemID id) const { return m_items[id - 1]; }
         const PieceType &Piece(TypeID id) const { return m_pieces[id - 1]; }
+        const Recipe &GetRecipe(RecipeID id) const { return m_recipes[id - 1]; }
         std::size_t ItemCount() const { return m_items.size(); }
         std::size_t PieceCount() const { return m_pieces.size(); }
+        std::size_t RecipeCount() const { return m_recipes.size(); }
 
     private:
         std::vector<std::string> m_items;
+        std::vector<Recipe> m_recipes;
         std::vector<PieceType> m_pieces;
     };
 

@@ -30,6 +30,12 @@ blocked = report("--lines", "100", "--steps", "20", "--warmup", "4000", "--block
 assert blocked["grid"]["lines_awake"] == 0, "full belts sleep"
 assert blocked["grid"]["items_on_belts"] > moving["grid"]["items_on_belts"]
 
+chain = report("--lines", "100", "--steps", "20", "--makers")
+assert chain["grid"]["makers"] == 100 and chain["grid"]["arms"] == 200
+
+stopped = report("--lines", "100", "--steps", "20", "--warmup", "4000", "--makers", "--blocked")
+assert stopped["grid"]["lines_awake"] == 0 and stopped["grid"]["arms_awake"] == 0, "and so do arms"
+
 for bad in (["--lines", "0"], ["--lines", "-5"], ["--lines", "abc"], ["--bogus", "1"], ["--lines"],
             ["--belts", "10", "--miners", "6"], ["--lines", "1000000", "--belts", "10000"]):
     rejected = run(*bad)

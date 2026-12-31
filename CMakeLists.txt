@@ -423,7 +423,7 @@ add_executable(imhotep-stress-bench
 )
 target_link_libraries(imhotep-stress-bench PRIVATE core)
 
-# Belts, miners and chests on a grid (include/gridsim). Uses no other part of the engine.
+# Belts and machines on a grid (include/gridsim). Uses no other part of the engine.
 option(IMHOTEP_BUILD_GRIDSIM "Build the grid simulation" ON)
 if(IMHOTEP_BUILD_GRIDSIM)
     add_library(imhotep_gridsim STATIC
@@ -966,7 +966,7 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --config ../res/conf/terrain_demo.yaml --capture-frame @OUT_DIR@/terrain.png --capture-frames 30
         CAPTURE_FILE terrain.png)
 
-    # Belts, miners and chests of the grid simulation, shown with cubes.
+    # The machines of the grid simulation, shown with cubes.
     if(IMHOTEP_BUILD_GRIDSIM)
         imhotep_add_render_test(grid-demo
             TARGET imhotep
