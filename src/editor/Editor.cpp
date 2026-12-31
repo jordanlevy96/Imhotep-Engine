@@ -245,6 +245,11 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         return HandleViewDrag(event);
     });
 
+    m_playHandlerId = m_windowManager->RegisterInputHandler([this](const InputEvent &event)
+    {
+        return HandlePlayInput(event);
+    });
+
     // Register selectEntity function for Lua event binding in ReactiveUI's state
     std::shared_ptr<LuaUIState> luaUIState = m_reactiveUI->GetLuaState();
 
@@ -482,29 +487,6 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         // If the save failed, the dialog stays open and shows why.
         m_shouldClose = !m_sceneSession.IsDirty();
     };
-    methods["selectGameConfig"] = [this](sol::table)
-    {
-        SelectGameConfig();
-        UpdatePlayStatus();
-    };
-    methods["startScenePlay"] = [this](sol::table)
-    {
-        if (const auto unsaved = m_codePanel.GetUnsavedWatched(); !unsaved.empty())
-        {
-            m_playSession.Refuse("Save " + unsaved.front() + " before Play: the game reads the file.");
-        }
-        else if (SelectGameConfig())
-        {
-            m_playSession.Start(m_sceneSession.GetPath(), m_sceneSession.IsDirty(),
-                                IMHOTEP_PLAY_EXECUTABLE, std::filesystem::current_path().string());
-        }
-        UpdatePlayStatus();
-    };
-    methods["stopScenePlay"] = [this](sol::table)
-    {
-        m_playSession.Stop();
-        UpdatePlayStatus();
-    };
     methods["toggleSceneStrict"] = [this](sol::table)
     {
         const auto scene = m_sceneSession.Snapshot();
@@ -512,6 +494,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         UpdateSceneStatus();
     };
 
+    AddPlayMethods(methods);
     AddColorMethods(methods);
     AddUIPageMethods(methods);
     AddUIElementMethods(methods);
@@ -819,8 +802,7 @@ bool Editor::RunFrame()
     ApplyControlDrag();
     ApplyObjectDrag();
     UpdatePictureChoices();
-    m_playSession.Poll();
-    UpdatePlayStatus();
+    UpdatePlay();
     if (m_windowManager->ShouldClose())
     {
         m_windowManager->CancelClose();
@@ -994,6 +976,7 @@ void Editor::Shutdown()
 
     m_snapshotIpc.Stop();
     m_playSession.Stop();
+    m_gameView.Close();
     LOG_INFO("Shutting down editor...");
 
     // Unregister input handlers
@@ -1018,6 +1001,11 @@ void Editor::Shutdown()
     {
         m_windowManager->UnregisterInputHandler(m_viewDragHandlerId);
         m_viewDragHandlerId = invalidId;
+    }
+    if (m_playHandlerId != invalidId)
+    {
+        m_windowManager->UnregisterInputHandler(m_playHandlerId);
+        m_playHandlerId = invalidId;
     }
     m_viewDrag.reset();
     m_view.reset(); // Its camera goes with the core.
@@ -1114,7 +1102,7 @@ void Editor::Render()
         ih = std::max(1, std::min(ih, fbHeight - iy));
 
         // Keep SceneViewport sized to the UI viewport rect (camera aspect + picking buffer).
-        const bool drawsScene = !uiView || IsGameSceneShown();
+        const bool drawsScene = uiView ? IsGameSceneShown() : !IsGameShown();
         if (drawsScene && (std::abs(iw - m_viewport->GetWidth()) > 1 || std::abs(ih - m_viewport->GetHeight()) > 1))
         {
             m_viewport->Resize(iw, ih);
@@ -1134,6 +1122,10 @@ void Editor::Render()
         if (uiView)
         {
             DrawUIPage(fbX, fbY, iw, ih, drawsScene);
+        }
+        else if (!drawsScene)
+        {
+            m_gameView.Draw({ix, iy, iw, ih}, fbHeight);
         }
         if (m_viewport->GetEffects().GetErrors() != m_knownEffectErrors)
         {
@@ -1532,6 +1524,11 @@ bool Editor::HandleEditorInput(const InputEvent &event)
     if (key == "Q" && (event.mods & (InputMods::Control | InputMods::Super)))
     {
         RequestQuit();
+        return true;
+    }
+
+    if (HandlePlayKey(key, event.mods))
+    {
         return true;
     }
 
@@ -2972,31 +2969,6 @@ void Editor::ToggleSceneCapability(const std::string &name)
     const bool current = capabilities && capabilities[name] ? capabilities[name].as<bool>() : false;
     m_sceneSession.SetCapability(name, !current);
     UpdateSceneStatus();
-}
-
-bool Editor::SelectGameConfig()
-{
-    const auto shown = m_reactiveUI->GetLuaState()->GetValue("data.play.configPath");
-    const std::string path = shown.is<std::string>() ? shown.as<std::string>() : "";
-    if (m_playSession.IsSelected(conf.GetResources(), path))
-    {
-        return true; // Start() reads it again.
-    }
-    return m_playSession.SelectConfig(conf.GetResources(), path);
-}
-
-void Editor::UpdatePlayStatus()
-{
-    if (!m_reactiveUI || !m_reactiveUI->GetLuaState()) return;
-    auto state = m_reactiveUI->GetLuaState();
-    const auto previous = state->GetValue("data.play.status");
-    if (!previous.is<std::string>() || previous.as<std::string>() != m_playSession.GetStatus())
-    {
-        state->SetValue("data.play.status", m_playSession.GetStatus());
-        state->SetValue("data.play.running", m_playSession.IsRunning());
-        state->SetValue("data.play.selectedConfig", m_playSession.GetConfigPath());
-        state->MarkDirty();
-    }
 }
 
 bool Editor::IsObjectShown() const

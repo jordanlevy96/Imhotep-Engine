@@ -31,8 +31,11 @@ local menus = {
         { id = "fontDown", label = "Smaller text", action = "decreaseFont" },
     } },
     { id = "tools", label = "Tools", items = {
-        { id = "play", label = "Play saved scene", action = "startScenePlay", view = "scene", tab = "game" },
-        { id = "stop", label = "Stop play", action = "stopScenePlay", needs = { "play", "running" } },
+        { id = "play", label = "Play here", action = "playInView", key = "P", view = "scene" },
+        { id = "pause", label = "Pause or go on", action = "pausePlay", key = "Shift+P", needs = { "play", "inView" } },
+        { id = "tick", label = "Step one tick", action = "tickPlay", key = "Alt+P", needs = { "play", "inView" } },
+        { id = "playInWindow", label = "Play in its own window", action = "playInWindow" },
+        { id = "stop", label = "Stop", action = "stopPlay", needs = { "play", "running" } },
         { id = "gameConfig", label = "Game configuration", view = "scene", tab = "game" },
         { id = "modules", label = "Lua modules", view = "scene", tab = "modules" },
         { id = "gameCamera", label = "Put game camera here", action = "setGameCamera", view = "scene" },
@@ -80,7 +83,11 @@ return {
             configPath = "games/vaporqube/conf/settings.yaml",
             selectedConfig = "",
             running = false,
-            status = "Play Saved Scene runs the saved scene with the configuration above."
+            inView = false,        -- the game runs in the scene view
+            paused = false,
+            note = "",             -- over the game in the view
+            problem = "",          -- an error in it, or why it ended
+            status = "Play runs the scene as it is here, with the configuration above."
         },
         -- What Undo and Redo in the menu would do something to: the scene, or the code of a UI page.
         edit = {

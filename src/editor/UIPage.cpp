@@ -425,7 +425,7 @@ sol::object UIPage::Get(const sol::table &data, const std::string &path) const
         const sol::object inner = table[path.substr(start, dot - start)];
         if (inner.get_type() != sol::type::table)
         {
-            return sol::make_object(table.lua_state(), sol::nil);
+            return sol::make_object(table.lua_state(), sol::lua_nil);
         }
         table = inner.as<sol::table>();
     }

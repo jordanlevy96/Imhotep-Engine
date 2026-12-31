@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cctype>
+#include <vector>
 
 namespace imhotep
 {
@@ -106,9 +107,12 @@ namespace imhotep
             quill::FileEventNotifier{});
 
         // Create logger with both console and file output
-        m_logger = quill::Frontend::create_or_get_logger(
-            "root",
-            {std::move(console_sink), std::move(file_sink)});
+        std::vector<std::shared_ptr<quill::Sink>> sinks = {std::move(console_sink), std::move(file_sink)};
+        if (m_extraSink)
+        {
+            sinks.push_back(m_extraSink);
+        }
+        m_logger = quill::Frontend::create_or_get_logger("root", std::move(sinks));
 
         // Level precedence: SetLogLevel() (e.g. --log-level) > IMHOTEP_LOG_LEVEL env var > build default
         const char *envLevel = std::getenv("IMHOTEP_LOG_LEVEL");

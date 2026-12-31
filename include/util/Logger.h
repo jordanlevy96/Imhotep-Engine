@@ -48,6 +48,12 @@ namespace imhotep
         void ReplaceConsoleSink(std::shared_ptr<quill::Sink> sink) { m_consoleReplacement = std::move(sink); }
 
         /**
+         * @brief Send log lines to this sink too, next to the console and the log file
+         * @note Call before Initialize()
+         */
+        void AddSink(std::shared_ptr<quill::Sink> sink) { m_extraSink = std::move(sink); }
+
+        /**
          * @brief Get underlying Quill logger instance
          * @return Pointer to Quill logger (nullptr if not initialized)
          */
@@ -94,6 +100,7 @@ namespace imhotep
         bool m_initialized = false;               ///< Initialization flag
         std::optional<quill::LogLevel> m_level;   ///< Level set via SetLogLevel() before Initialize()
         std::shared_ptr<quill::Sink> m_consoleReplacement; ///< Used in place of the console sink if set
+        std::shared_ptr<quill::Sink> m_extraSink;          ///< Set by AddSink()
     };
 
 } // namespace imhotep

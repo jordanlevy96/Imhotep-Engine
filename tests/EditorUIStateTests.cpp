@@ -97,7 +97,7 @@ TEST_CASE_FIXTURE(EditorPageFixture, "The game tab replaces the modules tab")
     ui.DispatchEvent("click", "setSceneSidebarTab('modules')", {});
     ui.DispatchEvent("click", "setSceneSidebarTab('game')", {});
     const auto rendered = ui.GetRenderedHTML();
-    CHECK_MESSAGE(rendered == doctest::Contains("Play Saved Scene"), "game tab failed");
+    CHECK_MESSAGE(rendered == doctest::Contains("In its own window"), "game tab failed");
     CHECK_MESSAGE(rendered != doctest::Contains("Shared Lua modules"), "game tab failed");
 }
 

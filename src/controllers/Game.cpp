@@ -175,7 +175,7 @@ void Game::Run()
 {
     LOG_INFO("Starting main loop in {} mode", m_gameMode == GameMode::FIXED ? "FIXED" : "VARIABLE");
 
-    if (m_gameMode == GameMode::VARIABLE)
+    if (m_gameMode == GameMode::VARIABLE && !m_frameControl)
     {
         RunVariableLoop();
     }
@@ -200,15 +200,20 @@ void Game::RunFrames(int count)
     LOG_INFO("Smoke test complete ({} frames)", count);
 }
 
+FrameStep Game::GetOneTick() const
+{
+    const double tickMs = 1000.0 / conf.targetFPS;
+    return IsPaused() ? FrameStep{tickMs, 0.0, 0, tickMs} : FrameStep{tickMs, tickMs, 1, tickMs};
+}
+
 bool Game::CaptureFrame(const std::string &outputPath, int frames)
 {
     // Exactly one simulation tick per frame, so the capture shows the same game time on any machine.
     windowManager->SetVSync(false);
-    const double tickMs = 1000.0 / conf.targetFPS;
     for (int i = 0; i < frames && !m_core.ShouldClose(); ++i)
     {
         windowManager->PollEvents();
-        AdvanceFrame(IsPaused() ? FrameStep{tickMs, 0.0, 0, tickMs} : FrameStep{tickMs, tickMs, 1, tickMs});
+        AdvanceFrame(GetOneTick());
     }
     if (m_core.ShouldClose())
     {
@@ -320,8 +325,24 @@ void Game::RunFixedLoop()
 
     while (!m_core.ShouldClose())
     {
-        StepFrame(timing);
-        TrackFPS();
+        const FrameCommand command = m_frameControl ? m_frameControl() : FrameCommand::Run;
+        if (command == FrameCommand::Run)
+        {
+            StepFrame(timing);
+            TrackFPS();
+            continue;
+        }
+        windowManager->PollEvents();
+        if (command == FrameCommand::Tick)
+        {
+            AdvanceFrame(GetOneTick());
+        }
+        else if (command == FrameCommand::Redraw)
+        {
+            Render();
+            m_core.EndFrame();
+        }
+        timing.Reset(); // The time that passes here is not the game's.
     }
 
     LOG_INFO("Exited FIXED main loop");

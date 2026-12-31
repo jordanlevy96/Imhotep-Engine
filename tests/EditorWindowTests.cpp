@@ -525,16 +525,16 @@ TEST_CASE_FIXTURE(EditorWindow, "Play uses the configuration shown, without Use 
     Click("setSceneSidebarTab('game')");
     const auto config = Get<std::string>("data.play.configPath");
     State()->SetValue("data.play.configPath", std::string("missing.yaml"));
-    Click("startScenePlay");
+    Click("playInWindow");
     CHECK_FALSE(Get<bool>("data.play.running"));
     CHECK(Get<std::string>("data.play.status") == doctest::Contains("missing.yaml"));
 
     State()->SetValue("data.play.configPath", config);
-    Click("startScenePlay");
+    Click("playInWindow");
     CAPTURE(Get<std::string>("data.play.status"));
     CHECK(Get<bool>("data.play.running"));
     CHECK(Get<std::string>("data.play.selectedConfig") == config);
-    Click("stopScenePlay");
+    Click("stopPlay");
     CHECK_FALSE(Get<bool>("data.play.running"));
 }
 
@@ -615,10 +615,10 @@ TEST_CASE_FIXTURE(EditorWindow, "A game in its own folder opens, changes, saves 
     Click("saveScene");
     CHECK(ReadFile(game / "scenes/Main.yaml") == doctest::Contains("effect: Dim"));
     Click("setSceneSidebarTab('game')");
-    Click("startScenePlay");
+    Click("playInWindow");
     CAPTURE(Get<std::string>("data.play.status"));
     CHECK(Get<bool>("data.play.running"));
-    Click("stopScenePlay");
+    Click("stopPlay");
 
     // A new scene goes into the game's folder.
     Click("setSceneSidebarTab('scene')");
@@ -628,14 +628,15 @@ TEST_CASE_FIXTURE(EditorWindow, "A game in its own folder opens, changes, saves 
     Click("saveSceneAs");
     CHECK(fs::exists(game / "scenes/Second.yaml"));
 
-    // A copy outside keeps finding the game's files, but doesn't play.
+    // A copy outside keeps finding the game's files, and plays with them.
     State()->SetValue("data.scene.path", (folder.Path() / "copy.yaml").string());
     Click("saveSceneAs");
     CHECK(Get<std::string>("data.play.gamePath") == game.generic_string());
     Click("setSceneSidebarTab('game')");
-    Click("startScenePlay");
-    CHECK_FALSE(Get<bool>("data.play.running"));
-    CHECK(Get<std::string>("data.play.status") == doctest::Contains("Save the scene in its game's folder"));
+    Click("playInWindow");
+    CAPTURE(Get<std::string>("data.play.status"));
+    CHECK(Get<bool>("data.play.running"));
+    Click("stopPlay");
 
     // One that can't be opened changes nothing.
     open(folder.Path() / "none.yaml");
@@ -1917,9 +1918,6 @@ TEST_CASE_FIXTURE(EditorWindow, "Code is saved by its own shortcut, and the edit
     CHECK_MESSAGE(Get<bool>("data.scene.dirty"), "the scene is another file");
 
     Type(" two");
-    Click("setSceneSidebarTab('game')");
-    Click("startScenePlay");
-    CHECK(Get<std::string>("data.play.status") == doctest::Contains("Save WindowTest.shader before Play"));
     Key("Q", InputMods::Super);
     REQUIRE(open);
     CHECK(Get<bool>("data.quitDialog"));
@@ -2061,10 +2059,6 @@ TEST_CASE_FIXTURE(EditorWindow, "A game's own effect shows its own code, beside 
     CHECK_FALSE(Get<bool>("data.code.unsaved"));
     CHECK(Get<std::string>("data.controls.error") == "");
     const std::string red = Picture();
-    Click("setSceneSidebarTab('game')");
-    Click("startScenePlay");
-    CHECK_FALSE(Get<std::string>("data.play.status") == doctest::Contains("WindowTest.shader before Play"));
-    Click("setSceneSidebarTab('scene')");
 
     // A file that it includes is watched in the game's folder too.
     REQUIRE(Await([start = std::chrono::steady_clock::now()] { return std::chrono::steady_clock::now() - start > std::chrono::milliseconds(600); }));
@@ -2641,6 +2635,8 @@ TEST_CASE_FIXTURE(UIElement, "The selection stays with its element while the cod
     ClickCode("1000px");
     Key("ENTER");
     Type("}} .new {");
+    // The editor looks at the code a moment after the last key, however fast its frames are.
+    CHECK(Await([&] { return Setting("width").empty(); }));
     WaitForPage();
     CHECK(Setting("width").empty());
     CHECK_FALSE(Get<std::string>("data.ui.element.note").empty());
@@ -2693,3 +2689,261 @@ TEST_CASE_FIXTURE(EditorWindow, "An effect that can't be drawn says why, and the
     CHECK(open);
     CHECK(Picture() == both);
 }
+
+#ifndef _WIN32
+TEST_SUITE_BEGIN("play");
+
+namespace
+{
+    /// The example game with a script that writes down what happens to it, open in the editor.
+    struct PlayingEditor : EditorWindow
+    {
+        TemporaryDirectory folder{"imhotep-editor-play"};
+        const std::filesystem::path game = std::filesystem::canonical(folder.Path()) / "game";
+        const std::filesystem::path scene = game / "scenes/Main.yaml";
+        std::string sceneText;
+
+        explicit PlayingEditor(const std::string &more = "")
+        {
+            std::filesystem::copy("../examples/game-folder", game, std::filesystem::copy_options::recursive);
+            // Spinner's script, with the same settings but this in it.
+            WriteFile(game / "scripts/Spinner.lua",
+                      "EventQueue = {}\n"
+                      "local ticks = 0\n"
+                      "function HandleInput()\n"
+                      "  while #EventQueue > 0 do\n"
+                      "    local event = table.remove(EventQueue, 1)\n"
+                      "    if event.type == InputTypes.KEY then log_info('key ' .. event.input .. ' in tick ' .. ticks) end\n"
+                      "    if event.type == InputTypes.CLICK then log_info(string.format('clicked at %.0f %.0f', event.input.x, event.input.y)) end\n"
+                      "  end\n"
+                      "end\n"
+                      "Spinner = { controls = { { key = 'degreesPerTick', label = 'Speed', min = 0, max = 5 } }, degreesPerTick = 1 }\n"
+                      "function Spinner:ready()\n"
+                      "  GameManager.camera.transform.Pos = vec3(0, 0, 14)\n"
+                      "  GameManager.camera:SetYawPitch(90, 0)\n"
+                      "  log_info('speed ' .. self.degreesPerTick)\n"
+                      "end\n"
+                      "local down = false\n"
+                      "function Spinner:process()\n"
+                      "  ticks = ticks + 1\n"
+                      "  RotateEntity(self.__entityId, self.degreesPerTick, vec3(0, 1, 0))\n"
+                      "  log_info('tick ' .. ticks .. '.')\n"
+                      "  if GameManager.window:IsKeyPressed('D') ~= down then down = not down log_info('D is ' .. (down and 'down' or 'up')) end\n" +
+                          more + "\nend\nreturn Spinner\n");
+            sceneText = ReadFile(scene);
+            State()->SetValue("data.scene.path", scene.string());
+            Click("openScene");
+            REQUIRE(Get<std::string>("data.scene.currentPath") == scene.generic_string());
+        }
+
+        /// What the game has written so far
+        std::string Log() const
+        {
+            const auto status = Get<std::string>("data.play.status");
+            const size_t at = status.find("Output: ");
+            return at == std::string::npos ? "" : ReadFile(status.substr(at + 8));
+        }
+
+        int Ticks() const
+        {
+            const std::string log = Log();
+            const size_t at = log.rfind("tick ");
+            return at == std::string::npos || log.find('.', at) == std::string::npos ? 0 : std::atoi(log.c_str() + at + 5);
+        }
+
+        void StartPlaying()
+        {
+            Click("playInView");
+            CAPTURE(Get<std::string>("data.play.problem"));
+            REQUIRE(Get<bool>("data.play.inView"));
+            const bool started = Await([&] { return Ticks() > 0; });
+            CAPTURE(Log());
+            REQUIRE(started);
+        }
+
+        /// Runs frames for a while without waiting for anything.
+        void Pass(int milliseconds)
+        {
+            const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
+            while (std::chrono::steady_clock::now() < end)
+            {
+                REQUIRE(editor.RunFrame());
+            }
+        }
+    };
+}
+
+TEST_CASE_FIXTURE(PlayingEditor, "The open scene plays in the view as it is here, and stays as it is")
+{
+    // Not saved, and no file changes.
+    Select("Spinner");
+    Drag("degreesPerTick", 0.2f, 0.8f);
+    REQUIRE(Get<bool>("data.scene.dirty"));
+    const std::string speed = Setting("degreesPerTick");
+    const std::string before = Picture();
+
+    StartPlaying();
+    CHECK(Log() == doctest::Contains("speed 4"));
+    const std::string first = Picture();
+    CHECK(first != before);
+    CHECK_MESSAGE(Picture() != first, "the game must move");
+    CHECK(Get<std::string>("data.play.problem") == "");
+
+    Click("stopPlay");
+    CHECK_FALSE(Get<bool>("data.play.running"));
+    CHECK_FALSE(Get<bool>("data.play.inView"));
+    CHECK(Setting("degreesPerTick") == speed);
+    CHECK(Get<bool>("data.scene.dirty"));
+    CHECK_MESSAGE(Picture() == before, "the scene is back");
+    CHECK(ReadFile(scene) == sceneText);
+
+    // The same keys start and stop it.
+    Key("P", InputMods::Control);
+    CHECK(Get<bool>("data.play.inView"));
+    Key("P", InputMods::Control);
+    CHECK_FALSE(Get<bool>("data.play.running"));
+    CHECK(Picture() == before);
+}
+
+TEST_CASE_FIXTURE(PlayingEditor, "Keys and clicks go to the game, in its own places, until one clicks elsewhere")
+{
+    StartPlaying();
+    window.SetTestKeyPressed("D", true);
+    window.SendTestKey("D");
+    CHECK(Await([&] { return Log().find("D is down") != std::string::npos; }));
+    CHECK(Log() == doctest::Contains("key D"));
+    CHECK(Log() != doctest::Contains("D is up"));
+    window.SetTestKeyPressed("D", false);
+    CHECK(Await([&] { return Log().find("D is up") != std::string::npos; }));
+    // Esc would close the editor.
+    Key("ESCAPE");
+    CHECK(Await([&] { return Log().find("key ESCAPE") != std::string::npos; }));
+    CHECK(open);
+
+    // The middle of the view is the middle of the game's window, which is 1000 x 600.
+    const glm::vec2 middle = Center(Find("onViewportClick($event)"));
+    window.SendTestMouseButton(middle, true);
+    window.SendTestMouseButton(middle, false);
+    CHECK(Await([&] { return Log().find("clicked at ") != std::string::npos; }));
+    const std::string log = Log();
+    int x = 0, y = 0;
+    REQUIRE(std::sscanf(log.c_str() + log.find("clicked at "), "clicked at %d %d", &x, &y) == 2);
+    CHECK(x == doctest::Approx(500).epsilon(0.01));
+    CHECK(y == doctest::Approx(300).epsilon(0.01));
+
+    // A click on the editor takes the keys back.
+    Click("setSceneSidebarTab('scene')");
+    CHECK(Get<std::string>("data.play.note") == doctest::Contains("Click the game"));
+    Key("K");
+    Pass(300);
+    CHECK(Log() != doctest::Contains("key K"));
+}
+
+TEST_CASE_FIXTURE(PlayingEditor, "A paused game stands still, and goes on for one tick at a time")
+{
+    StartPlaying();
+    Key("P", InputMods::Control | InputMods::Shift);
+    CHECK(Get<bool>("data.play.paused"));
+    Pass(300);
+    const int paused = Ticks();
+    Pass(300);
+    CHECK(Ticks() == paused);
+    for (int step = 1; step <= 3; ++step)
+    {
+        Click("tickPlay");
+        CHECK(Await([&] { return Ticks() == paused + step; }));
+    }
+    Pass(200);
+    CHECK(Ticks() == paused + 3);
+
+    // A key waits for the next tick. The game still has the keyboard after a click on Step.
+    Key("J");
+    Pass(200);
+    CHECK(Log() != doctest::Contains("key J"));
+    Key("P", InputMods::Control | InputMods::Alt);
+    CHECK(Await([&] { return Log().find("key J in tick " + std::to_string(paused + 3)) != std::string::npos; }));
+
+    // The pause doesn't count as time that the game must catch up with.
+    Pass(400);
+    Click("pausePlay");
+    CHECK(Await([&] { return Ticks() > paused + 10; }));
+    CHECK_FALSE(Get<bool>("data.play.paused"));
+
+    // Step pauses a game that runs.
+    Click("tickPlay");
+    CHECK(Get<bool>("data.play.paused"));
+}
+
+TEST_CASE("An error in a script shows over the game, and a crash costs nothing in the editor")
+{
+    PlayingEditor editor("if ticks == 5 then error('Lorem ipsum') end\n"
+                         "if GameManager.window:IsKeyPressed('X') then os.execute('kill -SEGV $PPID') end");
+    editor.Select("Spinner");
+    editor.Drag("degreesPerTick", 0.2f, 0.8f);
+    const std::string before = editor.Picture();
+    editor.StartPlaying();
+    CHECK(editor.Await([&] { return editor.Get<std::string>("data.play.problem").find("Lorem ipsum") != std::string::npos; }));
+    CHECK(editor.Get<bool>("data.play.inView"));
+
+    editor.window.SetTestKeyPressed("X", true);
+    editor.window.SendTestKey("X");
+    CHECK(editor.Await([&] { return !editor.Get<bool>("data.play.running"); }));
+    CHECK(editor.open);
+    CHECK_FALSE(editor.Get<bool>("data.play.inView"));
+    CHECK(editor.Get<std::string>("data.play.problem") == doctest::Contains("crashed"));
+    CHECK(editor.Get<bool>("data.scene.dirty"));
+    editor.window.SetTestKeyPressed("X", false);
+    editor.Click("closePlayProblem");
+    CHECK(editor.Get<std::string>("data.play.problem") == "");
+    CHECK(editor.Picture() == before);
+}
+
+TEST_CASE("A game that hangs can be stopped")
+{
+    PlayingEditor editor("if ticks == 5 then while true do end end");
+    editor.StartPlaying();
+    editor.Pass(300);
+    CHECK(editor.Get<bool>("data.play.running"));
+    editor.Click("stopPlay");
+    CHECK_FALSE(editor.Get<bool>("data.play.running"));
+}
+
+TEST_CASE("A game that closes its window leaves the view without a word")
+{
+    PlayingEditor editor("if ticks == 5 then GameManager.window:CloseWindow() end");
+    editor.Click("playInView");
+    CHECK(editor.Await([&] { return !editor.Get<bool>("data.play.running"); }));
+    CHECK_FALSE(editor.Get<bool>("data.play.inView"));
+    CHECK(editor.Get<std::string>("data.play.problem") == "");
+}
+
+TEST_CASE_FIXTURE(PlayingEditor, "Code that isn't saved plays too")
+{
+    Click("toggleMenu(\"view\")");
+    Click("runMenuItem(\"viewUI\")");
+    REQUIRE(Get<std::string>("data.ui.error") == "");
+    const auto page = game / "ui/templates/hud.html";
+    const std::string saved = ReadFile(page);
+    ClickCode("data.text");
+    Type("<div>{{ unsaved_mark() }}</div>"); // No such function, so the game says so.
+    REQUIRE(Get<bool>("data.code.unsaved"));
+    Key("P", InputMods::Control);
+    CHECK(Get<std::string>("data.activeView") == "scene");
+    CHECK(Await([&] { return Log().find("unsaved_mark") != std::string::npos; }));
+    CHECK(ReadFile(page) == saved);
+}
+
+TEST_CASE_FIXTURE(PlayingEditor, "A new scene without a file plays")
+{
+    State()->SetValue("data.scene.name", std::string("Lorem"));
+    Click("newScene");
+    REQUIRE(Get<std::string>("data.scene.currentPath") == "");
+    Click("playInView");
+    CHECK(Get<std::string>("data.play.problem") == "");
+    CHECK(Await([&] { return Log().find("Scene 'Lorem' loaded") != std::string::npos; }));
+    CHECK(Get<bool>("data.play.running"));
+    CHECK_FALSE(std::filesystem::exists(game / "scenes/not-saved-yet.yaml"));
+}
+
+TEST_SUITE_END();
+#endif

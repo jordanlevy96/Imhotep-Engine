@@ -1,17 +1,16 @@
 flowchart TD
-    controls[Editor Game tab] --> select[Select existing game YAML inside res]
-    select --> config[Validate HUD references and retain configuration]
-    controls --> play[Play Saved Scene]
-    play --> guard{Saved scene and no invalid drafts?}
-    guard -->|No| error[Display validation error]
-    guard -->|Yes| validate[Revalidate configuration and saved scene paths]
-    validate --> generated[Write unique build/.editor-play directory]
-    generated --> spawn[posix_spawn runtime --config generated settings]
-    spawn --> runtime[Separate runtime VM and Registry]
-    runtime --> output[Capture stdout and stderr in output.log]
-    runtime --> poll[Poll only owned child PID]
-    poll --> status[Show exit code or signal and log path]
-    controls --> stop[Stop Play]
-    stop --> reap[TERM owned child; bounded wait; KILL if needed; reap]
-    shutdown[Editor shutdown] --> reap
-    document[Authored SceneSession] --> guard
+    controls[Play button or Ctrl/Cmd+P] --> config[PlaySession checks the game configuration]
+    document[Scene as it is in the editor] --> drafts[Unsaved text in build/.editor-play-*/drafts.yaml]
+    code[Unsaved shaders and UI pages] --> drafts
+    config --> spawn[posix_spawn of the game with its settings and --drafts]
+    drafts --> spawn
+    spawn --> runtime[Game process: own Lua state, Registry and OpenGL]
+    runtime --> output[Output and errors in output.log]
+    runtime -->|EditorHost: finished pictures, shared memory| view[GameView draws them in the scene view]
+    view -->|keys, mouse, pause, step, next frame: sockets| runtime
+    runtime -->|errors: sockets| view
+    controls --> window[Or in its own window, without GameView]
+    window --> config
+    stop[Stop, or closing the editor] --> reap[TERM the game; bounded wait; KILL if needed; reap]
+    runtime --> poll[Poll only the owned process]
+    poll --> status[Closed: back to the scene. Error or crash: say so, with the output file]

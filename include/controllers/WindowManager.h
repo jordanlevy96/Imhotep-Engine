@@ -13,6 +13,7 @@
 #include <string>
 #include <unordered_set>
 
+class WindowHost;
 struct GLFWwindow; // Named only for the private members below; include GLFW in WindowManager.cpp alone.
 
 /**
@@ -72,6 +73,12 @@ public:
      * @brief Create the window without showing it, for runs nobody watches (call before Initialize)
      */
     void SetHidden(bool hidden) { m_hidden = hidden; }
+
+    /**
+     * @brief Put something else in the window's place, such as the editor's view (call before Initialize)
+     * @param host Must outlive Shutdown(). The window stays hidden and only gives it OpenGL.
+     */
+    void SetHost(WindowHost *host);
 
     /**
      * @brief Destroy the window and shut the windowing library down
@@ -187,6 +194,8 @@ public:
      */
     static const std::string &KeyName(int keyCode);
 
+    // --- Input from elsewhere: tests, and a WindowHost ---
+
     /// Suppresses physical key/click/cursor/scroll input; disabling clears held-key overrides.
     void EnableTestInputOverrides(bool enabled);
 
@@ -195,21 +204,25 @@ public:
     /// Calls while overrides are disabled have no effect.
     void SetTestKeyPressed(const std::string &keyName, bool pressed);
 
-    /// Test input that reaches the same handlers as the real mouse and keyboard. Positions are in window units.
+    /// Input that reaches the same handlers as the real mouse and keyboard. Positions are in window units.
     void SendTestCursor(glm::vec2 position) { EmitCursor(position); }
     void SendTestMouseButton(glm::vec2 position, bool pressed, int button = 0, int mods = 0);
     void SendTestScroll(glm::vec2 offset) { EmitScroll(offset); }
 
-    /// Presses a key by KeyName(); mods are InputMods.
-    void SendTestKey(const std::string &keyName, int mods = 0);
+    /// Presses a key by KeyName(), or repeats it; mods are InputMods, action is one of InputActions.
+    void SendTestKey(const std::string &keyName, int mods = 0, int action = InputActions::Press);
 
     /// Types text into whatever takes characters.
     void SendTestText(const std::string &text);
+
+    /// Tells every handler that the window has another size, in framebuffer pixels.
+    void SendResize(glm::ivec2 framebuffer);
 
 private:
     WindowManager() {};
 
     GLFWwindow *m_window = nullptr;
+    WindowHost *m_host = nullptr; ///< In the window's place, or nullptr
 
     /// Keyboard callback (dispatches to ScriptManager)
     static void key_callback(GLFWwindow *window, int key, int scancode, int action, int mods);

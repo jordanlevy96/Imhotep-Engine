@@ -8,9 +8,31 @@ The editor loads `res/conf/editor_settings.yaml` and opens a saved scene through
 
 The Scene view can create, open, and save scene YAML. It supports adding, renaming and deleting objects, editing position, rotation and scale, assigning render components, pictures or Lua scripts, changing script settings, configuring scene modules and capabilities, and saving a scene to a selected path. The editor keeps edits in a scene session and reports validation and save errors in its UI.
 
-The Game view plays the saved scene in a separate process, with the game configuration in its box. **Use Configuration** only checks that file. The editor tracks and stops the process it starts. Runtime gameplay uses its own registry and Lua state; unsaved editor changes do not become the runtime scene.
+**Play** runs the game in the scene view ([below](#playing)), with the game configuration that the Game tab names. **Use Configuration** only checks that file.
 
 `imhotep-editor --scene <file.yaml>` opens that scene at the start.
+
+### Playing
+
+![VaporQube running in the scene view, with a sun that was moved and not saved](images/play-in-editor.png)
+
+| Do | With | Or |
+|---|---|---|
+| Play the open scene in the scene view | **Play**, in the menu bar | Ctrl/Cmd+P |
+| Stop, and see the scene as it was | **Stop** | Ctrl/Cmd+P |
+| Pause everything, and go on | **Pause**, **Go on** | Ctrl/Cmd+Shift+P |
+| Go on for one tick | **Step** | Ctrl/Cmd+Alt+P |
+| Play in a window of its own | Tools > Play in its own window, or the Game tab | |
+
+- The game gets the scene, shaders and UI pages as they are in the editor. Nothing has to be saved first, and Play saves nothing.
+- The game has the keyboard until you click outside of it, and Esc goes to it too. The line over the game says who has the keyboard. The keys in the table are always the editor's.
+- The picture is what a player sees, at the size of the game's window, scaled to fit the view.
+- You can go on editing. The changes show the next time you press Play.
+- **Pause** stops the whole game, menus included. That is apart from a pause that the game makes itself. Keys and clicks wait for the next tick.
+- The first error of a script shows over the game. The rest is in the output file that the Game tab names. If the game crashes or hangs, the editor and its unsaved changes stay.
+- Playing works on macOS and Linux.
+
+How it works: the game is a process of its own, so it has its own Lua state, objects and graphics, and can't harm the editor. `PlaySession` starts it, with the unsaved text in a file (`--drafts`, read by `SourceText`). In the scene view, `ViewLink` joins the two: finished pictures go through shared memory, and input, pauses and errors through a pair of sockets. `EditorHost` is the game's side of it. It takes the place of the window (`WindowHost`), so games and the rest of the engine don't notice. `GameView` is the editor's side. The game draws one picture for each frame of the editor, and ends when the editor is gone. [Flow](diagrams/editor-play-flow.mmd).
 
 ### Games in their own folder
 
@@ -134,7 +156,7 @@ The inspector's Effects tab (also Tools > Screen effects) lists what happens to 
 - Click a line to see what its words mean. The notes come from `res/shaders/words.yaml`.
 - Type, and the picture follows a moment later. While a line has a mistake, the picture stays as the last version that worked, and the line says what is wrong. Click the mistake below the code to go there.
 - A new [setting](API_CONTRACTS.md#screen-effects) gets its slider as soon as its line is complete.
-- Until you save, only this editor sees the change. **Save** (Ctrl/Cmd+S with the cursor in the code) writes the shader file, which changes the effect in every scene that has it. Play and closing the editor ask you to save first.
+- Until you save, only this editor sees the change. **Save** (Ctrl/Cmd+S with the cursor in the code) writes the shader file, which changes the effect in every scene that has it. Closing the editor asks you to save first.
 - Undo and redo work on the code while the cursor is in it, and on the scene otherwise. Ctrl/Cmd+/ switches lines off and on.
 - Hold Ctrl/Cmd and drag a number sideways to turn it.
 - **Open in my code editor** saves the file and opens it in Visual Studio Code, or in the system's text editor without it. For another one, set the environment variable `IMHOTEP_CODE_EDITOR` to its command. macOS and Linux only.
@@ -152,7 +174,7 @@ View > UI pages shows the pages of the game: menus, score panels, everything mad
 - On the right are the page's values. **What shows** has those that decide which parts are there, **Values** has the others. They change only the picture, never a file.
 - Under the page is the same code panel as for [effects](#shader-panel), with the tabs **HTML**, **CSS** and **State** (the Lua file). Type, and the page follows a moment later.
 - While the code is unfinished, such as with a missing end tag, the page stays as it last was, and the mistake shows at its line.
-- **Save** (Ctrl/Cmd+S) writes all of the page's changed files. Undo and redo work on the code. Until you save, the files stay as they are. Play and closing the editor ask you to save first.
+- **Save** (Ctrl/Cmd+S) writes all of the page's changed files. Undo and redo work on the code. Until you save, the files stay as they are. Closing the editor asks you to save first.
 - **New page** makes a page with a style and a state file. To show it in a game, name it in the game's configuration.
 
 Buttons in the picture don't run. The state file is loaded for its values, and its `computed` functions run; what needs a running game is empty here.
@@ -224,7 +246,8 @@ The UI pages view draws the scene there too, behind the page, without the outlin
 - `src/editor/PictureSettings.cpp` — turns an object's picture into controls and back.
 - `src/editor/EffectSettings.cpp` — reads effect shaders' settings. `SettingControl.cpp` has what it shares with scripts.
 - `src/editor/SelectionOutline.cpp` and `res/shaders/SelectionMask.shader`, `SelectionOutline.shader` — selection outline.
-- `src/editor/SceneDocument.cpp`, `SceneSession.cpp`, and `PlaySession.cpp` — scene files, edits, and owned game process.
+- `src/editor/SceneDocument.cpp` and `SceneSession.cpp` — scene files and edits.
+- `src/editor/EditorPlay.cpp`, `PlaySession.cpp` and `GameView.cpp` — playing: the buttons and keys, the process of the game, and its picture and input. `src/controllers/EditorHost.cpp` is the part in the game, `src/util/ViewLink.cpp` the connection.
 - `res/ui/editor.html`, `res/ui/styles/editor.css`, and `res/ui/state/editor.lua` — editor interface.
 - `res/conf/editor_settings.yaml` — editor configuration.
 
