@@ -3,6 +3,7 @@
 
 #include "controllers/Game.h"
 #include "controllers/WindowHost.h"
+#include "systems/LiveValues.h"
 #include "util/Logger.h"
 #include "util/ViewLink.h"
 
@@ -11,6 +12,7 @@
 #include <deque>
 #include <memory>
 #include <string>
+#include <vector>
 
 /**
  * @brief Draws into a picture that the editor shows, plays the input that the editor sends, and lets it pause the game
@@ -43,6 +45,8 @@ private:
     void Receive();
     void ResizePicture();
     void Play(WindowManager &window, const ViewMessage &message);
+    /// Tells the editor what changed in the object it watches.
+    void Report();
 
     ViewLink m_link;
     glm::ivec2 m_size{1};
@@ -59,4 +63,12 @@ private:
     bool m_redraw = false; ///< The picture is out of date while paused
     int m_ticks = 0;       ///< Still to go while paused
     bool m_ticking = false;
+
+    std::string m_watched;       ///< Object whose values the editor shows, or empty
+    int m_watch = 0;             ///< The editor's number for it
+    LiveValues::List m_reported; ///< What the editor knows
+    bool m_reportedGone = false;
+    bool m_reportNow = false;
+    int m_untilReport = 0;       ///< Pictures
+    std::vector<std::string> m_changes; ///< Values to set before the next tick, as in ViewMessage
 };

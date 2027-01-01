@@ -124,7 +124,30 @@ void Editor::UpdatePlay()
             m_playProblem = m_playSession.GetStatus() + (reason.empty() ? "" : "\n" + reason);
         }
     }
+    UpdateLiveValues();
     ShowPlay();
+}
+
+void Editor::UpdateLiveValues()
+{
+    const bool live = IsObjectLive();
+    const auto object = m_authoredEntities.find(m_selectedEntityId);
+    m_gameView.Watch(live && object != m_authoredEntities.end() ? object->second : "");
+    if (live != m_objectLive)
+    {
+        m_objectLive = live;
+        if (m_focusedInputField == "data.controls.text" || m_focusedInputField == "data.objectName")
+        {
+            // What is being typed was for the other one: the scene, or the game.
+            m_reactiveUI->DispatchEvent("click", "focusInput('')", {});
+        }
+        m_gameView.TakeNews();
+        live ? UpdateControls() : RestartControls();
+    }
+    else if (m_gameView.TakeNews() && live)
+    {
+        UpdateControls();
+    }
 }
 
 void Editor::ShowPlay()
@@ -163,6 +186,7 @@ void Editor::ShowPlay()
     show("selectedConfig", m_playSession.GetConfigPath());
     show("inView", m_gameView.IsOpen());
     show("paused", m_gameView.IsPaused());
+    show("live", m_objectLive);
     show("note", note);
     show("problem", problem);
 }

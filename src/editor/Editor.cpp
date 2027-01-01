@@ -3,6 +3,7 @@
 #include "editor/PictureSettings.h"
 #include "editor/Editor.h"
 #include "editor/LightSettings.h"
+#include "editor/LiveSettings.h"
 #include "util/ShaderMistakes.h"
 #include "util/Logger.h"
 #include "util/ConfigLoader.h"
@@ -1314,6 +1315,7 @@ bool Editor::HandleScroll(const InputEvent &event)
     const float inspector = std::min(state->GetValue("data.layout.inspectorWidth").as<float>(),
                                      state->GetValue("data.layout.maxPanelWidth").as<float>());
     if ((IsUIViewOpen() || IsEffectsTabOpen() || IsLightTabOpen() ||
+         IsObjectLive() ||
          (IsSceneViewOpen() && state->GetValue("data.scene.assignmentMode").as<std::string>() == "settings")) &&
         m_cursor.x >= m_windowManager->GetSize().x - inspector)
     {
@@ -3216,6 +3218,10 @@ std::vector<EditorSetting> Editor::GetShownSettings()
     {
         return {};
     }
+    if (IsObjectLive())
+    {
+        return LiveSettings::Get(m_gameView.GetValues(), m_scriptPreview.GetControls(object->second), m_gameView.GetChanged());
+    }
     std::vector<EditorSetting> settings = PictureSettings::Get(m_sceneSession.GetComponent(object->second, "Sprite"));
     const auto ofScript = m_scriptPreview.GetSettings(object->second);
     settings.insert(settings.end(), ofScript.begin(), ofScript.end());
@@ -3254,6 +3260,13 @@ void Editor::UpdateControls()
     {
         owner = object->second;
         problem = m_scriptPreview.GetError(owner);
+        if (IsObjectLive())
+        {
+            // The values come in all the time, also while one types and reads what is wrong with it.
+            const bool types = m_focusedInputField == "data.controls.text";
+            problem = types ? state->GetValue("data.controls.error").as<std::string>()
+                            : m_gameView.IsGone() && m_gameView.HasPicture() ? "The game doesn't have this object right now." : "";
+        }
     }
 
     sol::state &lua = ScriptManager::GetInstance().GetLuaState();
@@ -3308,6 +3321,7 @@ void Editor::UpdateControls()
             row["pick"] = ShowColorPick({control, value, across, authored});
             break;
         case SettingControl::Kind::Text:
+        case SettingControl::Kind::Number:
             row["kind"] = "text";
             break;
         }
@@ -3320,6 +3334,16 @@ void Editor::UpdateControls()
         m_controlsOwner = owner;
         CallUIMethod("startControls");
     }
+    CallUIMethod("refreshControls");
+}
+
+void Editor::RestartControls()
+{
+    auto state = m_reactiveUI->GetLuaState();
+    const auto group = state->GetValue("data.controls.group").as<std::string>();
+    m_controlsOwner.clear();
+    UpdateControls();
+    state->SetValue("data.controls.group", group);
     CallUIMethod("refreshControls");
 }
 
@@ -3367,6 +3391,12 @@ bool Editor::SetControl(const std::string &key, const std::optional<std::string>
         UpdateSceneStatus();
         UpdateControls();
         return set;
+    }
+    if (IsObjectLive())
+    {
+        value ? m_gameView.SetValue(key, *value) : m_gameView.ResetValue(key);
+        UpdateControls();
+        return true;
     }
     if (PictureSettings::IsKey(key))
     {

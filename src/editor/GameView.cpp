@@ -28,6 +28,11 @@ void GameView::Close()
     m_open = m_focused = m_paused = false;
     m_keys.clear();
     m_buttons.clear();
+    m_watched.clear();
+    m_values.clear();
+    m_changed.clear();
+    m_gone = false;
+    m_news = true;
     glDeleteFramebuffers(1, &m_framebuffer);
     glDeleteTextures(1, &m_texture);
     m_framebuffer = m_texture = 0;
@@ -58,6 +63,25 @@ void GameView::Update(float pixelRatio, const std::function<bool(const std::stri
         if (message.type == Type::Error)
         {
             m_firstError = m_errors++ == 0 ? message.text : m_firstError;
+        }
+        else if (message.code == m_watch && message.type == Type::Value)
+        {
+            const std::string text = message.text;
+            const size_t middle = text.find('=');
+            m_values[text.substr(0, middle)] = {text.substr(middle + 1), static_cast<LiveValue::Kind>(message.action)};
+            m_gone = false;
+            m_news = true;
+        }
+        else if (message.code == m_watch && message.type == Type::Gone)
+        {
+            const std::string key = message.text;
+            m_gone = key.empty();
+            if (m_gone)
+            {
+                m_values.clear();
+            }
+            m_values.erase(key);
+            m_news = true;
         }
     }
     if (pixelRatio != m_ratio) // The editor is on another display now.
@@ -229,4 +253,51 @@ void GameView::Tick()
     SetPaused(true);
     // Without a game this goes nowhere.
     m_link.Send(ViewMessage(Type::Tick));
+}
+
+void GameView::Watch(const std::string &object)
+{
+    if (!m_open || object == m_watched)
+    {
+        return;
+    }
+    m_watched = object;
+    m_values.clear();
+    m_gone = false;
+    m_news = true;
+    ViewMessage message(Type::Watch, object);
+    message.code = ++m_watch;
+    m_link.Send(message);
+}
+
+void GameView::SetValue(const std::string &key, const std::string &text)
+{
+    const auto value = m_values.find(key);
+    const std::string change = key + "=" + text;
+    if (value == m_values.end() || change.size() > ViewMessage::MaxText)
+    {
+        return;
+    }
+    m_changed[m_watched].emplace(key, value->second.text); // Keeps the first one.
+    value->second.text = text;
+    m_news = true;
+    m_link.Send(ViewMessage(Type::SetValue, change));
+}
+
+const std::map<std::string, std::string> &GameView::GetChanged() const
+{
+    static const std::map<std::string, std::string> none;
+    const auto changed = m_changed.find(m_watched);
+    return changed == m_changed.end() ? none : changed->second;
+}
+
+void GameView::ResetValue(const std::string &key)
+{
+    const auto before = GetChanged().find(key);
+    if (before != GetChanged().end())
+    {
+        const std::string text = before->second;
+        SetValue(key, text);
+        m_changed[m_watched].erase(key);
+    }
 }

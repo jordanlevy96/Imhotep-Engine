@@ -27,10 +27,21 @@ The Scene view can create, open, and save scene YAML. It supports adding, renami
 - The game gets the scene, shaders and UI pages as they are in the editor. Nothing has to be saved first, and Play saves nothing.
 - The game has the keyboard until you click outside of it, and Esc goes to it too. The line over the game says who has the keyboard. The keys in the table are always the editor's.
 - The picture is what a player sees, at the size of the game's window, scaled to fit the view.
-- You can go on editing. The changes show the next time you press Play.
+- The selected object shows [its values in the game](#values-while-playing). Everything else that you edit, such as the light, effects and code, shows the next time you press Play.
 - **Pause** stops the whole game, menus included. That is apart from a pause that the game makes itself. Keys and clicks wait for the next tick.
 - The first error of a script shows over the game. The rest is in the output file that the Game tab names. If the game crashes or hangs, the editor and its unsaved changes stay.
 - Playing works on macOS and Linux.
+
+#### Values while playing
+
+![The sun of VaporQube, moved and made larger while the game plays](images/live-values.png)
+
+While a game plays in the scene view, the inspector's Object tab shows the selected object as it is in the game, about ten times a second. Change a value and the game follows, also while it is paused.
+
+- First come the [settings](#script-settings) that its script offers, with the same sliders and buttons. **Place** has its position, rotation and scale. **Script's values** has every other number, text and switch of its Lua table, and of the tables in that, except for names that start with `_`.
+- **Reset** puts back what a value was before you changed it. **Stop** brings back the scene's values: nothing here goes into the scene.
+- A script sees a new value when it reads the field again. A script with `editorPreview = true` also gets its `ready()` called again, as in the editor. One that reads a setting only at its start, in any other `ready()`, doesn't notice.
+- Only objects of the scene can be selected, not those that scripts make. Texts of more than about 200 letters are left out.
 
 How it works: the game is a process of its own, so it has its own Lua state, objects and graphics, and can't harm the editor. `PlaySession` starts it, with the unsaved text in a file (`--drafts`, read by `SourceText`). In the scene view, `ViewLink` joins the two: finished pictures go through shared memory, and input, pauses and errors through a pair of sockets. `EditorHost` is the game's side of it. It takes the place of the window (`WindowHost`), so games and the rest of the engine don't notice. `GameView` is the editor's side. The game draws one picture for each frame of the editor, and ends when the editor is gone. [Flow](diagrams/editor-play-flow.mmd).
 
@@ -239,6 +250,7 @@ The UI pages view draws the scene there too, behind the page, without the outlin
 - `src/editor/TransformGizmo.cpp` — the selected object's arrows and rings, and what dragging them does.
 - `src/editor/ScreenLines.cpp` and `res/shaders/ScreenLines.shader` — lines over the scene view.
 - `src/editor/ScriptPreview.cpp` — reads scripts' settings and runs the previews.
+- `src/editor/LiveSettings.cpp` — turns an object's values in the game into controls. `src/systems/LiveValues.cpp` reads and changes them in the game.
 - `src/editor/LightSettings.cpp` — turns the scene's light into controls and back.
 - `src/editor/CodePanel.cpp` — the code under the picture, for effects and UI pages: open files, unsaved code, changes from other programs. `CodeBox.cpp` is the box to type in, and `CodeLanguage.cpp` has the colors, comments and notes of each kind of file. Unsaved code reaches the engine through `SourceText`, and `ShaderMistakes` finds the lines in what graphics drivers say.
 - `src/editor/EditorUIView.cpp` — the UI pages view. `UIPage.cpp` is the page without a window: its HTML, screens and values. `PageSource.cpp` reads the code for its parts and its mistakes.

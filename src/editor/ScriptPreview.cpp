@@ -328,17 +328,7 @@ std::vector<ScriptPreview::Setting> ScriptPreview::GetSettings(const std::string
     }
     const sol::table &script = found->second.table;
 
-    // A script whose values depend on more than its fields says what it uses with settings().
-    sol::table values = script;
-    const sol::object method = script["settings"];
-    if (method.get_type() == sol::type::function)
-    {
-        const auto result = method.as<sol::protected_function>()(script);
-        if (result.valid() && result.get_type() == sol::type::table)
-        {
-            values = result.get<sol::table>();
-        }
-    }
+    const sol::table values = ScriptFields::GetUsed(script);
     const sol::table authored = script["__sceneFields"];
     for (const auto &control : found->second.controls)
     {
@@ -348,6 +338,12 @@ std::vector<ScriptPreview::Setting> ScriptPreview::GetSettings(const std::string
                                        authored.get_or(control.key, false)));
     }
     return settings;
+}
+
+std::vector<SettingControl> ScriptPreview::GetControls(const std::string &object) const
+{
+    const auto found = m_scripts.find(object);
+    return found == m_scripts.end() ? std::vector<SettingControl>() : found->second.controls;
 }
 
 std::string ScriptPreview::GetError(const std::string &object) const

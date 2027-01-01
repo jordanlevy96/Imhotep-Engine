@@ -24,9 +24,13 @@ struct ViewMessage
         Cursor, ///< x, y in window units, as in the next two
         MouseButton, ///< code: MouseButtons; action, mods
         Scroll,      ///< x, y: how far
+        Watch,       ///< text: an object whose values the editor wants from now on, or none; code: the editor's number for this
+        SetValue,    ///< text: "key=value" for the watched object
 
         // From the game to the editor
-        Error ///< text: an error that the game logged
+        Error, ///< text: an error that the game logged
+        Value, ///< text: "key=value" of the watched object; action: LiveValue::Kind; code: as in Watch
+        Gone   ///< The game has no such object, or no such value any more; text: the key, or nothing for the object; code: as in Watch
     };
 
     Type type = Type::Next;
@@ -37,6 +41,8 @@ struct ViewMessage
     float y = 0.0f;
     float z = 0.0f;
     char text[228] = {}; ///< Ends in a zero
+
+    static constexpr size_t MaxText = sizeof(text) - 1; ///< The longest text that arrives whole
 
     ViewMessage() = default;
     explicit ViewMessage(Type kind) : type(kind) {}

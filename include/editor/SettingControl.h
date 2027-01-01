@@ -18,7 +18,8 @@ struct SettingControl
         Slider, ///< A number between min and max
         Choice, ///< One of options
         Color,  ///< As CSS writes it (ColorText), with a picker
-        Text    ///< Typed
+        Text,   ///< Typed
+        Number  ///< Typed, and a number
     };
 
     Kind kind = Kind::Text;

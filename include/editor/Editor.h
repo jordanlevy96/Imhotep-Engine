@@ -218,11 +218,16 @@ private:
     /// Runs every frame, before drawing.
     void UpdatePlay();
     void ShowPlay();
+    /// The inspector shows an object as it is in the game that plays. What one changes there is gone after Stop.
+    bool IsObjectLive() const { return m_gameView.IsOpen() && IsObjectShown(); }
+    /// Follows the selected object in the game. Runs every frame.
+    void UpdateLiveValues();
     /// The game takes the place of the scene in the view.
     bool IsGameShown() const { return m_gameView.HasPicture() && IsSceneViewOpen(); }
     /// A place in the window as one in the game's picture, from 0 to 1. Outside of the picture it is outside of that.
     glm::vec2 InGame(const glm::vec2 &at) const;
     GameView m_gameView;
+    bool m_objectLive = false; ///< What IsObjectLive() was in the last frame
     std::string m_playProblem; ///< Why the last game ended, if that wasn't on purpose. Until the user puts it away.
 
     /// The game's window in framebuffer pixels, which a game's page takes for CSS pixels
@@ -253,6 +258,8 @@ private:
     bool SetPictureControl(const std::string &key, const std::optional<std::string> &value);
     /// Lists the settings the inspector shows: those of the light, of the selected effect, or of the selected object's script.
     void UpdateControls();
+    /// The same when the selected object has other settings than before. The group that shows stays if it still can.
+    void RestartControls();
     std::vector<EditorSetting> GetShownSettings();
     /// The inspector shows the scene's effects, not an object.
     bool IsEffectsTabOpen() const { return GetInspectorTab() == "effects"; }

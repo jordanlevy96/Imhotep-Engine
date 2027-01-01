@@ -45,6 +45,9 @@ public:
     /// The settings of an object's script, empty when it offers none.
     std::vector<Setting> GetSettings(const std::string &object) const;
 
+    /// What an object's script offers, without values. Empty when it offers nothing.
+    std::vector<SettingControl> GetControls(const std::string &object) const;
+
     /// Why an object's preview failed, or empty.
     std::string GetError(const std::string &object) const;
 

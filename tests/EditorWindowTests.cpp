@@ -2945,5 +2945,78 @@ TEST_CASE_FIXTURE(PlayingEditor, "A new scene without a file plays")
     CHECK_FALSE(std::filesystem::exists(game / "scenes/not-saved-yet.yaml"));
 }
 
+TEST_CASE("The values of an object show while the game plays, and changing them changes only the game")
+{
+    PlayingEditor playing("  if self.degreesPerTick ~= seen then seen = self.degreesPerTick log_info('turns by ' .. seen) end");
+    const auto number = [&](const std::string &key) { return std::atof(playing.Setting(key).c_str()); };
+    const auto type = [&](const std::string &key, const std::string &text)
+    {
+        playing.Click("editControl(\"" + key + "\")");
+        for (size_t i = playing.Setting(key).size(); i > 0; --i)
+        {
+            playing.Key("BACKSPACE");
+        }
+        playing.Type(text);
+        playing.Key("ENTER");
+    };
+    playing.Select("Spinner");
+    const std::string before = playing.Picture();
+    playing.StartPlaying();
+    REQUIRE(playing.Await([&] { return number("script.degreesPerTick") == 1.0; }));
+    CHECK(playing.Get<bool>("data.play.live"));
+    CHECK_MESSAGE(playing.Setting("degreesPerTick") == "", "the scene's own value isn't there to be changed by mistake");
+    const double turned = number("transform.rotation.y");
+    CHECK(playing.Await([&] { return number("transform.rotation.y") != turned; }));
+
+    playing.Drag("script.degreesPerTick", 0.2f, 0.8f);
+    CHECK(number("script.degreesPerTick") == 4.0);
+    CHECK(playing.Await([&] { return playing.Log().find("turns by 4") != std::string::npos; }));
+
+    // While it is paused, the picture still follows.
+    playing.Key("P", InputMods::Control | InputMods::Shift);
+    playing.Pass(300);
+    const std::string paused = playing.Picture();
+    playing.Click("showControlGroup(\"Place\")");
+    type("transform.pos.y", "2");
+    CHECK(playing.Await([&] { return playing.Picture() != paused; }));
+    CHECK(number("transform.pos.y") == 2.0);
+    type("transform.pos.y", "up");
+    playing.Pass(300);
+    CHECK(playing.Get<std::string>("data.controls.error") == "Position Y needs a number.");
+    playing.Key("ESCAPE");
+    playing.Click("resetControl(\"transform.pos.y\")");
+    playing.Pass(300);
+    CHECK(number("transform.pos.y") == doctest::Approx(-0.4));
+    CHECK_FALSE(playing.Has("resetControl(\"transform.pos.y\")"));
+
+    playing.Select("Cube");
+    CHECK(playing.Await([&] { return number("transform.pos.x") == -3.5; }));
+    CHECK(playing.Setting("script.degreesPerTick") == "");
+    playing.Select("Spinner");
+    CHECK(playing.Await([&] { return number("script.degreesPerTick") == 4.0; }));
+    CHECK_MESSAGE(playing.Has("showControlGroup(\"Settings\")"), "its own settings are still the first group");
+
+    playing.Click("stopPlay");
+    CHECK_FALSE(playing.Get<bool>("data.play.live"));
+    CHECK(number("degreesPerTick") == 1.0);
+    CHECK(playing.Setting("script.degreesPerTick") == "");
+    CHECK_MESSAGE(playing.Get<std::string>("data.scene.assignmentMode") == "settings", "the scene's settings of what was selected last");
+    CHECK(playing.Has("grabControl(\"degreesPerTick\")", "mousedown"));
+    CHECK_FALSE(playing.Get<bool>("data.scene.dirty"));
+    CHECK_MESSAGE(playing.Picture() == before, "the scene is back");
+    CHECK(ReadFile(playing.scene) == playing.sceneText);
+}
+
+TEST_CASE("An object that the game destroys says so in the inspector")
+{
+    PlayingEditor playing("  if ticks == 30 then DestroyEntity(GetEntityByName('Cube')) end");
+    playing.Select("Cube");
+    playing.StartPlaying();
+    CHECK(playing.Await([&] { return playing.Get<std::string>("data.controls.error").find("doesn't have this object") != std::string::npos; }));
+    CHECK(playing.Setting("transform.pos.x") == "");
+    playing.Click("stopPlay");
+    CHECK(playing.Get<std::string>("data.controls.error") == "");
+}
+
 TEST_SUITE_END();
 #endif

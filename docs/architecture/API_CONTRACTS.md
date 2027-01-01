@@ -319,6 +319,7 @@ SkyBackground = {
 
 - `key` is the field. `label`, `hint` and `group` are optional. Each group is a button above the settings.
 - The editor runs the file by itself, with only Lua's basic functions, to read the list. A script that needs its game to load has no settings in the editor.
+- While the game [plays in the editor](EDITOR.md#values-while-playing), the same settings change the running game. Read a field where you use it, in `process()` for example, and the game follows.
 - `editorPreview` shows what the script makes in the editor's scene view; see [Script previews](#script-previews).
 - If the values in use come from more than the script's own fields, a `settings()` method can return them, as `TiledBackground.lua` does for its looks.
 
