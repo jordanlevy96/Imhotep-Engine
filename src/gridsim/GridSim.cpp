@@ -418,10 +418,7 @@ namespace imhotep::gridsim
         {
             return Wants(target, item);
         };
-        // Distances on this tile. ItemsIn() draws the same, with half an item more at the start of a line.
-        const std::uint32_t place = m_pieces[belt].place;
-        const int near = DistanceOf(line, place, TileUnits) + 1;
-        const int far = place == 0 ? line.belt.Length() : DistanceOf(line, place, 0);
+        const auto [near, far] = PartOn(m_pieces[belt]);
         const BeltLine::Found next = line.belt.FindItem(near - 1, wanted);
         if (next.found && next.distance <= far)
         {
@@ -808,6 +805,12 @@ namespace imhotep::gridsim
         return Progress(miner.doneAt, TypeOf(id).mineSteps);
     }
 
+    bool GridSim::IsBeltRunning(TilePos at) const
+    {
+        const PieceID id = m_tiles.Get(at);
+        return IsBelt(id) && !m_lines[m_pieces[id].part].belt.StandsStill(PartOn(m_pieces[id]));
+    }
+
     void GridSim::ItemsIn(TilePos northWest, TilePos southEast, std::vector<BeltItem> &items) const
     {
         std::vector<std::uint32_t> lines;
@@ -877,6 +880,14 @@ namespace imhotep::gridsim
     int GridSim::DistanceOf(const Line &line, std::uint32_t place, int along)
     {
         return line.belt.Length() - EndMargin - static_cast<int>(place) * TileUnits - along;
+    }
+
+    BeltLine::Stretch GridSim::PartOn(const Piece &belt) const
+    {
+        const Line &line = m_lines[belt.part];
+        // Half an item more at the start of a line
+        const int far = belt.place == 0 ? line.belt.Length() : DistanceOf(line, belt.place, 0);
+        return {DistanceOf(line, belt.place, TileUnits) + 1, far};
     }
 
     void GridSim::AddUp(std::vector<ItemStack> &stacks, ItemID item, std::uint32_t count)
