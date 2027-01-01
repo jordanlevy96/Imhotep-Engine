@@ -18,7 +18,7 @@ struct SceneProblem
     int line = 0;        ///< 1-based line in file, or 0 if unknown
     std::string object;  ///< Object it belongs to; empty for scene-level problems
     std::string message;
-    std::string file;    ///< Resource-relative Lua file it is in; empty for the scene file itself
+    std::string file;    ///< Resource-relative Lua or data table file it is in; empty for the scene file itself
 };
 
 /** Edits authored scene data without executing runtime scripts. */

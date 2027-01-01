@@ -227,6 +227,11 @@ private:
     int m_frameCount = 0;
     double m_currentFPS = 0.0;
 
+    /// Reads and checks the game's data tables. False, with every mistake in the log, if there are any.
+    bool LoadDataTables();
+    ResourceFolders m_tableResources;
+    std::string m_tablesPath; ///< Empty: no tables
+
     // Resource path (set by PathResolver, valid for dev/bundle/installed modes)
     std::string m_resourcePath = "../res/";
 

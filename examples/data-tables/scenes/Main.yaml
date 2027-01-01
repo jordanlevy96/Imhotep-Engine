@@ -1,0 +1,27 @@
+# Everything on the shelf comes from tables/things.yaml, by scripts/Shelf.lua.
+name: "Main"
+
+camera:
+  position: { x: 0, y: 12, z: 8 }
+  yaw: 90
+  pitch: -57
+  viewHeight: 7
+
+environment:
+  sun:
+    direction: { x: 0.5, y: -0.8, z: -0.3 }
+
+scene:
+  objects:
+    - name: "Floor"
+      components:
+        - type: "Sprite"
+          picture: "textures/placeholders/floor.png"
+          facing: "ground"
+          layer: -1
+
+    - name: "Shelf"
+      components:
+        - type: "LuaScript"
+          script: "scripts/Shelf.lua"
+          space: 2.4

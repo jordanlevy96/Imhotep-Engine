@@ -1,0 +1,16 @@
+# A game whose content is in data tables: tables/. From build/:
+#   ./imhotep --game ../examples/data-tables
+#   ./imhotep-editor --game ../examples/data-tables
+# docs/architecture/DATA_TABLES.md explains them.
+game:
+  appName: Data tables
+  logPath: data-tables.log
+  scenePath: scenes/Main.yaml
+  htmlPath: ui/templates/list.html
+  cssPath: ui/styles/list.css
+  luaStatePath: ui/state/list.lua
+  templateName: List
+
+window:
+  windowWidth: 1000
+  windowHeight: 600
