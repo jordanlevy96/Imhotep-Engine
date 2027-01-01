@@ -1,6 +1,7 @@
 /** @file GameView.h The game that plays in the editor: its picture, its input and its clock. The editor's side. */
 #pragma once
 
+#include "systems/LiveValues.h"
 #include "util/InputEvent.h"
 #include "util/ViewLink.h"
 
@@ -8,8 +9,10 @@
 #include <glm/glm.hpp>
 
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
+#include <utility>
 
 /**
  * @brief Shows what a game draws, and gives it the mouse and the keyboard
@@ -70,6 +73,22 @@ public:
     bool IsPaused() const { return m_paused; }
     void Tick(); ///< Goes on for one tick, and pauses first if it has to
 
+    // --- An object's values ---
+    /// Gets the values of this object from now on, or of none. Cheap when it is the one already.
+    void Watch(const std::string &object);
+    /// What the game said last. Empty until it answers.
+    const LiveValues::List &GetValues() const { return m_values; }
+    /// The game has no object of that name.
+    bool IsGone() const { return m_gone; }
+    /// Changes a value of the object in the game. GetValues() has it at once, and the game corrects that if it refuses.
+    void SetValue(const std::string &key, const std::string &text);
+    /// The values that were changed here, as they were before. They are the object's own again after Close().
+    const std::map<std::string, std::string> &GetChanged() const;
+    /// Puts a changed value back.
+    void ResetValue(const std::string &key);
+    /// Whether the values are others than at the last call
+    bool TakeNews() { return std::exchange(m_news, false); }
+
     /// The errors that the game has logged, each once
     int GetErrorCount() const { return m_errors; }
     const std::string &GetFirstError() const { return m_firstError; } ///< Others often follow from it.
@@ -86,6 +105,13 @@ private:
     std::set<std::string> m_keys; ///< Down in the game
     std::set<int> m_buttons;
     glm::vec2 m_mouse{0.0f}; ///< In the game's window
+    std::string m_watched;
+    int m_watch = 0; ///< Counts up with each one, so that late words about another object don't count
+    LiveValues::List m_values;
+    bool m_gone = false;
+    bool m_news = false;
+    std::map<std::string, std::map<std::string, std::string>> m_changed; ///< For each object: GetChanged()
+
     int m_errors = 0;
     std::string m_firstError;
 

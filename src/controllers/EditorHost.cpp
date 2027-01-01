@@ -129,6 +129,17 @@ void EditorHost::Receive()
         case ViewMessage::Type::Close:
             m_closed = true;
             break;
+        case ViewMessage::Type::Watch:
+            m_watched = message.text;
+            m_watch = message.code;
+            m_changes.clear();
+            m_reported.clear();
+            m_reportedGone = false;
+            m_reportNow = true;
+            break;
+        case ViewMessage::Type::SetValue:
+            m_changes.emplace_back(message.text);
+            break;
         default:
             // The mouse can move a lot while the game is paused, and only its last place counts then.
             if (message.type == ViewMessage::Type::Cursor && !m_input.empty() &&
@@ -156,9 +167,22 @@ void EditorHost::Poll(WindowManager &window)
         ResizePicture();
         window.SendResize(m_size);
     }
+    for (const std::string &change : m_changes)
+    {
+        const size_t middle = change.find('=');
+        const std::string key = change.substr(0, middle);
+        LiveValues::Set(m_watched, key, middle == std::string::npos ? "" : change.substr(middle + 1));
+        m_reported.erase(key); // The editor hears what it is now, also if that is what it was.
+        m_reportNow = m_redraw = true;
+    }
+    m_changes.clear();
+    if (m_reportNow)
+    {
+        Report();
+    }
     if (m_paused && !m_ticking)
     {
-        return; // The next tick gets it.
+        return; // The next tick gets the input.
     }
     // A quick tap arrives as a press and a release together. Scripts that ask whether a key is down must see it
     // for a frame, so the release waits.
@@ -212,8 +236,60 @@ void EditorHost::Play(WindowManager &window, const ViewMessage &message)
     }
 }
 
+void EditorHost::Report()
+{
+    constexpr int pictures = 6; // About ten times a second. Faster, nobody can read it.
+    m_untilReport = pictures;
+    m_reportNow = false;
+    if (m_watched.empty())
+    {
+        return;
+    }
+    const auto send = [this](ViewMessage message)
+    {
+        message.code = m_watch;
+        m_link.Send(message);
+    };
+    const auto values = LiveValues::Read(m_watched);
+    if (!values)
+    {
+        if (!m_reportedGone)
+        {
+            send(ViewMessage(ViewMessage::Type::Gone));
+        }
+        m_reported.clear();
+        m_reportedGone = true;
+        return;
+    }
+    m_reportedGone = false;
+    for (const auto &[key, value] : *values)
+    {
+        const auto known = m_reported.find(key);
+        const std::string text = key + "=" + value.text;
+        if ((known != m_reported.end() && known->second == value) || text.size() > ViewMessage::MaxText)
+        {
+            continue; // A part of a text would be wrong, so a long one isn't there.
+        }
+        ViewMessage message(ViewMessage::Type::Value, text);
+        message.action = static_cast<int>(value.kind);
+        send(message);
+    }
+    for (const auto &[key, value] : m_reported)
+    {
+        if (values->count(key) == 0)
+        {
+            send(ViewMessage(ViewMessage::Type::Gone, key));
+        }
+    }
+    m_reported = *values;
+}
+
 void EditorHost::Present()
 {
+    if (m_ticking || --m_untilReport <= 0)
+    {
+        Report();
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
     if (std::uint8_t *pixels = m_link.BeginPicture(m_size.x, m_size.y))
     {

@@ -37,21 +37,7 @@ namespace
 
 std::string SettingControl::TextOf(const sol::object &value)
 {
-    switch (value.get_type())
-    {
-    case sol::type::string:
-        return value.as<std::string>();
-    case sol::type::boolean:
-        return value.as<bool>() ? "true" : "false";
-    case sol::type::number:
-    {
-        char text[32];
-        std::snprintf(text, sizeof(text), "%.10g", value.as<double>());
-        return text;
-    }
-    default:
-        return "";
-    }
+    return ScriptFields::TextOf(value);
 }
 
 std::vector<SettingControl> SettingControl::ReadList(const sol::table &owner)
@@ -149,7 +135,7 @@ double SettingControl::Across(double value) const
 std::optional<std::string> SettingControl::FromTyping(const std::string &typed, const ResourceFolders &resources,
                                                      std::string &error) const
 {
-    if (kind == Kind::Slider)
+    if (kind == Kind::Slider || kind == Kind::Number)
     {
         const auto number = ToNumber(typed);
         if (!number)
@@ -157,7 +143,7 @@ std::optional<std::string> SettingControl::FromTyping(const std::string &typed, 
             error = label + " needs a number.";
             return std::nullopt;
         }
-        return Format(*number);
+        return kind == Kind::Number ? Trim(typed) : Format(*number);
     }
     if (kind == Kind::Color)
     {

@@ -17,6 +17,16 @@ namespace ScriptFields
     /// anything else becomes a string. "sunPos.y" sets field y of sunPos when the script has that table.
     void Set(sol::table script, const std::string &key, const std::string &text);
 
+    /// The same, and lists the field in __sceneFields as Apply() does
+    void SetAuthored(sol::table script, const std::string &key, const std::string &text);
+
+    /// The values that the script uses. Those depend on more than its fields if it has a settings() method, which
+    /// returns them. Without one, or if that fails, it is the script itself.
+    sol::table GetUsed(const sol::table &script);
+
+    /// A Lua number, boolean or string as scene files write it, and nothing for anything else
+    std::string TextOf(const sol::object &value);
+
     /// Sets every script field of the component, and lists them in the script's __sceneFields (name to true),
     /// so a script can tell what the scene asked for from its own defaults.
     void Apply(sol::table script, const YAML::Node &component);

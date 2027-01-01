@@ -8,7 +8,9 @@ flowchart TD
     runtime --> output[Output and errors in output.log]
     runtime -->|EditorHost: finished pictures, shared memory| view[GameView draws them in the scene view]
     view -->|keys, mouse, pause, step, next frame: sockets| runtime
-    runtime -->|errors: sockets| view
+    runtime -->|errors, values of the selected object: sockets| view
+    inspector[Inspector, Object tab] -->|which object, changed values: sockets| runtime
+    view --> inspector
     controls --> window[Or in its own window, without GameView]
     window --> config
     stop[Stop, or closing the editor] --> reap[TERM the game; bounded wait; KILL if needed; reap]

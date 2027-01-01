@@ -1,6 +1,7 @@
 /** @file ScriptFields.cpp Hands a LuaScript component's scene fields to its script. */
 #include "systems/ScriptFields.h"
 
+#include <cstdio>
 #include <utility>
 
 namespace
@@ -47,6 +48,49 @@ void ScriptFields::Set(sol::table script, const std::string &key, const std::str
         return;
     }
     owner[name] = text;
+}
+
+void ScriptFields::SetAuthored(sol::table script, const std::string &key, const std::string &text)
+{
+    Set(script, key, text);
+    if (script["__sceneFields"].get_type() != sol::type::table)
+    {
+        script["__sceneFields"] = sol::state_view(script.lua_state()).create_table();
+    }
+    script["__sceneFields"][key] = true;
+}
+
+sol::table ScriptFields::GetUsed(const sol::table &script)
+{
+    const sol::object method = script["settings"];
+    if (method.get_type() == sol::type::function)
+    {
+        const auto result = method.as<sol::protected_function>()(script);
+        if (result.valid() && result.get_type() == sol::type::table)
+        {
+            return result.get<sol::table>();
+        }
+    }
+    return script;
+}
+
+std::string ScriptFields::TextOf(const sol::object &value)
+{
+    switch (value.get_type())
+    {
+    case sol::type::string:
+        return value.as<std::string>();
+    case sol::type::boolean:
+        return value.as<bool>() ? "true" : "false";
+    case sol::type::number:
+    {
+        char text[32];
+        std::snprintf(text, sizeof(text), "%.10g", value.as<double>());
+        return text;
+    }
+    default:
+        return "";
+    }
 }
 
 void ScriptFields::Apply(sol::table script, const YAML::Node &component)

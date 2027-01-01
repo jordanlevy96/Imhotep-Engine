@@ -1257,10 +1257,11 @@
                     <div v-if="data.scene.error ~= ''" class="ui-editor-error">{{ data.scene.error }}</div>
                     <div class="hint">Press Enter to use it. A script that looks this object up by name needs the new name too.</div>
                 </div>
-                <div v-if="data.focusedField ~= 'data.objectName'" class="btn-row"><span class="btn" @click="editObjectName">Rename</span>
+                <div v-if="data.play.live" class="hint">As it is in the game now. Change a value and the game follows. Stop brings the scene's values back.</div>
+                <div v-if="data.focusedField ~= 'data.objectName' and not data.play.live" class="btn-row"><span class="btn" @click="editObjectName">Rename</span>
                     <span class="btn danger" @click="deleteObject">Delete</span></div>
 
-                <div class="inspector-section">
+                <div v-if="not data.play.live" class="inspector-section">
                     <div class="inspector-section-header">
                         <span class="inspector-section-title">Rendering and script</span>
                     </div>
@@ -1316,7 +1317,7 @@
                     </div>
                     </div>
                 </div>
-                <div v-if="data.scene.assignmentMode ~= 'settings'" class="inspector-section">
+                <div v-if="data.scene.assignmentMode ~= 'settings' and not data.play.live" class="inspector-section">
                     <div class="inspector-section-header">
                         <span class="inspector-section-title">Transform</span>
                     </div>
@@ -1379,7 +1380,7 @@
                 </div>
             </div>
             <!-- The same controls for an object's script, the light, an effect and the values of a UI page. -->
-            <div v-if="data.activeView == 'ui' or data.inspectorTab == 'light' or data.inspectorTab == 'effects' and data.effects.adding == '' or data.inspectorTab == 'object' and data.selectedEntityId ~= nil and data.scene.assignmentMode == 'settings'">
+            <div v-if="data.activeView == 'ui' or data.inspectorTab == 'light' or data.inspectorTab == 'effects' and data.effects.adding == '' or data.inspectorTab == 'object' and data.selectedEntityId ~= nil and (data.scene.assignmentMode == 'settings' or data.play.live)">
                 <div v-if="#data.controls.groups > 1" class="btn-row"><span v-for="group in data.controls.groups" class="btn" v-bind:class="group == data.controls.group and 'primary' or ''" @click="showControlGroup(group)">{{ group }}</span></div>
                 <div v-if="data.controls.error ~= ''" class="ui-editor-error">{{ data.controls.error }}</div>
                 <div v-if="data.controls.first > 0" class="hint control-more" @click="scrollControls(-1)">{{ data.controls.first }} more above</div>

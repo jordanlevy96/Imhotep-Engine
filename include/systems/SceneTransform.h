@@ -24,6 +24,9 @@ namespace SceneTransform
     /// A positive angle turns counterclockwise for someone the axis points at.
     glm::quat FromDegrees(const glm::vec3 &degrees);
 
+    /// Back from FromDegrees(). Of the angles that give the same rotation, those that turn least around X and Z.
+    glm::vec3 ToDegrees(const glm::quat &rotation);
+
     /// Puts what the block says into @p transform and leaves the rest as it is.
     /// @throws YAML::Exception for a value that isn't a number
     void Read(const YAML::Node &authored, Transform &transform);

@@ -85,6 +85,7 @@ return {
             running = false,
             inView = false,        -- the game runs in the scene view
             paused = false,
+            live = false,          -- the inspector shows the selected object's values in the game
             note = "",             -- over the game in the view
             problem = "",          -- an error in it, or why it ended
             status = "Play runs the scene as it is here, with the configuration above."
@@ -304,7 +305,7 @@ return {
                     table.insert(controls.groups, control.group)
                 end
             end
-            if not known[controls.group] then
+            if #controls.all > 0 and not known[controls.group] then -- A game that plays takes a moment to say what it has.
                 controls.group = controls.groups[1] or ""
                 controls.first = 0
             end

@@ -66,6 +66,7 @@ add_library(core SHARED
     "src/systems/ScreenEffects.cpp"
     "src/systems/SpritePlan.cpp"
     "src/systems/SpriteSystem.cpp"
+    "src/systems/LiveValues.cpp"
     "src/systems/ScriptFields.cpp"
     "src/systems/SceneTransform.cpp"
     "src/systems/SceneTarget.cpp"
@@ -384,6 +385,7 @@ set(IMHOTEP_EDITOR_SOURCES
     "src/editor/ElementStyle.cpp"
     "src/editor/GameView.cpp"
     "src/editor/LightSettings.cpp"
+    "src/editor/LiveSettings.cpp"
     "src/editor/PageCode.cpp"
     "src/editor/PageElements.cpp"
     "src/editor/PageSource.cpp"
@@ -678,6 +680,16 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-script-preview-tests PRIVATE imhotep_test_support core)
     target_compile_definitions(imhotep-script-preview-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME editor.script-preview COMMAND imhotep-script-preview-tests)
+
+    add_executable(imhotep-live-values-tests
+        "tests/LiveValuesTests.cpp"
+        "src/editor/ColorText.cpp"
+        "src/editor/LiveSettings.cpp"
+        "src/editor/SettingControl.cpp"
+        "src/editor/SceneDocument.cpp"
+    )
+    target_link_libraries(imhotep-live-values-tests PRIVATE imhotep_test_support core)
+    add_test(NAME editor.live-values COMMAND imhotep-live-values-tests)
 
     add_executable(imhotep-script-manager-shutdown-tests
         "tests/ScriptManagerShutdownTests.cpp"
