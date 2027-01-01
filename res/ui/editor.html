@@ -78,6 +78,18 @@
             color: #ffffff;
         }
 
+        .play-item {
+            padding: 2px 10px; /* With the border as high as the items without one */
+            border: 1px solid #434957;
+            margin-right: 6px;
+            color: #dfe2e8;
+        }
+
+        .stop-item {
+            border-color: #6b3a3a;
+            color: #f1a3a3;
+        }
+
         /*
          * Clicks go to the element with the highest z-index of its own, so everything
          * that can be clicked above the backdrop sets one.
@@ -243,6 +255,23 @@
             min-width: 0;
             min-height: 0;
         }
+
+        /* ---- The game in the view ---- */
+        .play-bar {
+            flex: 0 0 auto;
+            padding: 4px 10px;
+            background: #1d2026;
+            font-size: 0.82em;
+        }
+
+        .play-note { color: #a9afba; }
+
+        .play-problem {
+            color: #f28b82;
+            white-space: pre-wrap;
+        }
+
+        .play-close { float: right; }
 
         .viewport-host {
             flex: 1;
@@ -1000,6 +1029,10 @@
                 </div>
             </div>
             <div class="menu-right">
+                <span v-if="not data.play.running" class="menu-item play-item" v-bind:class="data.hovered.menuItem == 'playButton' and 'hovered' or ''" @click="playInView" @mouseenter="onMenuHover('playButton')" @mouseleave="onMenuLeave">Play</span>
+                <span v-if="data.play.inView" class="menu-item play-item" v-bind:class="data.hovered.menuItem == 'pauseButton' and 'hovered' or ''" @click="pausePlay" @mouseenter="onMenuHover('pauseButton')" @mouseleave="onMenuLeave">{{ data.play.paused and 'Go on' or 'Pause' }}</span>
+                <span v-if="data.play.inView" class="menu-item play-item" v-bind:class="data.hovered.menuItem == 'tickButton' and 'hovered' or ''" @click="tickPlay" @mouseenter="onMenuHover('tickButton')" @mouseleave="onMenuLeave">Step</span>
+                <span v-if="data.play.running" class="menu-item play-item stop-item" v-bind:class="data.hovered.menuItem == 'stopButton' and 'hovered' or ''" @click="stopPlay" @mouseenter="onMenuHover('stopButton')" @mouseleave="onMenuLeave">Stop</span>
                 <span v-if="data.viewMoved and data.activeView == 'scene'" class="menu-item" v-bind:class="data.hovered.menuItem == 'resetView' and 'hovered' or ''" @click="resetView" @mouseenter="onMenuHover('resetView')" @mouseleave="onMenuLeave">Reset view</span>
                 <span class="menu-item" v-bind:class="data.hovered.menuItem == 'fontDown' and 'hovered' or ''" @click="decreaseFont" @mouseenter="onMenuHover('fontDown')" @mouseleave="onMenuLeave">A-</span>
                 <span class="menu-item" v-bind:class="data.hovered.menuItem == 'fontUp' and 'hovered' or ''" @click="increaseFont" @mouseenter="onMenuHover('fontUp')" @mouseleave="onMenuLeave">A+</span>
@@ -1052,8 +1085,9 @@
                 </div>
                 <div class="btn-row"><span class="btn" @click="selectGameConfig">Use Configuration</span></div>
                 <div class="path">Selected: {{ data.play.selectedConfig:gsub('/', '/\n') }}</div>
-                <div class="btn-row"><span class="btn primary" @click="startScenePlay">Play Saved Scene</span>
-                    <span class="btn" @click="stopScenePlay">Stop Play</span></div>
+                <div class="btn-row"><span class="btn primary" @click="playInView">Play here</span>
+                    <span class="btn" @click="playInWindow">In its own window</span>
+                    <span class="btn" @click="stopPlay">Stop</span></div>
                 <div class="status">{{ data.play.status }}</div>
                 </div>
                 <div v-if="data.scene.sidebarTab == 'modules'">
@@ -1127,6 +1161,10 @@
              @mouseup="endResize"></div>
 
         <div class="center">
+            <div v-if="data.activeView == 'scene' and (data.play.note ~= '' or data.play.problem ~= '')" class="play-bar">
+                <div v-if="data.play.note ~= ''" class="play-note">{{ data.play.note }}</div>
+                <div v-if="data.play.problem ~= ''" class="play-problem"><span v-if="not data.play.inView" class="btn play-close" @click="closePlayProblem">Close</span>{{ data.play.problem }}</div>
+            </div>
             <div class="viewport">
                 <div class="viewport-host" @click="onViewportClick($event)"></div>
             </div>

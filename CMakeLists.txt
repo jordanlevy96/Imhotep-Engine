@@ -51,6 +51,7 @@ set(IMHOTEP_SCENE_ENVIRONMENT_SOURCES
 
 add_library(core SHARED
     "src/Camera.cpp"
+    "src/controllers/EditorHost.cpp"
     "src/controllers/EngineCore.cpp"
     "src/controllers/Game.cpp"
     "src/controllers/PlayRun.cpp"
@@ -100,6 +101,7 @@ add_library(core SHARED
     "src/util/Shader.cpp"
     "src/util/SpriteSheet.cpp"
     "src/util/TransformUtils.cpp"
+    "src/util/ViewLink.cpp"
     "external/glad/src/glad.c"
 )
 
@@ -114,6 +116,9 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 add_subdirectory(external/yaml-cpp)
 add_subdirectory(external/sol2)
+# Apple's headers have a nil of their own, so sol2 may leave sol::nil out there. Without it everywhere, sol::nil doesn't
+# build on any system. Write sol::lua_nil.
+target_compile_definitions(sol2 INTERFACE SOL_NO_NIL=1)
 add_subdirectory(external/litehtml)
 
 # Quill logging library (all platforms)
@@ -366,6 +371,7 @@ set(IMHOTEP_EDITOR_SOURCES
     "src/editor/Editor.cpp"
     "src/editor/EditorCamera.cpp"
     "src/editor/EditorColorPick.cpp"
+    "src/editor/EditorPlay.cpp"
     "src/editor/EditorUIView.cpp"
     "src/editor/SceneViewport.cpp"
     "src/editor/CodeBox.cpp"
@@ -376,6 +382,7 @@ set(IMHOTEP_EDITOR_SOURCES
     "src/editor/EffectSettings.cpp"
     "src/editor/ElementHandles.cpp"
     "src/editor/ElementStyle.cpp"
+    "src/editor/GameView.cpp"
     "src/editor/LightSettings.cpp"
     "src/editor/PageCode.cpp"
     "src/editor/PageElements.cpp"
@@ -794,6 +801,7 @@ if(IMHOTEP_BUILD_TESTS)
         "tests/EditorPlayTests.cpp"
         "src/editor/PlaySession.cpp"
         "src/editor/SceneDocument.cpp"
+        "src/util/ViewLink.cpp"
         ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
         "src/editor/SceneSession.cpp"
     )
@@ -803,6 +811,13 @@ if(IMHOTEP_BUILD_TESTS)
         IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
     )
     add_test(NAME editor.play-session COMMAND imhotep-editor-play-tests)
+
+    if(NOT WIN32) # A game plays in the editor's view on macOS and Linux only.
+        add_executable(imhotep-view-link-tests "tests/ViewLinkTests.cpp" "src/util/ViewLink.cpp")
+        target_include_directories(imhotep-view-link-tests PRIVATE include)
+        target_link_libraries(imhotep-view-link-tests PRIVATE imhotep_test_support)
+        add_test(NAME editor.view-link COMMAND imhotep-view-link-tests)
+    endif()
 
     add_executable(imhotep-editor-ui-state-tests "tests/EditorUIStateTests.cpp")
     target_link_libraries(imhotep-editor-ui-state-tests PRIVATE imhotep_test_support core)
@@ -1031,16 +1046,17 @@ if(IMHOTEP_BUILD_TESTS)
         IMHOTEP_PLAY_EXECUTABLE="$<TARGET_FILE:imhotep>")
     add_dependencies(imhotep-editor-window-tests imhotep)
     # In parts, so that they can run side by side.
-    add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests "--test-suite-exclude=shader panel,UI pages")
+    add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests "--test-suite-exclude=shader panel,UI pages,play")
     add_test(NAME render.editor-shader-panel COMMAND imhotep-editor-window-tests "--test-suite=shader panel")
     add_test(NAME render.editor-ui-pages COMMAND imhotep-editor-window-tests "--test-suite=UI pages")
-    set_tests_properties(render.editor-window render.editor-shader-panel render.editor-ui-pages PROPERTIES
+    add_test(NAME render.editor-play COMMAND imhotep-editor-window-tests "--test-suite=play")
+    set_tests_properties(render.editor-window render.editor-shader-panel render.editor-ui-pages render.editor-play PROPERTIES
         LABELS render TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
     # The shader panel's tests keep an effect of their own in res/ for a moment. Tests that read the whole folder wait.
     set_tests_properties(render.editor-shader-panel editor.script-preview editor.scene-document PROPERTIES
         RESOURCE_LOCK effects-folder)
     if(NOT APPLE AND NOT WIN32)
-        set_tests_properties(render.editor-window render.editor-shader-panel render.editor-ui-pages PROPERTIES
+        set_tests_properties(render.editor-window render.editor-shader-panel render.editor-ui-pages render.editor-play PROPERTIES
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
     endif()
 

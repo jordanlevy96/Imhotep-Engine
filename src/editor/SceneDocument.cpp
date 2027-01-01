@@ -197,6 +197,23 @@ bool SceneDocument::SetTransformVector(const std::string &objectName, const std:
     return false;
 }
 
+std::string SceneDocument::GetText() const
+{
+    // Change only what was edited in the text of the file that was opened. A new scene has none, and some
+    // edits can't be made that way; then the whole file is written, without comments.
+    if (auto text = m_source ? YamlText::Update(*m_source, m_scene) : std::nullopt)
+    {
+        return *text;
+    }
+    YAML::Emitter output;
+    output << m_scene;
+    if (!output.good())
+    {
+        throw std::runtime_error(output.GetLastError());
+    }
+    return std::string(output.c_str()) + '\n';
+}
+
 bool SceneDocument::Save(const std::string &path)
 {
     if (!m_loaded)
@@ -217,36 +234,21 @@ bool SceneDocument::Save(const std::string &path)
     bool saved = false;
     try
     {
-        // Change only what was edited in the text of the file that was opened. A new scene has none, and some
-        // edits can't be made that way; then the whole file is written, without comments.
-        auto text = m_source ? YamlText::Update(*m_source, m_scene) : std::nullopt;
-        YAML::Emitter output;
-        if (!text)
+        const std::string text = GetText();
+        std::ofstream file(temporaryFile, std::ios::binary);
+        file << text;
+        file.close();
+        if (!file)
         {
-            output << m_scene;
-            text = std::string(output.c_str()) + '\n';
-        }
-        if (!output.good())
-        {
-            m_error = output.GetLastError();
+            m_error = "Cannot write scene file";
         }
         else
         {
-            std::ofstream file(temporaryFile, std::ios::binary);
-            file << *text;
-            file.close();
-            if (!file)
+            std::filesystem::rename(temporaryFile, destination, error);
+            saved = !error;
+            if (error)
             {
-                m_error = "Cannot write scene file";
-            }
-            else
-            {
-                std::filesystem::rename(temporaryFile, destination, error);
-                saved = !error;
-                if (error)
-                {
-                    m_error = "Cannot replace scene file: " + error.message();
-                }
+                m_error = "Cannot replace scene file: " + error.message();
             }
         }
     }

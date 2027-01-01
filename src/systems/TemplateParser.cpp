@@ -742,10 +742,10 @@ void TemplateParser::RenderVFor(GumboNode *node, const std::string &expression, 
     sol::table scope = state.PushScope();
     ScopeGuard guard{state};
 
-    m_loopVariables.push_back({itemVar, sol::nil});
+    m_loopVariables.push_back({itemVar, sol::lua_nil});
     if (!keyVar.empty())
     {
-        m_loopVariables.push_back({keyVar, sol::nil});
+        m_loopVariables.push_back({keyVar, sol::lua_nil});
     }
     const size_t loopDepth = m_loopVariables.size();
 
@@ -986,7 +986,7 @@ std::string TemplateParser::SubstituteLoopVariables(const std::string &expr) con
             {
                 if (value.get_type() != sol::type::table)
                 {
-                    value = sol::make_object(value.lua_state(), sol::nil); // A plain sol::nil has no Lua state to read it with.
+                    value = sol::make_object(value.lua_state(), sol::lua_nil); // A plain sol::lua_nil has no Lua state to read it with.
                     break;
                 }
                 value = value.as<sol::table>()[parts[p]];

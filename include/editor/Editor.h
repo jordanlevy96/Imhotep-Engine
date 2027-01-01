@@ -13,6 +13,7 @@
 #include "editor/ElementHandles.h"
 #include "editor/ElementStyle.h"
 #include "editor/EffectSettings.h"
+#include "editor/GameView.h"
 #include "editor/ScreenLines.h"
 #include "editor/ScriptPreview.h"
 #include "editor/UIPage.h"
@@ -205,6 +206,25 @@ private:
     void ShowElementTag();
     std::vector<ScreenLine> GetElementLines() const;
 
+    // --- Playing (EditorPlay.cpp): the game in the scene view, or in a window of its own ---
+    void AddPlayMethods(sol::table methods);
+    /// Plays the scene as it is now, with everything that isn't saved yet.
+    void Play(bool inView);
+    void StopPlay();
+    /// Ctrl/Cmd+P and its variants: play or stop, pause, one tick. False for other keys.
+    bool HandlePlayKey(const std::string &key, int mods);
+    /// Gives the game what belongs to it. Gets every event before the rest of the editor.
+    bool HandlePlayInput(const InputEvent &event);
+    /// Runs every frame, before drawing.
+    void UpdatePlay();
+    void ShowPlay();
+    /// The game takes the place of the scene in the view.
+    bool IsGameShown() const { return m_gameView.HasPicture() && IsSceneViewOpen(); }
+    /// A place in the window as one in the game's picture, from 0 to 1. Outside of the picture it is outside of that.
+    glm::vec2 InGame(const glm::vec2 &at) const;
+    GameView m_gameView;
+    std::string m_playProblem; ///< Why the last game ended, if that wasn't on purpose. Until the user puts it away.
+
     /// The game's window in framebuffer pixels, which a game's page takes for CSS pixels
     glm::ivec2 GetUIPageSize() const;
     bool IsGameSceneOpen() const;
@@ -296,7 +316,6 @@ private:
     void ToggleSceneCapability(const std::string &name);
     /// Takes the configuration the Game page shows. False if it can't be used; the play status then says why.
     bool SelectGameConfig();
-    void UpdatePlayStatus();
     PlaySession m_playSession;
     SceneSession m_sceneSession;
     ScriptPreview m_scriptPreview;
@@ -358,6 +377,7 @@ private:
     size_t m_clickHandlerId = std::numeric_limits<size_t>::max();
     size_t m_scrollHandlerId = std::numeric_limits<size_t>::max();
     size_t m_viewDragHandlerId = std::numeric_limits<size_t>::max();
+    size_t m_playHandlerId = std::numeric_limits<size_t>::max();
     glm::vec2 m_cursor{0.0f};  ///< Window units
     float m_scrollRows = 0.0f; ///< Part of a row still to scroll
 

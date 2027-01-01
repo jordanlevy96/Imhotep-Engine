@@ -2,6 +2,8 @@
 
 #include "util/SourceText.h"
 
+#include <yaml-cpp/yaml.h>
+
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -52,4 +54,31 @@ void SourceText::ClearDraft(const std::string &path)
 bool SourceText::HasDraft(const std::string &path)
 {
     return Drafts().count(Key(path)) != 0;
+}
+
+void SourceText::WriteDrafts(const std::string &file, const std::map<std::string, std::string> &drafts)
+{
+    // Quoted, so that every line comes back as it is.
+    YAML::Emitter out;
+    out << YAML::BeginMap;
+    for (const auto &[path, text] : drafts)
+    {
+        out << YAML::Key << YAML::DoubleQuoted << path << YAML::Value << YAML::DoubleQuoted << text;
+    }
+    out << YAML::EndMap;
+    std::ofstream output(file, std::ios::binary);
+    output << out.c_str();
+    output.close();
+    if (!output)
+    {
+        throw std::runtime_error("Cannot write " + file);
+    }
+}
+
+void SourceText::ReadDrafts(const std::string &file)
+{
+    for (const auto &draft : YAML::LoadFile(file))
+    {
+        SetDraft(draft.first.as<std::string>(), draft.second.as<std::string>());
+    }
 }

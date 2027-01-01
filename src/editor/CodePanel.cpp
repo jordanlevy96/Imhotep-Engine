@@ -404,18 +404,17 @@ std::vector<std::string> CodePanel::GetUnsaved() const
     return names;
 }
 
-std::vector<std::string> CodePanel::GetUnsavedWatched() const
+std::map<std::string, std::string> CodePanel::GetDrafts() const
 {
-    std::vector<std::string> names;
-    for (const auto &path : m_host.getWatched())
+    std::map<std::string, std::string> drafts;
+    for (const auto &[path, file] : m_files)
     {
-        const auto file = m_files.find(path);
-        if (file != m_files.end() && file->second.IsUnsaved())
+        if (file.IsUnsaved())
         {
-            names.push_back(std::filesystem::path(path).filename().generic_string());
+            drafts[path] = file.box.GetText();
         }
     }
-    return names;
+    return drafts;
 }
 
 bool CodePanel::Key(const std::string &key, int mods)

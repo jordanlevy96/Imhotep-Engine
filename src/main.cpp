@@ -1,9 +1,11 @@
 #include <controllers/Game.h>
+#include <controllers/EditorHost.h>
 #include <controllers/PlayRun.h>
 #include "games/vaporqube/VaporQubeTests.h"
 #include "util/CrashHandler.h"
 #include "util/Logger.h"
 #include "util/PathResolver.h"
+#include "util/SourceText.h"
 #include <algorithm>
 #include <cstring>
 #include <charconv>
@@ -56,6 +58,8 @@ int main(int argc, char* argv[])
 {
     imhotep::CrashHandler::Install();
 
+    EditorHost editor; // Before the logger's end, because errors go to it.
+
     // Flush and stop the logger on every return path, before static destructors run.
     struct LoggerShutdown
     {
@@ -82,6 +86,8 @@ int main(int argc, char* argv[])
     bool playOptionGiven = false;
     bool logLevelGiven = false;
     float glowStrength = -1.0f; // Below 0: the scene decides
+    int viewMemory = -1; // Handles from the editor, for a game that plays in its view
+    int viewSocket = -1;
     for (int i = 1; i < argc; i++)
     {
         if (std::strcmp(argv[i], "--smoke-test") == 0)
@@ -235,6 +241,28 @@ int main(int argc, char* argv[])
             playLogPath = argv[++i];
             playOptionGiven = true;
         }
+        // The editor's Play passes these two (PlaySession).
+        else if (std::strcmp(argv[i], "--editor-view") == 0)
+        {
+            if (i + 2 >= argc || !ParseNumber(argv[i + 1], 3, 1024, viewMemory) || !ParseNumber(argv[i + 2], 3, 1024, viewSocket))
+            {
+                std::cerr << "--editor-view is for the editor, which passes two handles with it.\n";
+                return 2;
+            }
+            i += 2;
+        }
+        else if (std::strcmp(argv[i], "--drafts") == 0 && i + 1 < argc)
+        {
+            try
+            {
+                SourceText::ReadDrafts(argv[++i]);
+            }
+            catch (const std::exception &error)
+            {
+                std::cerr << "Cannot read the unsaved files: " << error.what() << '\n';
+                return 2;
+            }
+        }
     }
 
     const bool scenarioCaptureRequested = !scenarioCaptureDirectory.empty() || !scenarioCaptureTicks.empty() ||
@@ -318,6 +346,21 @@ int main(int argc, char* argv[])
         game.SetRandomSeed(scenarioSeed);
     }
 
+    const bool inEditor = viewMemory >= 0;
+    if (inEditor)
+    {
+        std::string error;
+        if (!editor.Join(viewMemory, viewSocket, error))
+        {
+            std::cerr << error << '\n';
+            return 1;
+        }
+        WindowManager::GetInstance().SetHost(&editor);
+        imhotep::Logger::GetInstance().AddSink(editor.MakeErrorSink());
+        game.SetFrameControl([&editor]() { return editor.NextFrame(); });
+        game.SetTestMode(true); // Whoever presses Play doesn't want to look at the splash screen.
+    }
+
     if (!game.Initialize(configPath))
     {
         return 1;
@@ -348,6 +391,11 @@ int main(int argc, char* argv[])
     }
     else
     {
+        if (inEditor)
+        {
+            // Again, because the first time came before the game listened.
+            WindowManager::GetInstance().SendResize(WindowManager::GetInstance().GetFramebufferSize());
+        }
         game.Run();
     }
 

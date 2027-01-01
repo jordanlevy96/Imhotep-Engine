@@ -109,7 +109,7 @@ sol::object Editor::ShowColorPick(const EditorSetting &setting)
     sol::state &lua = ScriptManager::GetInstance().GetLuaState();
     if (!m_colorPick || m_colorPick->key != setting.control.key)
     {
-        return sol::make_object(lua, sol::nil);
+        return sol::make_object(lua, sol::lua_nil);
     }
     if (setting.value != m_colorPick->written)
     {

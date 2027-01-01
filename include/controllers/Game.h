@@ -61,6 +61,15 @@ struct FrameStep
     double tickMs; ///< Length of one script tick
 };
 
+/// What the game does next, when something outside of it decides that
+enum class FrameCommand
+{
+    Run,    ///< An ordinary frame
+    Tick,   ///< A frame of exactly one tick, however much time has passed
+    Redraw, ///< The same picture again, such as at another size
+    Wait    ///< Nothing
+};
+
 /**
  * @brief Main game singleton managing game loop and core systems
  *
@@ -134,6 +143,14 @@ public:
     void Run();
 
     /**
+     * @brief Ask this before each frame of Run() what to do, such as to stop the whole game while someone looks at it
+     *
+     * Unlike Pause(), nothing goes on while it says Wait: no input, menus or camera. It should not return at once then.
+     * The game keeps to its FIXED loop.
+     */
+    void SetFrameControl(std::function<FrameCommand()> control) { m_frameControl = std::move(control); }
+
+    /**
      * @brief Run a fixed number of frames then return (for smoke testing)
      * @param count Number of frames to run
      */
@@ -182,7 +199,7 @@ public:
     void CloseWindow();
 
     /**
-     * @brief Enable test mode (skips splash minimum display time)
+     * @brief Enable test mode (skips splash minimum display time; also for a game that plays in the editor)
      * @param enabled true to skip splash branding delay
      */
     void SetTestMode(bool enabled) { m_testMode = enabled; }
@@ -273,6 +290,9 @@ private:
      */
     void RunVariableLoop();
 
+    /// One tick at any speed setting, or none while the game has paused itself
+    FrameStep GetOneTick() const;
+
     /**
      * @brief Update FPS counter for display
      */
@@ -289,6 +309,7 @@ private:
     SimulationSpeed m_simSpeed = SimulationSpeed::NORMAL;    ///< Current sim speed
     SimulationSpeed m_resumeSpeed = SimulationSpeed::NORMAL; ///< Speed to go back to after a pause
     GameMode m_gameMode = GameMode::FIXED;                   ///< Current loop mode
+    std::function<FrameCommand()> m_frameControl;            ///< Set by SetFrameControl()
     bool m_testMode = false;                                 ///< Skip splash delay in test mode
 
     /// Keeps the camera's aspect ratio in step with the window

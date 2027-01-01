@@ -108,8 +108,8 @@ public:
 
     /// Names of files with unsaved changes, also of those that are not offered now
     std::vector<std::string> GetUnsaved() const;
-    /// Those of them that matter now: Host::getWatched
-    std::vector<std::string> GetUnsavedWatched() const;
+    /// Text of every file with unsaved changes, by path
+    std::map<std::string, std::string> GetDrafts() const;
     /// The same as Save() for all of them
     bool SaveAll();
 

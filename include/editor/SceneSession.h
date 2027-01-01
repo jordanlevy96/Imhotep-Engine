@@ -74,6 +74,8 @@ public:
 
     /// Empty path saves to the current path.
     bool Save(const std::string &path = "");
+    /// The scene as Save() would write it, without the field that is being typed if that isn't valid yet.
+    std::string GetText() const { return m_document.GetText(); }
     bool SetPosition(const std::string &name, double x, double y, double z);
     /// Degrees; see SceneTransform::FromDegrees for the order.
     bool SetRotation(const std::string &name, double x, double y, double z);
