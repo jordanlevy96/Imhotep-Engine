@@ -650,6 +650,10 @@ namespace imhotep::gridsim
             }
             return list;
         };
+        grid["GetBelt"] = [](Object self, Object x, Object y)
+        {
+            return std::string(Self(self).IsBeltRunning(Tile(x, y)) ? "running" : "stopped");
+        };
         grid["GetMiner"] = [](Object self, Object x, Object y)
         {
             const GridSim &sim = Self(self);

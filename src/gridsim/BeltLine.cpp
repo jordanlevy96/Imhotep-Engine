@@ -77,6 +77,24 @@ namespace imhotep::gridsim
         return item;
     }
 
+    bool BeltLine::StandsStill(Stretch part) const
+    {
+        if (m_ring)
+        {
+            return false;
+        }
+        // The items without room touch, from the end on: at 0, ItemUnits, 2 * ItemUnits and so on.
+        std::size_t moving = m_head + m_still;
+        while (moving < m_gaps.size() && m_gaps[moving] == 0)
+        {
+            ++moving; // Stopped, but Advance() hasn't come by yet to count it
+        }
+        const int room = static_cast<int>(moving - m_head) * ItemUnits; // Where the next one will stop
+        const int first = (std::max(part.near, 0) + ItemUnits - 1) / ItemUnits * ItemUnits;
+        const bool hasStopped = first < room && first <= part.far;
+        return hasStopped && (moving == m_gaps.size() || room + m_gaps[moving] > part.far);
+    }
+
     BeltLine::Stretch BeltLine::Take(const Found &taken)
     {
         const std::size_t index = taken.index;

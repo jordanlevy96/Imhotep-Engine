@@ -62,6 +62,25 @@ namespace
             return true;
         }
 
+        bool StandsStill(int near, int far) const
+        {
+            PlainBelt next = *this;
+            next.Advance();
+            bool any = false;
+            for (std::size_t i = 0; i < items.size(); ++i)
+            {
+                if (items[i].first >= near && items[i].first <= far)
+                {
+                    any = true;
+                    if (ring || next.items[i].first != items[i].first)
+                    {
+                        return false;
+                    }
+                }
+            }
+            return any;
+        }
+
         void Insert(int distance, ItemID item)
         {
             const auto place = std::find_if(items.begin(), items.end(),
@@ -150,6 +169,9 @@ namespace
                     }
                 }
                 REQUIRE(ItemsOf(line) == plain.items);
+                const int near = pick(-TileUnits, length);
+                const int far = near + pick(0, TileUnits);
+                REQUIRE(line.StandsStill({near, far}) == plain.StandsStill(near, far));
                 REQUIRE(std::string(line.FindMistake()).empty());
             }
         }

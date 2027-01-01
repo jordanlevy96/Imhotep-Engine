@@ -173,6 +173,9 @@ namespace imhotep::gridsim
         /// How far a miner is with its next item, from 0 to 1.
         float MinerProgress(TilePos at) const;
 
+        /// For a belt's tile: false while the items on it can't move. An empty belt runs.
+        bool IsBeltRunning(TilePos at) const;
+
         /// Items on the belts in a rectangle of tiles, for drawing. Adds to @p items.
         void ItemsIn(TilePos northWest, TilePos southEast, std::vector<BeltItem> &items) const;
 
@@ -398,6 +401,8 @@ namespace imhotep::gridsim
         PieceID NextInLine(PieceID belt) const;     ///< NoPiece at the end of a line
         PieceID PreviousInLine(PieceID belt) const; ///< NoPiece at the start of a line
         static int DistanceOf(const Line &line, std::uint32_t place, int along);
+        /// The part of its line that is on the belt's tile. ItemsIn() draws the same.
+        BeltLine::Stretch PartOn(const Piece &belt) const;
         /// Takes apart every line that an edit of the tile can change. @p loose gets their belts.
         void TakeApartNear(TilePos at, std::vector<PieceID> &loose);
         /// Makes lines of loose belts. @p left gets the items that no longer fit.
