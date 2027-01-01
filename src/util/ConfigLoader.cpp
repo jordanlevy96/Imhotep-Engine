@@ -64,6 +64,8 @@ namespace ConfigLoader
                     config.CSSPath = game["cssPath"].as<std::string>();
                 if (game["luaStatePath"])
                     config.LuaStatePath = game["luaStatePath"].as<std::string>();
+                if (game["tablesPath"])
+                    config.TablesPath = game["tablesPath"].as<std::string>();
                 if (game["templateName"])
                     config.TemplateName = game["templateName"].as<std::string>();
             }

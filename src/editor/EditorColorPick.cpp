@@ -11,7 +11,7 @@
 
 namespace
 {
-    constexpr size_t kMostColors = 16; ///< Of the page's own, to choose from
+    constexpr size_t kMostColors = 16; ///< Of the page's or the table's own, to choose from
 
     std::string Percent(float share)
     {
@@ -109,7 +109,7 @@ sol::object Editor::ShowColorPick(const EditorSetting &setting)
     sol::state &lua = ScriptManager::GetInstance().GetLuaState();
     if (!m_colorPick || m_colorPick->key != setting.control.key)
     {
-        return sol::make_object(lua, sol::nil);
+        return sol::make_object(lua, sol::lua_nil);
     }
     if (setting.value != m_colorPick->written)
     {
@@ -131,6 +131,13 @@ sol::object Editor::ShowColorPick(const EditorSetting &setting)
     if (IsUIViewOpen())
     {
         for (const auto &color : ColorText::List(m_codePanel.GetText(m_uiPage.GetFiles().css), kMostColors))
+        {
+            colors.add(color);
+        }
+    }
+    if (const DataTable *table = IsTablesViewOpen() ? GetOpenTable() : nullptr)
+    {
+        for (const auto &color : ColorText::List(m_codePanel.GetText(table->path), kMostColors))
         {
             colors.add(color);
         }

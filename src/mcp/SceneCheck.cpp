@@ -1,6 +1,8 @@
 /** @file SceneCheck.cpp Scene and Lua syntax checks behind imhotep-scene-inspect --check. */
 #include "mcp/SceneCheck.h"
 
+#include "systems/DataTables.h"
+
 #include <cctype>
 #include <cstdlib>
 #include <filesystem>
@@ -43,6 +45,19 @@ namespace
             message = message.substr(lineEnd + 2);
         }
         return false;
+    }
+
+    /// Where a game that has its own folder keeps its data tables
+    std::string FindTablesFolder(const ResourceFolders &resources)
+    {
+        try
+        {
+            return YAML::LoadFile(resources.Find(ResourceFolders::GameConfig))["game"]["tablesPath"].as<std::string>(DataTables::Folder);
+        }
+        catch (const YAML::Exception &)
+        {
+            return DataTables::Folder;
+        }
     }
 
     /// True if name appears in source as a whole word.
@@ -107,6 +122,11 @@ std::vector<SceneProblem> CheckScene(const ResourceFolders &resources, const std
                             component["script"].Mark().line + 1);
             }
         }
+    }
+    const DataTables tables = DataTables::Load(resources, FindTablesFolder(resources));
+    for (const TableMistake &mistake : tables.GetMistakes())
+    {
+        problems.push_back({mistake.line, mistake.Where(), mistake.text, mistake.file});
     }
     return problems;
 }

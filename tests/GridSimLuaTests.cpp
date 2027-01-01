@@ -15,11 +15,17 @@ namespace
 {
     const char *Machines = R"(
         machines = {
-            items = { "stone" },
+            items = { "stone", "brick", "wall" },
+            recipes = {
+                { name = "brick", takes = { stone = 2 }, gives = { brick = 1 }, seconds = 0.5 },
+                { name = "wall", takes = { brick = 3, stone = 1 }, gives = { wall = 1 }, seconds = 1, game = { a = 1 } },
+            },
             pieces = {
                 { name = "belt", kind = "belt", speed = 6 },
                 { name = "miner", kind = "miner", size = {2, 2}, seconds = 0.5, outlet = {0, -1}, game = { price = 5 } },
                 { name = "chest", kind = "chest", capacity = 20 },
+                { name = "mason", kind = "maker", size = {2, 1}, recipes = { "brick", "wall" }, holds = 4 },
+                { name = "arm", kind = "arm", seconds = 0.5 },
             },
         }
     )";
@@ -69,6 +75,15 @@ TEST_CASE("Machine files: give the types their numbers")
     CHECK(miner.outlet == TilePos{0, -1});
     CHECK(catalog.Piece(1).beltSpeed == 6);
     CHECK(catalog.Piece(3).capacity == 20);
+    CHECK(catalog.FindRecipe("wall") == 2);
+    const Recipe &wall = catalog.GetRecipe(2);
+    CHECK(wall.steps == 60);
+    REQUIRE(wall.takes.size() == 2);
+    CHECK_MESSAGE(wall.takes[0].item == 1, "in the order of the items, however Lua gives them");
+    CHECK(wall.takes[1].count == 3);
+    CHECK(catalog.Piece(4).recipes == std::vector<RecipeID>{1, 2});
+    CHECK(catalog.Piece(4).holds == 4);
+    CHECK(catalog.Piece(5).armSteps == 30);
 }
 
 TEST_CASE("Machine files: say which piece and which field is wrong")
@@ -82,7 +97,8 @@ TEST_CASE("Machine files: say which piece and which field is wrong")
     CHECK_MESSAGE(has(speed, "name, kind, speed"), "says what it can have");
     CHECK(has(MistakeIn("{ pieces = { { name = 'a belt', kind = 'belt' } } }"), "'a belt': speed"));
     CHECK(has(MistakeIn("{ pieces = { { name = 'a belt', kind = 'belt', speed = 7 } } }"), "divides 60"));
-    CHECK(has(MistakeIn("{ pieces = { { name = 'x', kind = 'oven' } } }"), "belt, miner or chest, not 'oven'"));
+    CHECK(has(MistakeIn("{ pieces = { { name = 'x', kind = 'oven' } } }"),
+              "belt, miner, chest, maker or arm, not 'oven'"));
     CHECK(has(MistakeIn("{ pieces = { { kind = 'belt' } } }"), "the name of piece 1"));
     CHECK(has(MistakeIn("{ pieces = { 5 } }"), "piece 1 must be a table"));
     CHECK(has(MistakeIn("{ items = { 'a', 'a' } }"), "already an item called 'a'"));
@@ -92,6 +108,64 @@ TEST_CASE("Machine files: say which piece and which field is wrong")
               "more than 0"));
     CHECK(has(MistakeIn("{ pieces = { { name = 'm', kind = 'miner', seconds = 1, outlet = {0} } } }"), "two numbers"));
     CHECK(has(MistakeIn("{ pieces = { { name = 'm', kind = 'miner', seconds = 1, outlet = {5, 5} } } }"), "beside it"));
+
+    const auto inRecipe = [](const std::string &fields)
+    {
+        return MistakeIn("{ items = { 'a' }, recipes = { { name = 'r', " + fields + " } } }");
+    };
+    CHECK(inRecipe("takes = { a = 1 }, gives = { a = 2 }, seconds = 1") == "");
+    CHECK(has(inRecipe("takes = { b = 1 }, gives = { a = 2 }, seconds = 1"), "takes: there is no item called 'b'"));
+    CHECK(has(inRecipe("takes = { a = 0 }, gives = { a = 2 }, seconds = 1"), "from 1 to"));
+    CHECK(has(inRecipe("takes = { a = -1 }, gives = { a = 2 }, seconds = 1"), "from 1 to"));
+    CHECK(has(inRecipe("takes = { a = 1.5 }, gives = { a = 2 }, seconds = 1"), "whole number"));
+    CHECK(has(inRecipe("takes = { 'a' }, gives = { a = 2 }, seconds = 1"), "an item's name"));
+    CHECK(has(inRecipe("gives = { a = 2 }, seconds = 1"), "takes must be items with their numbers"));
+    CHECK(has(inRecipe("takes = { a = 1 }, gives = { a = 2 }"), "seconds must be a number"));
+    CHECK(has(inRecipe("takes = { a = 1 }, gives = { a = 2 }, second = 1"), "unknown field: second"));
+    CHECK(has(MistakeIn("{ pieces = { { name = 'm', kind = 'maker', recipes = { 'r' } } } }"), "no recipe called 'r'"));
+    CHECK(has(MistakeIn("{ pieces = { { name = 'm', kind = 'maker' } } }"), "at least one recipe"));
+    CHECK(has(MistakeIn("{ pieces = { { name = 'a', kind = 'arm' } } }"), "'a': seconds"));
+}
+
+TEST_CASE("GridSim in Lua: a chain of a miner, an arm and makers")
+{
+    LuaGrid grid;
+    const std::string error = grid.Error(R"(
+        local grid = GridSim.new(machines, 20, 20)
+        assert(grid:KindOf("mason") == "maker" and grid:KindOf("arm") == "arm")
+        grid:SetDeposit(4, 10, "stone")
+        grid:Place("miner", 4, 10)
+        grid:Place("mason", 4, 9)
+        assert(grid:GetMaker(4, 9) == "no recipe" and select(3, grid:GetMaker(4, 9)) == nil)
+        assert(grid:SetRecipe(5, 9, "brick"))
+        grid:Place("arm", 4, 8)
+        grid:Place("chest", 4, 7)
+        for step = 1, 600 do grid:Step() end
+        local bricks = grid:Contents(4, 7).brick
+        assert(bricks >= 7, bricks)
+        local state, progress, recipe = grid:GetMaker(4, 9)
+        assert(state == "waiting" or state == "making" and progress > 0)
+        assert(recipe == "brick")
+
+        for step = 1, 12000 do grid:Step() end
+        assert(grid:Contents(4, 7).brick == 20 and grid:GetMaker(4, 9) == "full")
+        local arm, across, item = grid:GetArm(4, 8)
+        assert(arm == "blocked" and across == 1 and item == "brick")
+        assert(grid:Contents(4, 8).brick == 1 and grid:Contents(4, 9).brick == 4)
+
+        local done, left = grid:SetRecipe(4, 9, "wall")
+        assert(done and left.brick == 4 and left.stone == 8)
+        assert(grid:PutIn(4, 9, "brick", 50) == 12 and grid:TakeOut(4, 9, "brick", 2) == 2)
+        done, left = grid:SetRecipe(4, 9)
+        assert(done and left.brick == 10 and grid:GetMaker(4, 9) == "no recipe")
+        local why
+        done, why = grid:SetRecipe(4, 7, "wall")
+        assert(not done and why == "empty")
+        assert(grid:GetArm(0, 0) == "waiting" and grid:GetMaker(0, 0) == "no recipe")
+    )");
+    CHECK_MESSAGE(error == "", error);
+    CHECK(grid.Error("GridSim.new(machines, 5, 5):SetRecipe(1, 1, 'gold')").find("no recipe called 'gold'") !=
+          std::string::npos);
 }
 
 TEST_CASE("GridSim in Lua: builds and runs a line")
@@ -113,7 +187,10 @@ TEST_CASE("GridSim in Lua: builds and runs a line")
         assert(grid:GetMiner(5, 11) == "blocked")
         local items = grid:ItemsIn(0, 0, 19, 19)
         assert(#items == 22 and items[1].item == "stone" and items[1].y == 9.5 and items[1].x > 9.5)
+        assert(grid:GetBelt(9, 9) == "stopped" and grid:GetBelt(4, 9) == "stopped")
         assert(grid:TakeOut(10, 9, "stone", 5) == 5)
+        grid:Step()
+        assert(grid:GetBelt(9, 9) == "running")
 
         local miner = grid:At(5, 11)
         assert(miner.name == "miner" and miner.x == 4 and miner.y == 10 and miner.turn == "north")
@@ -134,7 +211,7 @@ TEST_CASE("GridSim in Lua: builds and runs a line")
         assert(select(2, grid:CanPlace("miner", 19, 0)) == "off the grid")
         assert(grid:Turn(4, 10, "west"))
         local removed, left = grid:Remove(10, 9)
-        assert(removed and left.stone == 15)
+        assert(removed and left.stone == 16)
         assert(grid:PutIn(10, 9, "stone", 1) == 0)
     )");
     CHECK_MESSAGE(error == "", error);

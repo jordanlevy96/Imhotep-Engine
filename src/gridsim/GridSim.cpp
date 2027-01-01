@@ -17,20 +17,28 @@ namespace imhotep::gridsim
     void GridSim::Step()
     {
         ++m_step;
-        m_minerAlarms.Ring(m_step,
-                           [this](std::uint32_t id)
-                           {
-                               // An alarm can be left over from a miner that is gone.
-                               if (id < m_miners.size() && m_miners[id].doneAt == m_step)
-                               {
-                                   m_minersAwake.Add(id);
-                               }
-                           });
+        const auto ring = [this](AlarmClock &alarms, const auto &workers, AwakeSet &awake)
+        {
+            alarms.Ring(m_step,
+                        [&](std::uint32_t id)
+                        {
+                            // An alarm can be left over from one that is gone or was stopped.
+                            if (id < workers.size() && workers[id].doneAt == m_step)
+                            {
+                                awake.Add(id);
+                            }
+                        });
+        };
+        ring(m_minerAlarms, m_miners, m_minersAwake);
+        ring(m_makerAlarms, m_makers, m_makersAwake);
+        ring(m_armAlarms, m_arms, m_armsAwake);
 
         // All belts move before any item changes hands, so no belt sees another half-moved.
         m_linesAwake.ForEach([this](std::uint32_t id) { MoveLine(id); });
         m_linesAwake.ForEach([this](std::uint32_t id) { GiveFromLine(id); });
         m_minersAwake.ForEach([this](std::uint32_t id) { RunMiner(id); });
+        m_makersAwake.ForEach([this](std::uint32_t id) { RunMaker(id); });
+        m_armsAwake.ForEach([this](std::uint32_t id) { RunArm(id); });
     }
 
     void GridSim::MoveLine(std::uint32_t id)
@@ -49,7 +57,7 @@ namespace imhotep::gridsim
         if (line.belt.FrontAtEnd() && line.waiting.on == Waiting::On::Nothing)
         {
             const PieceID last = line.tiles.back();
-            const Giver giver{true, id};
+            const Giver giver{Giver::Kind::Line, id};
             if (GiveTo(giver, m_pieces[last].at + Offset(m_pieces[last].turn), line.belt.Front()))
             {
                 line.belt.PopFront();
@@ -74,7 +82,7 @@ namespace imhotep::gridsim
             TakeFromGround(id);
         }
         if (miner.held != None && miner.waiting.on == Waiting::On::Nothing &&
-            GiveTo({false, id}, piece.at + TurnedTile(type, type.outlet, piece.turn), miner.held))
+            GiveTo({Giver::Kind::Miner, id}, piece.at + TurnedTile(type, type.outlet, piece.turn), miner.held))
         {
             miner.held = None;
         }
@@ -138,11 +146,14 @@ namespace imhotep::gridsim
                 return GiveToBelt(giver, id, item);
             case PieceKind::Chest:
                 return GiveToChest(giver, id, item);
+            case PieceKind::Maker:
+                return GiveToMaker(giver, id, item);
             case PieceKind::Miner:
+            case PieceKind::Arm:
                 break;
             }
         }
-        Wait(giver, {Waiting::On::Edit, 0, 0});
+        Wait(giver, {Waiting::On::Neighbors});
         return false;
     }
 
@@ -151,12 +162,12 @@ namespace imhotep::gridsim
         const std::uint32_t lineID = m_pieces[belt].part;
         Line &line = m_lines[lineID];
         int distance = DistanceOf(line, m_pieces[belt].place, TileUnits / 2);
-        if (giver.isLine)
+        if (giver.kind == Giver::Kind::Line)
         {
             const PieceID from = m_lines[giver.id].tiles.back();
             if (m_pieces[belt].turn == Opposite(m_pieces[from].turn))
             {
-                Wait(giver, {Waiting::On::Edit, 0, 0}); // Two belts that face each other
+                Wait(giver, {Waiting::On::Neighbors}); // Two belts that face each other
                 return false;
             }
             if (EntersAtStart(from, belt))
@@ -170,10 +181,10 @@ namespace imhotep::gridsim
         {
             const std::uint64_t travel =
                 room.wait == BeltLine::Never ? BeltLine::Never : line.belt.Travel() + room.wait;
-            Wait(giver, {Waiting::On::Line, lineID, travel});
+            Wait(giver, {Waiting::On::Line, lineID, travel, false, distance, distance});
             return false;
         }
-        if (giver.isLine)
+        if (giver.kind == Giver::Kind::Line)
         {
             // Two belts that join at the same tile take turns.
             Line &from = m_lines[giver.id];
@@ -181,13 +192,14 @@ namespace imhotep::gridsim
             if (from.giveWay && otherReady)
             {
                 from.giveWay = false;
-                Wait(giver, {Waiting::On::Line, lineID, line.belt.Travel()});
+                Wait(giver, {Waiting::On::Line, lineID, line.belt.Travel(), false, distance, distance});
                 return false;
             }
             from.giveWay = true;
         }
         line.belt.Insert(room, distance, item);
         m_linesAwake.Add(lineID);
+        WakeFor(line, true, {distance, distance});
         return true;
     }
 
@@ -210,12 +222,241 @@ namespace imhotep::gridsim
         Chest &chest = m_chests[id];
         if (chest.total >= static_cast<std::uint32_t>(TypeOf(chestPiece).capacity))
         {
-            Wait(giver, {Waiting::On::Chest, id, 0});
+            Wait(giver, {Waiting::On::Chest, id});
             return false;
         }
         AddUp(chest.contents, item, 1);
         ++chest.total;
+        WakeArmsAround(chestPiece);
         return true;
+    }
+
+    // ------------------------------------------------------------------------
+    // Makers
+    // ------------------------------------------------------------------------
+
+    void GridSim::RunMaker(std::uint32_t id)
+    {
+        Maker &maker = m_makers[id];
+        if (maker.doneAt != 0 && maker.doneAt <= m_step)
+        {
+            maker.doneAt = 0;
+            for (const ItemStack &used : RecipeOf(maker)->takes)
+            {
+                TakeAway(maker.in, used.item, used.count);
+            }
+            for (const ItemStack &made : RecipeOf(maker)->gives)
+            {
+                AddUp(maker.out, made.item, made.count);
+            }
+            Changed(id);
+        }
+        if (maker.doneAt == 0 && HasAll(maker) && !IsFull(maker))
+        {
+            maker.doneAt = m_step + static_cast<std::uint64_t>(RecipeOf(maker)->steps);
+            m_makerAlarms.Add(maker.doneAt, id);
+        }
+        m_makersAwake.Remove(id);
+    }
+
+    const Recipe *GridSim::RecipeOf(const Maker &maker) const
+    {
+        return maker.recipe == None ? nullptr : &m_catalog->GetRecipe(maker.recipe);
+    }
+
+    std::uint32_t GridSim::RoomFor(const Maker &maker, ItemID item) const
+    {
+        const Recipe *recipe = RecipeOf(maker);
+        const std::uint32_t most =
+            recipe ? CountOf(recipe->takes, item) * static_cast<std::uint32_t>(HoldsOf(maker)) : 0;
+        // It can hold more than that, if a run took more when the grid was saved.
+        return most - std::min(most, CountOf(maker.in, item));
+    }
+
+    bool GridSim::HasAll(const Maker &maker) const
+    {
+        const Recipe *recipe = RecipeOf(maker);
+        return recipe && std::all_of(recipe->takes.begin(), recipe->takes.end(), [&maker](const ItemStack &needed)
+                                     { return CountOf(maker.in, needed.item) >= needed.count; });
+    }
+
+    bool GridSim::IsFull(const Maker &maker) const
+    {
+        const Recipe *recipe = RecipeOf(maker);
+        const auto runs = static_cast<std::uint32_t>(HoldsOf(maker) - 1);
+        return recipe && std::any_of(recipe->gives.begin(), recipe->gives.end(), [&](const ItemStack &made)
+                                     { return CountOf(maker.out, made.item) > made.count * runs; });
+    }
+
+    void GridSim::Changed(std::uint32_t id)
+    {
+        Maker &maker = m_makers[id];
+        if (!HasAll(maker))
+        {
+            maker.doneAt = 0;
+        }
+        m_makersAwake.Add(id);
+        WakeWaiters(maker.waiters);
+        WakeArmsAround(maker.piece);
+    }
+
+    void GridSim::UseRecipe(Maker &maker, RecipeID recipe)
+    {
+        maker.recipe = recipe;
+        std::vector<ItemStack> held = std::move(maker.in);
+        maker.in.clear();
+        for (const ItemStack &stack : held)
+        {
+            // Empty now, so there is room for each item that the recipe takes.
+            AddUp(RoomFor(maker, stack.item) != 0 ? maker.in : maker.out, stack.item, stack.count);
+        }
+        if (!HasAll(maker))
+        {
+            maker.doneAt = 0;
+        }
+    }
+
+    bool GridSim::GiveToMaker(Giver giver, PieceID makerPiece, ItemID item)
+    {
+        const std::uint32_t id = m_pieces[makerPiece].part;
+        Maker &maker = m_makers[id];
+        if (RoomFor(maker, item) == 0)
+        {
+            Wait(giver, {Waiting::On::Maker, id});
+            return false;
+        }
+        AddUp(maker.in, item, 1);
+        m_makersAwake.Add(id);
+        return true;
+    }
+
+    // ------------------------------------------------------------------------
+    // Arms
+    // ------------------------------------------------------------------------
+
+    void GridSim::RunArm(std::uint32_t id)
+    {
+        m_armsAwake.Remove(id);
+        Arm &arm = m_arms[id];
+        if (arm.doneAt > m_step || arm.waiting.on != Waiting::On::Nothing)
+        {
+            return;
+        }
+        arm.doneAt = 0;
+        const Piece &piece = m_pieces[arm.piece];
+        const int steps = TypeOf(arm.piece).armSteps;
+        const Giver self{Giver::Kind::Arm, id};
+        int way = 0;
+        if (arm.held != None)
+        {
+            if (!GiveTo(self, piece.at + Offset(piece.turn), arm.held))
+            {
+                return;
+            }
+            arm.held = None;
+            way = steps - steps / 2;
+        }
+        else
+        {
+            const Takable what = FindTakable(arm);
+            if (what.item == None)
+            {
+                Wait(self, what.waiting);
+                return;
+            }
+            TakeFrom(piece.at + Offset(Opposite(piece.turn)), what);
+            arm.held = what.item;
+            way = steps / 2;
+        }
+        arm.doneAt = m_step + static_cast<std::uint64_t>(way);
+        m_armAlarms.Add(arm.doneAt, id);
+    }
+
+    /// Would it take the item, now or later? A maker only what it needs right now, so that no arm stands there
+    /// with an item that it can't put down while others are missing.
+    bool GridSim::Wants(PieceID target, ItemID item) const
+    {
+        return TypeOf(target).kind != PieceKind::Maker || RoomFor(m_makers[m_pieces[target].part], item) != 0;
+    }
+
+    GridSim::Takable GridSim::FindTakable(const Arm &arm) const
+    {
+        const Piece &piece = m_pieces[arm.piece];
+        const PieceID source = m_tiles.Get(piece.at + Offset(Opposite(piece.turn)));
+        const PieceID target = m_tiles.Get(piece.at + Offset(piece.turn));
+        const Takable nothing{None, {}, {Waiting::On::Neighbors}};
+        if (source == NoPiece || target == NoPiece || TypeOf(target).kind == PieceKind::Miner ||
+            TypeOf(target).kind == PieceKind::Arm)
+        {
+            return nothing;
+        }
+        const auto firstOf = [&](const std::vector<ItemStack> &stacks)
+        {
+            const auto stack = std::find_if(stacks.begin(), stacks.end(),
+                                            [&](const ItemStack &held) { return Wants(target, held.item); });
+            return stack == stacks.end() ? nothing : Takable{stack->item};
+        };
+        switch (TypeOf(source).kind)
+        {
+        case PieceKind::Belt:
+            return FindOnBelt(source, target);
+        case PieceKind::Chest:
+            return firstOf(m_chests[m_pieces[source].part].contents);
+        case PieceKind::Maker:
+            return firstOf(m_makers[m_pieces[source].part].out);
+        default:
+            return nothing;
+        }
+    }
+
+    /// The first item on the belt's tile that the target wants. If none, waits for the next to get there.
+    GridSim::Takable GridSim::FindOnBelt(PieceID belt, PieceID target) const
+    {
+        const std::uint32_t id = m_pieces[belt].part;
+        const Line &line = m_lines[id];
+        const auto wanted = [&](ItemID item)
+        {
+            return Wants(target, item);
+        };
+        const auto [near, far] = PartOn(m_pieces[belt]);
+        const BeltLine::Found next = line.belt.FindItem(near - 1, wanted);
+        if (next.found && next.distance <= far)
+        {
+            return {line.belt.ItemAt(next.index), next, {}};
+        }
+        std::uint64_t travel = BeltLine::Never;
+        if (next.found)
+        {
+            travel = line.belt.Travel() + static_cast<std::uint64_t>(next.distance - far);
+        }
+        else if (line.belt.IsRing())
+        {
+            // One that is past comes round again.
+            if (const BeltLine::Found again = line.belt.FindItem(-1, wanted); again.found)
+            {
+                travel = line.belt.Travel() + static_cast<std::uint64_t>(again.distance + line.belt.Length() - far);
+            }
+        }
+        return {None, {}, {Waiting::On::Line, id, travel, true, near, far}};
+    }
+
+    void GridSim::TakeFrom(TilePos from, const Takable &what)
+    {
+        const PieceID source = m_tiles.Get(from);
+        if (!IsBelt(source))
+        {
+            TakeOut(from, what.item, 1);
+            return;
+        }
+        const std::uint32_t id = m_pieces[source].part;
+        Line &line = m_lines[id];
+        const BeltLine::Stretch room = line.belt.Take(what.onBelt);
+        if (what.onBelt.index == 0)
+        {
+            StopWaiting({Giver::Kind::Line, id}); // It waited to hand on this item.
+        }
+        WakeFor(line, false, room);
+        m_linesAwake.Add(id);
     }
 
     // ------------------------------------------------------------------------
@@ -224,7 +465,15 @@ namespace imhotep::gridsim
 
     GridSim::Waiting &GridSim::WaitingOf(Giver giver)
     {
-        return giver.isLine ? m_lines[giver.id].waiting : m_miners[giver.id].waiting;
+        switch (giver.kind)
+        {
+        case Giver::Kind::Line:
+            return m_lines[giver.id].waiting;
+        case Giver::Kind::Miner:
+            return m_miners[giver.id].waiting;
+        default:
+            return m_arms[giver.id].waiting;
+        }
     }
 
     void GridSim::Wait(Giver giver, Waiting waiting)
@@ -233,12 +482,16 @@ namespace imhotep::gridsim
         if (waiting.on == Waiting::On::Line)
         {
             Line &line = m_lines[waiting.id];
-            line.waiters.push_back({giver, waiting.travel});
+            line.waiters.push_back({giver, waiting});
             line.nextWake = std::min(line.nextWake, waiting.travel);
         }
         else if (waiting.on == Waiting::On::Chest)
         {
             m_chests[waiting.id].waiters.push_back(giver);
+        }
+        else if (waiting.on == Waiting::On::Maker)
+        {
+            m_makers[waiting.id].waiters.push_back(giver);
         }
     }
 
@@ -254,12 +507,13 @@ namespace imhotep::gridsim
             line.nextWake = BeltLine::Never;
             for (const Waiter &waiter : line.waiters)
             {
-                line.nextWake = std::min(line.nextWake, waiter.travel);
+                line.nextWake = std::min(line.nextWake, waiter.waiting.travel);
             }
         }
-        else if (waiting.on == Waiting::On::Chest)
+        else if (waiting.on == Waiting::On::Chest || waiting.on == Waiting::On::Maker)
         {
-            auto &waiters = m_chests[waiting.id].waiters;
+            auto &waiters =
+                waiting.on == Waiting::On::Chest ? m_chests[waiting.id].waiters : m_makers[waiting.id].waiters;
             waiters.erase(std::remove(waiters.begin(), waiters.end(), giver), waiters.end());
         }
         waiting = {};
@@ -267,7 +521,15 @@ namespace imhotep::gridsim
 
     void GridSim::Wake(Giver giver)
     {
-        (giver.isLine ? m_linesAwake : m_minersAwake).Add(giver.id);
+        switch (giver.kind)
+        {
+        case Giver::Kind::Line:
+            return m_linesAwake.Add(giver.id);
+        case Giver::Kind::Miner:
+            return m_minersAwake.Add(giver.id);
+        case Giver::Kind::Arm:
+            return m_armsAwake.Add(giver.id);
+        }
     }
 
     void GridSim::WakeWaiters(Line &line, std::uint64_t travel)
@@ -276,67 +538,143 @@ namespace imhotep::gridsim
         std::size_t kept = 0;
         for (const Waiter &waiter : line.waiters)
         {
-            if (waiter.travel <= travel)
+            if (waiter.waiting.travel <= travel)
             {
                 WaitingOf(waiter.giver) = {};
                 Wake(waiter.giver);
                 continue;
             }
-            line.nextWake = std::min(line.nextWake, waiter.travel);
+            line.nextWake = std::min(line.nextWake, waiter.waiting.travel);
             line.waiters[kept++] = waiter;
         }
         line.waiters.resize(kept);
     }
 
-    void GridSim::WakeWaiters(Chest &chest)
+    void GridSim::WakeWaiters(std::vector<Giver> &waiters)
     {
-        for (const Giver giver : chest.waiters)
+        for (const Giver giver : waiters)
         {
             WaitingOf(giver) = {};
             Wake(giver);
         }
-        chest.waiters.clear();
+        waiters.clear();
+    }
+
+    void GridSim::WakeFor(Line &line, bool item, BeltLine::Stretch at)
+    {
+        bool isThere = false;
+        for (Waiter &waiter : line.waiters)
+        {
+            Waiting &waiting = waiter.waiting;
+            int nearest = at.near;
+            if (waiting.forItem != item || (at.far < waiting.near && !line.belt.IsRing()))
+            {
+                continue; // It is past them already.
+            }
+            nearest += at.far < waiting.near ? line.belt.Length() : 0;
+            const std::uint64_t travel =
+                line.belt.Travel() + static_cast<std::uint64_t>(std::max(nearest - waiting.far, 0));
+            if (travel < waiting.travel)
+            {
+                waiting.travel = travel;
+                WaitingOf(waiter.giver).travel = travel;
+                line.nextWake = std::min(line.nextWake, travel);
+            }
+            isThere = isThere || waiting.travel <= line.belt.Travel();
+        }
+        if (isThere)
+        {
+            WakeWaiters(line, line.belt.Travel());
+        }
+    }
+
+    void GridSim::WakeArmsAround(PieceID id)
+    {
+        const Piece &piece = m_pieces[id];
+        ForEachAround(piece.at, FootprintSize(TypeOf(id), piece.turn),
+                      [this](PieceID beside)
+                      {
+                          if (TypeOf(beside).kind != PieceKind::Arm)
+                          {
+                              return;
+                          }
+                          const Giver arm{Giver::Kind::Arm, m_pieces[beside].part};
+                          if (m_arms[arm.id].held == None && WaitingOf(arm).on != Waiting::On::Nothing)
+                          {
+                              StopWaiting(arm);
+                              Wake(arm);
+                          }
+                      });
     }
 
     void GridSim::WakeAll()
     {
+        const auto wake = [this](Giver giver)
+        {
+            StopWaiting(giver);
+            Wake(giver);
+        };
         for (std::uint32_t id = 0; id < m_lines.size(); ++id)
         {
             if (!m_lines[id].tiles.empty())
             {
-                StopWaiting({true, id});
-                Wake({true, id});
+                wake({Giver::Kind::Line, id});
             }
         }
         for (std::uint32_t id = 0; id < m_miners.size(); ++id)
         {
             if (m_miners[id].piece != NoPiece)
             {
-                StopWaiting({false, id});
-                Wake({false, id});
+                wake({Giver::Kind::Miner, id});
+            }
+        }
+        for (std::uint32_t id = 0; id < m_makers.size(); ++id)
+        {
+            if (m_makers[id].piece != NoPiece)
+            {
+                m_makersAwake.Add(id);
+            }
+        }
+        for (std::uint32_t id = 0; id < m_arms.size(); ++id)
+        {
+            if (m_arms[id].piece != NoPiece)
+            {
+                wake({Giver::Kind::Arm, id});
             }
         }
     }
 
     // ------------------------------------------------------------------------
-    // Chests and queries
+    // What is inside, and other queries
     // ------------------------------------------------------------------------
 
     std::uint32_t GridSim::PutIn(TilePos at, ItemID item, std::uint32_t count)
     {
         const PieceID id = m_tiles.Get(at);
-        if (id == NoPiece || TypeOf(id).kind != PieceKind::Chest || !m_catalog->HasItem(item))
+        if (id == NoPiece || !m_catalog->HasItem(item))
         {
             return 0;
         }
-        Chest &chest = m_chests[m_pieces[id].part];
-        // It can hold more than its capacity, if that was larger when the grid was saved.
-        const auto capacity = static_cast<std::uint32_t>(TypeOf(id).capacity);
-        const std::uint32_t added = std::min(count, capacity - std::min(capacity, chest.total));
+        const std::uint32_t part = m_pieces[id].part;
+        std::uint32_t added = 0;
+        if (TypeOf(id).kind == PieceKind::Chest)
+        {
+            // It can hold more than its capacity, if that was larger when the grid was saved.
+            Chest &chest = m_chests[part];
+            const auto capacity = static_cast<std::uint32_t>(TypeOf(id).capacity);
+            added = std::min(count, capacity - std::min(capacity, chest.total));
+            chest.total += added;
+            AddUp(chest.contents, item, added);
+        }
+        else if (TypeOf(id).kind == PieceKind::Maker)
+        {
+            added = std::min(count, RoomFor(m_makers[part], item));
+            AddUp(m_makers[part].in, item, added);
+            m_makersAwake.Add(part);
+        }
         if (added != 0)
         {
-            AddUp(chest.contents, item, added);
-            chest.total += added;
+            WakeArmsAround(id);
         }
         return added;
     }
@@ -344,33 +682,97 @@ namespace imhotep::gridsim
     std::uint32_t GridSim::TakeOut(TilePos at, ItemID item, std::uint32_t count)
     {
         const PieceID id = m_tiles.Get(at);
-        if (id == NoPiece || TypeOf(id).kind != PieceKind::Chest)
+        std::uint32_t taken = 0;
+        if (id != NoPiece && TypeOf(id).kind == PieceKind::Chest)
         {
-            return 0;
+            Chest &chest = m_chests[m_pieces[id].part];
+            taken = TakeAway(chest.contents, item, count);
+            chest.total -= taken;
+            if (taken != 0)
+            {
+                WakeWaiters(chest.waiters);
+            }
         }
-        Chest &chest = m_chests[m_pieces[id].part];
-        const auto stack = std::find_if(chest.contents.begin(), chest.contents.end(),
-                                        [item](const ItemStack &held) { return held.item == item; });
-        if (stack == chest.contents.end() || count == 0)
+        else if (id != NoPiece && TypeOf(id).kind == PieceKind::Maker)
         {
-            return 0;
+            Maker &maker = m_makers[m_pieces[id].part];
+            taken = TakeAway(maker.out, item, count);
+            taken += TakeAway(maker.in, item, count - taken);
+            if (taken != 0)
+            {
+                Changed(m_pieces[id].part);
+            }
         }
-        const std::uint32_t taken = std::min(count, stack->count);
-        stack->count -= taken;
-        chest.total -= taken;
-        if (stack->count == 0)
-        {
-            chest.contents.erase(stack);
-        }
-        WakeWaiters(chest);
         return taken;
     }
 
     std::vector<ItemStack> GridSim::Contents(TilePos at) const
     {
         const PieceID id = m_tiles.Get(at);
-        return id != NoPiece && TypeOf(id).kind == PieceKind::Chest ? m_chests[m_pieces[id].part].contents
-                                                                    : std::vector<ItemStack>{};
+        if (id == NoPiece)
+        {
+            return {};
+        }
+        const std::uint32_t part = m_pieces[id].part;
+        switch (TypeOf(id).kind)
+        {
+        case PieceKind::Chest:
+            return m_chests[part].contents;
+        case PieceKind::Maker:
+        {
+            std::vector<ItemStack> all = m_makers[part].in;
+            for (const ItemStack &stack : m_makers[part].out)
+            {
+                AddUp(all, stack.item, stack.count);
+            }
+            return all;
+        }
+        case PieceKind::Arm:
+            return m_arms[part].held == None ? std::vector<ItemStack>{}
+                                             : std::vector<ItemStack>{{m_arms[part].held, 1}};
+        default:
+            return {};
+        }
+    }
+
+    MakerInfo GridSim::MakerAt(TilePos at) const
+    {
+        const PieceID id = m_tiles.Get(at);
+        if (id == NoPiece || TypeOf(id).kind != PieceKind::Maker || m_makers[m_pieces[id].part].recipe == None)
+        {
+            return {};
+        }
+        const Maker &maker = m_makers[m_pieces[id].part];
+        if (maker.doneAt != 0)
+        {
+            return {maker.recipe, MakerState::Making, Progress(maker.doneAt, RecipeOf(maker)->steps)};
+        }
+        return {maker.recipe, IsFull(maker) ? MakerState::Full : MakerState::Waiting, 0.0f};
+    }
+
+    ArmInfo GridSim::ArmAt(TilePos at) const
+    {
+        const PieceID id = m_tiles.Get(at);
+        if (id == NoPiece || TypeOf(id).kind != PieceKind::Arm)
+        {
+            return {};
+        }
+        const Arm &arm = m_arms[m_pieces[id].part];
+        const int steps = TypeOf(id).armSteps;
+        if (arm.held != None)
+        {
+            return arm.doneAt == 0 ? ArmInfo{ArmState::Blocked, arm.held, 1.0f}
+                                   : ArmInfo{ArmState::Bringing, arm.held, Progress(arm.doneAt, steps / 2)};
+        }
+        return arm.doneAt == 0 ? ArmInfo{ArmState::Waiting, None, 0.0f}
+                               : ArmInfo{ArmState::Returning, None, 1.0f - Progress(arm.doneAt, steps - steps / 2)};
+    }
+
+    /// How far something that takes this many steps is, from 0 to 1.
+    float GridSim::Progress(std::uint64_t doneAt, int steps) const
+    {
+        const float left = static_cast<float>(doneAt - m_step) / static_cast<float>(steps);
+        return 1.0f - std::min(left, 1.0f);
     }
 
     MinerState GridSim::StateOfMiner(TilePos at) const
@@ -400,8 +802,13 @@ namespace imhotep::gridsim
         {
             return miner.held != None ? 1.0f : 0.0f;
         }
-        const float left = static_cast<float>(miner.doneAt - m_step) / static_cast<float>(TypeOf(id).mineSteps);
-        return 1.0f - std::min(left, 1.0f);
+        return Progress(miner.doneAt, TypeOf(id).mineSteps);
+    }
+
+    bool GridSim::IsBeltRunning(TilePos at) const
+    {
+        const PieceID id = m_tiles.Get(at);
+        return IsBelt(id) && !m_lines[m_pieces[id].part].belt.StandsStill(PartOn(m_pieces[id]));
     }
 
     void GridSim::ItemsIn(TilePos northWest, TilePos southEast, std::vector<BeltItem> &items) const
@@ -463,6 +870,10 @@ namespace imhotep::gridsim
         counts.miners = m_miners.size() - m_freeMiners.size();
         counts.minersAwake = m_minersAwake.Count();
         counts.chests = m_chests.size() - m_freeChests.size();
+        counts.makers = m_makers.size() - m_freeMakers.size();
+        counts.makersAwake = m_makersAwake.Count();
+        counts.arms = m_arms.size() - m_freeArms.size();
+        counts.armsAwake = m_armsAwake.Count();
         return counts;
     }
 
@@ -471,8 +882,20 @@ namespace imhotep::gridsim
         return line.belt.Length() - EndMargin - static_cast<int>(place) * TileUnits - along;
     }
 
+    BeltLine::Stretch GridSim::PartOn(const Piece &belt) const
+    {
+        const Line &line = m_lines[belt.part];
+        // Half an item more at the start of a line
+        const int far = belt.place == 0 ? line.belt.Length() : DistanceOf(line, belt.place, 0);
+        return {DistanceOf(line, belt.place, TileUnits) + 1, far};
+    }
+
     void GridSim::AddUp(std::vector<ItemStack> &stacks, ItemID item, std::uint32_t count)
     {
+        if (count == 0)
+        {
+            return;
+        }
         for (ItemStack &stack : stacks)
         {
             if (stack.item == item)
@@ -482,6 +905,30 @@ namespace imhotep::gridsim
             }
         }
         stacks.push_back({item, count});
+    }
+
+    std::uint32_t GridSim::CountOf(const std::vector<ItemStack> &stacks, ItemID item)
+    {
+        const auto stack =
+            std::find_if(stacks.begin(), stacks.end(), [item](const ItemStack &held) { return held.item == item; });
+        return stack == stacks.end() ? 0 : stack->count;
+    }
+
+    std::uint32_t GridSim::TakeAway(std::vector<ItemStack> &stacks, ItemID item, std::uint32_t count)
+    {
+        const auto stack =
+            std::find_if(stacks.begin(), stacks.end(), [item](const ItemStack &held) { return held.item == item; });
+        if (stack == stacks.end())
+        {
+            return 0;
+        }
+        const std::uint32_t taken = std::min(count, stack->count);
+        stack->count -= taken;
+        if (stack->count == 0)
+        {
+            stacks.erase(stack);
+        }
+        return taken;
     }
 
     std::string GridSim::FindMistake() const
@@ -494,11 +941,13 @@ namespace imhotep::gridsim
             {
                 const auto &waiters = m_lines[waiting.id].waiters;
                 return std::count_if(waiters.begin(), waiters.end(), [&](const Waiter &waiter)
-                                     { return waiter.giver == giver && waiter.travel == waiting.travel; }) == 1;
+                                     { return waiter.giver == giver && waiter.waiting.travel == waiting.travel; }) == 1;
             }
             case Waiting::On::Chest:
+            case Waiting::On::Maker:
             {
-                const auto &waiters = m_chests[waiting.id].waiters;
+                const auto &waiters =
+                    waiting.on == Waiting::On::Chest ? m_chests[waiting.id].waiters : m_makers[waiting.id].waiters;
                 return std::count(waiters.begin(), waiters.end(), giver) == 1;
             }
             default:
@@ -536,7 +985,7 @@ namespace imhotep::gridsim
             {
                 return name + "awake when it shouldn't be, or asleep with something to do";
             }
-            if (!isListed({true, id}, line.waiting) ||
+            if (!isListed({Giver::Kind::Line, id}, line.waiting) ||
                 (line.waiting.on != Waiting::On::Nothing && !line.belt.FrontAtEnd()))
             {
                 return name + "it waits for something that won't wake it";
@@ -546,7 +995,7 @@ namespace imhotep::gridsim
         {
             const Miner &miner = m_miners[id];
             const std::string name = "miner " + std::to_string(id) + ": ";
-            if (!isListed({false, id}, miner.waiting) ||
+            if (!isListed({Giver::Kind::Miner, id}, miner.waiting) ||
                 (miner.waiting.on != Waiting::On::Nothing && miner.held == None))
             {
                 return name + "it waits for something that won't wake it";
@@ -568,6 +1017,42 @@ namespace imhotep::gridsim
             if (total != chest.total)
             {
                 return "chest " + std::to_string(id) + ": its count is wrong";
+            }
+        }
+        for (std::uint32_t id = 0; id < m_makers.size(); ++id)
+        {
+            const Maker &maker = m_makers[id];
+            const std::string name = "maker " + std::to_string(id) + ": ";
+            if (maker.piece == NoPiece)
+            {
+                if (m_makersAwake.Has(id) || !maker.waiters.empty() || !maker.in.empty() || !maker.out.empty())
+                {
+                    return name + "it is gone, but not all of it";
+                }
+                continue;
+            }
+            if (maker.doneAt != 0 && !HasAll(maker))
+            {
+                return name + "it makes something without having what that needs";
+            }
+            if (!m_makersAwake.Has(id) && maker.doneAt <= m_step && HasAll(maker) && !IsFull(maker))
+            {
+                return name + "asleep with something to do";
+            }
+        }
+        for (std::uint32_t id = 0; id < m_arms.size(); ++id)
+        {
+            const Arm &arm = m_arms[id];
+            const std::string name = "arm " + std::to_string(id) + ": ";
+            const bool isWaiting = arm.waiting.on != Waiting::On::Nothing;
+            if (!isListed({Giver::Kind::Arm, id}, arm.waiting) || (isWaiting && arm.doneAt != 0))
+            {
+                return name + "it waits for something that won't wake it";
+            }
+            if (arm.piece != NoPiece && !m_armsAwake.Has(id) && arm.doneAt <= m_step &&
+                (!isWaiting || (arm.held == None && FindTakable(arm).item != None)))
+            {
+                return name + "asleep with something to do";
             }
         }
         return {};

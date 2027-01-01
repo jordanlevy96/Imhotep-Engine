@@ -23,8 +23,18 @@ namespace
     std::string g_binary;
 
     /// Stand-in for the game: exercises real spawn, arguments, environment and working directory.
-    int RunFakeRuntime(const char *configPath, const char *game = nullptr)
+    int RunFakeRuntime(const char *configPath, const char *game, const char *drafts)
     {
+        if (drafts)
+        {
+            // Says what it got, for the test to read.
+            for (const auto &draft : YAML::LoadFile(drafts))
+            {
+                std::cout << "draft " << draft.first.as<std::string>() << ": " << draft.second.as<std::string>() << std::endl;
+            }
+            std::cout << "scene " << YAML::LoadFile(configPath)["game"]["scenePath"].as<std::string>() << std::endl;
+            return 0;
+        }
         const auto config = YAML::LoadFile(configPath);
         if (std::getenv("USER_SETTINGS_PATH")) return 91;
         const auto scenePath = fs::path(game ? game : "../res") / config["game"]["scenePath"].as<std::string>();
@@ -89,19 +99,39 @@ namespace
                    ", custom: preserved}\nwindow: {windowWidth: 800}\n";
         }
 
-        bool Start(PlaySession &play) { return play.Start(scene, false, g_binary, build); }
+        PlayRequest Request() const
+        {
+            PlayRequest request;
+            request.scenePath = scene;
+            request.executable = g_binary;
+            request.workingDirectory = build;
+            return request;
+        }
+        bool Start(PlaySession &play) { return play.Start(Request()); }
+
+        /// Waits until the game has ended by itself.
+        void Finish()
+        {
+            for (int i = 0; i < 200 && session.IsRunning(); ++i)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                session.Poll();
+            }
+        }
     };
 }
 
 int main(int argc, char **argv)
 {
-    if (argc == 3 && std::string(argv[1]) == "--config")
+    if (argc > 1 && std::string(argv[1]) == "--config")
     {
-        return RunFakeRuntime(argv[2]);
-    }
-    if (argc == 5 && std::string(argv[1]) == "--config" && std::string(argv[3]) == "--game")
-    {
-        return RunFakeRuntime(argv[2], argv[4]);
+        const char *game = nullptr;
+        const char *drafts = nullptr;
+        for (int i = 3; i + 1 < argc; i += 2)
+        {
+            (std::string(argv[i]) == "--game" ? game : drafts) = argv[i + 1];
+        }
+        return RunFakeRuntime(argv[2], game, drafts);
     }
     g_binary = fs::absolute(argv[0]).string();
     return doctest::Context(argc, argv).run();
@@ -119,14 +149,18 @@ TEST_CASE_FIXTURE(PlayFixture, "Save As changes only the edited field")
                   "reopened authored scene is not clean or complete");
 }
 
-TEST_CASE_FIXTURE(PlayFixture, "Play refuses to start without a config, a saved scene and a runtime")
+TEST_CASE_FIXTURE(PlayFixture, "Play refuses to start without a config, a scene and a runtime")
 {
     CHECK_MESSAGE(!Start(session), "Play accepted no configuration");
     REQUIRE_MESSAGE(session.SelectConfig(resources, "game.yaml"), "valid config rejected");
     CHECK_MESSAGE(!session.SelectConfig(resources, "../build/missing.yaml"), "outside config accepted");
     CHECK_MESSAGE(session.GetConfigPath() == "game.yaml", "failed selection lost config");
-    CHECK_MESSAGE(!session.Start(scene, true, g_binary, build), "dirty scene played");
-    CHECK_MESSAGE(!session.Start(scene, false, "/missing/runtime", build), "missing runtime accepted");
+    PlayRequest request = Request();
+    request.scenePath = (root / "res/none.yaml").string();
+    CHECK_MESSAGE(!session.Start(request), "missing scene played");
+    request = Request();
+    request.executable = "/missing/runtime";
+    CHECK_MESSAGE(!session.Start(request), "missing runtime accepted");
 }
 
 #if defined(__APPLE__) || defined(__linux__)
@@ -136,13 +170,10 @@ TEST_CASE_FIXTURE(PlayFixture, "Play runs the game on the authored scene and rep
     setenv("USER_SETTINGS_PATH", "/must-not-reach-child", 1);
     REQUIRE_MESSAGE(Start(session), "spawn failed");
     CHECK_MESSAGE(!Start(session), "second child started");
-    for (int i = 0; i < 200 && session.IsRunning(); ++i)
-    {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        session.Poll();
-    }
+    Finish();
     CHECK_MESSAGE(!session.IsRunning(), "exit code not reported");
     CHECK_MESSAGE(session.GetStatus() == doctest::Contains("code 7"), "exit code not reported");
+    CHECK(session.HasFailed());
     CHECK_MESSAGE(ReadFile(session.GetLogPath()) == doctest::Contains("configuration accepted"),
                   "child output not captured");
     auto generated = YAML::LoadFile((fs::path(session.GetLogPath()).parent_path() / "settings.yaml").string());
@@ -163,16 +194,40 @@ TEST_CASE_FIXTURE(PlayFixture, "Play runs a game from its own folder, with the r
     REQUIRE_MESSAGE(session.SelectConfig(folders, ResourceFolders::GameConfig), session.GetStatus());
     CHECK(session.IsSelected(folders, ResourceFolders::GameConfig));
     CHECK_MESSAGE(!session.IsSelected(resources, ResourceFolders::GameConfig), "another game's config counts as selected");
-    CHECK_MESSAGE(!session.Start(referenceScene.string(), false, g_binary, build), "a scene from elsewhere played");
-    CHECK(session.GetStatus() == doctest::Contains("Save the scene in its game's folder"));
-    REQUIRE_MESSAGE(session.Start((game / "scenes/Main.yaml").string(), false, g_binary, build), session.GetStatus());
-    for (int i = 0; i < 200 && session.IsRunning(); ++i)
-    {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        session.Poll();
-    }
+    PlayRequest request = Request();
+    request.scenePath = (game / "scenes/Main.yaml").string();
+    REQUIRE_MESSAGE(session.Start(request), session.GetStatus());
+    Finish();
     CHECK_MESSAGE(session.GetStatus() == doctest::Contains("code 7"), session.GetStatus());
     CHECK_MESSAGE(fs::path(session.GetLogPath()).parent_path().parent_path() == fs::canonical(build), "Play wrote into the game's folder");
+}
+
+TEST_CASE_FIXTURE(PlayFixture, "What isn't saved goes to the game beside the files")
+{
+    REQUIRE(session.SelectConfig(resources, "game.yaml"));
+    PlayRequest request = Request();
+    request.sceneText = "name: \"Quotes: 'and' \\\\ #\"\n";
+    request.drafts["/somewhere/page.html"] = "<p>\n\ttwo lines</p>  \n";
+    REQUIRE_MESSAGE(session.Start(request), session.GetStatus());
+    Finish();
+    CHECK_FALSE(session.HasFailed());
+    std::string output = ReadFile(session.GetLogPath());
+    CHECK(output == doctest::Contains("scene scene.yaml\n"));
+    CHECK(output == doctest::Contains("draft " + (root / "res").string() + "/scene.yaml: " + *request.sceneText));
+    CHECK(output == doctest::Contains("draft /somewhere/page.html: " + request.drafts.begin()->second));
+    CHECK_MESSAGE(ReadFile(scene) == authored, "Play wrote into the scene");
+
+    // A scene that is outside of the resources, or has no file, gets a name there without a file.
+    const fs::path first = fs::path(session.GetLogPath()).parent_path();
+    request = Request();
+    request.scenePath = referenceScene.string();
+    REQUIRE_MESSAGE(session.Start(request), session.GetStatus());
+    Finish();
+    output = ReadFile(session.GetLogPath());
+    CHECK(output == doctest::Contains("scene scenes/not-saved-yet.yaml"));
+    CHECK(output == doctest::Contains("/scenes/not-saved-yet.yaml: " + referenceBytes));
+    CHECK_FALSE(fs::exists(root / "res/scenes"));
+    CHECK_MESSAGE(!fs::exists(first), "the folder of the game before stays");
 }
 
 TEST_CASE_FIXTURE(PlayFixture, "Stop ends a running game and leaves the source files alone")
@@ -187,6 +242,7 @@ TEST_CASE_FIXTURE(PlayFixture, "Stop ends a running game and leaves the source f
     CHECK_MESSAGE(!session.SelectConfig(resources, "game.yaml"), "running config switched");
     session.Stop();
     CHECK_MESSAGE(!session.IsRunning(), "Stop retained child");
+    CHECK_FALSE(session.HasFailed());
     session.Stop(); // Idempotent, no stale PID signal.
     CHECK_MESSAGE(ReadFile(scene) == authored, "Stop changed authored scene");
     CHECK_MESSAGE(ReadFile(configPath) == doctest::Contains("templateName: Wait"), "Play overwrote selected config");

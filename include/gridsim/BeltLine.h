@@ -54,6 +54,7 @@ namespace imhotep::gridsim
         /// True if the first item is at the end, ready to be handed on.
         bool FrontAtEnd() const { return !m_ring && !Empty() && m_gaps[m_head] == 0; }
         ItemID Front() const { return m_items[m_head]; }
+        ItemID ItemAt(std::size_t index) const { return m_items[m_head + index]; } ///< By its place in the order
 
         /// Moves every item that has room, by up to Speed().
         void Advance();
@@ -61,8 +62,46 @@ namespace imhotep::gridsim
         /// Takes the first item off. Call only when FrontAtEnd().
         ItemID PopFront();
 
+        /// An item on the line, as FindItem() gives it.
+        struct Found
+        {
+            bool found = false;
+            std::size_t index = 0; ///< Its place in the order, front first
+            int distance = 0;
+        };
+
+        /// The first item from the front that is further than @p past from the end, and for which wanted(item) is true.
+        template <typename Wanted>
+        Found FindItem(int past, Wanted wanted) const
+        {
+            int distance = -ItemUnits;
+            for (std::size_t i = m_head; i < m_items.size(); ++i)
+            {
+                distance += ItemUnits + m_gaps[i];
+                if (distance > past && wanted(m_items[i]))
+                {
+                    return {true, i - m_head, distance};
+                }
+            }
+            return {};
+        }
+
+        struct Stretch
+        {
+            int near = 0; ///< Distances to the end
+            int far = 0;
+        };
+
+        /// Takes off an item that FindItem() found, wherever it is on the line.
+        /// @return Where an item has room now
+        Stretch Take(const Found &item);
+
+        /// True if there are items on a part of the line and none of them has room to move.
+        bool StandsStill(Stretch part) const;
+
         /// Looks for room for an item whose distance to the end is @p distance. The wait it gives holds
         /// for places at least ItemUnits from the end: nearer, taking the first item off can make room at once.
+        /// Take() can make room anywhere.
         Room FindRoom(int distance) const;
 
         /// Puts an item where FindRoom() found room for it.

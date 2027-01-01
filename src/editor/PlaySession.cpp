@@ -1,6 +1,8 @@
 /** @file PlaySession.cpp Configuration validation and child-process lifecycle. */
 #include "editor/PlaySession.h"
 #include "editor/SceneDocument.h"
+#include "util/SourceText.h"
+#include "util/ViewLink.h"
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -36,6 +38,15 @@ namespace
         }
         return file;
     }
+}
+
+namespace
+{
+    /// Name for a scene that has no file in the resources. Nothing is written there.
+    constexpr const char *kUnsavedScene = "scenes/not-saved-yet.yaml";
+    /// Where the game finds its ends of the ViewLink
+    constexpr int kViewMemory = 3;
+    constexpr int kViewSocket = 4;
 }
 
 PlaySession::~PlaySession()
@@ -83,8 +94,7 @@ bool PlaySession::SelectConfig(const ResourceFolders &resources, const std::stri
     }
 }
 
-bool PlaySession::Start(const std::string &scenePath, bool dirty, const std::string &executable,
-                        const std::string &workingDirectory)
+bool PlaySession::Start(const PlayRequest &request)
 {
     try
     {
@@ -92,10 +102,6 @@ bool PlaySession::Start(const std::string &scenePath, bool dirty, const std::str
         if (IsRunning())
         {
             throw std::runtime_error("Play is already running.");
-        }
-        if (dirty || scenePath.empty())
-        {
-            throw std::runtime_error("Save the authored scene before Play.");
         }
         if (m_configPath.empty())
         {
@@ -106,24 +112,29 @@ bool PlaySession::Start(const std::string &scenePath, bool dirty, const std::str
         {
             return false;
         }
-        const auto cwd = fs::canonical(workingDirectory);
+        const auto cwd = fs::canonical(request.workingDirectory);
         const auto &folders = m_resources.GetFolders();
         if (fs::canonical(cwd / "../res") != fs::canonical(folders.back()))
         {
             throw std::runtime_error("Play must run from this project's build directory.");
         }
-        const auto scene = fs::canonical(scenePath);
-        const auto sceneName = m_resources.NameOf(scene.string());
-        if (sceneName.empty())
+        auto drafts = request.drafts;
+        auto sceneName = request.scenePath.empty() ? "" : m_resources.NameOf(request.scenePath);
+        if (!request.sceneText)
         {
-            throw std::runtime_error("Save the scene in its game's folder or in the engine's res/ to play it.");
+            SceneDocument document;
+            if (!document.Load(request.scenePath))
+            {
+                throw std::runtime_error(document.GetError());
+            }
         }
-        SceneDocument document;
-        if (!document.Load(scene.string()))
+        if (request.sceneText || sceneName.empty())
         {
-            throw std::runtime_error(document.GetError());
+            sceneName = sceneName.empty() ? kUnsavedScene : sceneName;
+            drafts[m_resources.Find(sceneName)] =
+                request.sceneText ? *request.sceneText : SourceText::Read(request.scenePath);
         }
-        const auto binary = fs::canonical(executable);
+        const auto binary = fs::canonical(request.executable);
 #if defined(__APPLE__) || defined(__linux__)
         // Reserve a unique output directory atomically; never overwrite authored files.
         std::string directory = (cwd / ".editor-play-XXXXXX").string();
@@ -134,9 +145,15 @@ bool PlaySession::Start(const std::string &scenePath, bool dirty, const std::str
             throw std::runtime_error(std::strerror(errno));
         }
         directory = buffer.data();
+        if (!m_directory.empty())
+        {
+            std::error_code ignored;
+            fs::remove_all(m_directory, ignored); // Every Play makes one, so only the last stays.
+        }
+        m_directory = directory;
         auto config = YAML::Clone(m_config);
         config["game"]["scenePath"] = sceneName;
-        config["game"]["logPath"] = "editor-play-" + fs::path(directory).filename().string() + ".log";
+        config["game"]["logPath"] = "editor-play.log"; // The next Play writes over it. output.log has the same lines.
         const auto configPath = (fs::path(directory) / "settings.yaml").string();
         m_logPath = (fs::path(directory) / "output.log").string();
         std::ofstream output(configPath);
@@ -162,6 +179,21 @@ bool PlaySession::Start(const std::string &scenePath, bool dirty, const std::str
         {
             arguments.insert(arguments.end(), {"--game", fs::canonical(folders.front()).string()});
         }
+        if (!drafts.empty())
+        {
+            const auto draftsPath = (fs::path(directory) / "drafts.yaml").string();
+            SourceText::WriteDrafts(draftsPath, drafts);
+            arguments.insert(arguments.end(), {"--drafts", draftsPath});
+        }
+        if (request.view)
+        {
+            arguments.insert(arguments.end(),
+                             {"--editor-view", std::to_string(kViewMemory), std::to_string(kViewSocket)});
+#ifdef __APPLE__
+            // macOS slows down apps without a visible window. AppKit reads its settings from the arguments too.
+            arguments.insert(arguments.end(), {"-NSAppSleepDisabled", "YES"});
+#endif
+        }
         std::vector<char *> argv;
         for (auto &argument : arguments) argv.push_back(argument.data());
         argv.push_back(nullptr);
@@ -171,12 +203,18 @@ bool PlaySession::Start(const std::string &scenePath, bool dirty, const std::str
         result = posix_spawn_file_actions_addchdir_np(&actions, cwd.c_str());
         if (result == 0) result = posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, m_logPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
         if (result == 0) result = posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO);
+        if (request.view)
+        {
+            if (result == 0) result = posix_spawn_file_actions_adddup2(&actions, request.view->GetMemory(), kViewMemory);
+            if (result == 0) result = posix_spawn_file_actions_adddup2(&actions, request.view->GetOtherEnd(), kViewSocket);
+        }
         pid_t pid = -1;
         if (result == 0) result = posix_spawn(&pid, argv[0], &actions, nullptr, argv.data(), env.data());
         posix_spawn_file_actions_destroy(&actions);
         if (result != 0) throw std::runtime_error(std::strerror(result));
         m_pid = pid;
-        m_status = "Runtime launched; output: " + m_logPath;
+        m_failed = false;
+        m_status = "The game is running. Output: " + m_logPath;
         return true;
 #else
         throw std::runtime_error("Separate-process Play is currently supported on macOS and Linux.");
@@ -198,14 +236,15 @@ void PlaySession::Poll()
     if (result == m_pid)
     {
         m_pid = -1;
-        m_status = WIFEXITED(status) ? "Runtime exited with code " + std::to_string(WEXITSTATUS(status))
-                                   : "Runtime ended by signal " + std::to_string(WTERMSIG(status));
-        m_status += "; output: " + m_logPath;
+        m_failed = !WIFEXITED(status) || WEXITSTATUS(status) != 0;
+        m_status = WIFEXITED(status) ? "The game ended with code " + std::to_string(WEXITSTATUS(status))
+                                     : "The game crashed (signal " + std::to_string(WTERMSIG(status)) + ")";
+        m_status += ". Output: " + m_logPath;
     }
     else if (result < 0 && errno == ECHILD)
     {
         m_pid = -1;
-        m_status = "Runtime is no longer owned by the Editor.";
+        m_status = "The game no longer belongs to the editor.";
     }
 #endif
 }
@@ -229,6 +268,7 @@ void PlaySession::Stop()
         while (waitpid(m_pid, &status, 0) < 0 && errno == EINTR) {}
         m_pid = -1;
     }
-    m_status = "Play stopped; output: " + m_logPath;
+    m_failed = false; // Ended on purpose
+    m_status = "Play stopped. Output: " + m_logPath;
 #endif
 }

@@ -10,7 +10,7 @@
  * @brief Check one saved scene
  *
  * Covers YAML and scene structure, component types and fields, the files they name, light references,
- * and the syntax of every Lua file the scene loads. Module contracts, shader compilation and runtime
+ * the syntax of every Lua file the scene loads, and the data tables of a game that has its own folder. Module contracts, shader compilation and runtime
  * errors need a play run (imhotep --play).
  *
  * @param resources The game's folder, if it has its own, and the engine's res/

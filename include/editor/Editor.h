@@ -6,6 +6,8 @@
 #include "controllers/Registry.h"
 #include "systems/HTMLRendererMT.h"
 #include "systems/ReactiveUI.h"
+#include "systems/LuaUIState.h"
+#include "util/Logger.h"
 #include "editor/EditorCamera.h"
 #include "editor/SceneViewport.h"
 #include "editor/TransformGizmo.h"
@@ -13,12 +15,15 @@
 #include "editor/ElementHandles.h"
 #include "editor/ElementStyle.h"
 #include "editor/EffectSettings.h"
+#include "editor/GameView.h"
 #include "editor/ScreenLines.h"
 #include "editor/ScriptPreview.h"
 #include "editor/UIPage.h"
 #include "editor/UITemplateManager.h"
 #include "editor/SceneSession.h"
 #include "editor/PlaySession.h"
+#include "editor/PictureThumbnail.h"
+#include "editor/TableEdit.h"
 #include "editor/EditorSnapshotIpc.h"
 #include "perf/SystemTimings.h"
 #include <unordered_map>
@@ -96,6 +101,7 @@ private:
     void UpdatePanelLimit();
     /// The mouse wheel over the left panel scrolls the object list, and over the inspector the script settings.
     bool HandleScroll(const InputEvent &event);
+    float GetInspectorWidth() const; ///< Of the right panel, in window units
     /// Calls one of the page's own Lua methods (res/ui/state/editor.lua) and redraws the page.
     template <typename... Args> void CallUIMethod(const char *name, Args &&...args);
     void UpdateSystems(double deltaTime);
@@ -205,6 +211,66 @@ private:
     void ShowElementTag();
     std::vector<ScreenLine> GetElementLines() const;
 
+    // --- Playing (EditorPlay.cpp): the game in the scene view, or in a window of its own ---
+    void AddPlayMethods(sol::table methods);
+    /// Plays the scene as it is now, with everything that isn't saved yet.
+    void Play(bool inView);
+    void StopPlay();
+    /// Ctrl/Cmd+P and its variants: play or stop, pause, one tick. False for other keys.
+    bool HandlePlayKey(const std::string &key, int mods);
+    /// Gives the game what belongs to it. Gets every event before the rest of the editor.
+    bool HandlePlayInput(const InputEvent &event);
+    /// Runs every frame, before drawing.
+    void UpdatePlay();
+    void ShowPlay();
+    /// The game takes the place of the scene in the view.
+    bool IsGameShown() const { return m_gameView.HasPicture() && IsSceneViewOpen(); }
+    /// A place in the window as one in the game's picture, from 0 to 1. Outside of the picture it is outside of that.
+    glm::vec2 InGame(const glm::vec2 &at) const;
+    GameView m_gameView;
+    std::string m_playProblem; ///< Why the last game ended, if that wasn't on purpose. Until the user puts it away.
+
+    // --- The tables view (EditorTables.cpp): a game's data tables as sheets, with a row's fields in the right panel ---
+    bool IsTablesViewOpen() const;
+    void AddTableMethods(sol::table methods);
+    /// Runs every frame: notices that the view was opened or left, or has another size.
+    void UpdateTablesView();
+    /// The tables of the game with this configuration, for the view and for scripts and pages in the editor
+    void LoadTables(const std::string &config);
+    void ReloadTables();
+    std::string GetTableFolder() const;
+    /// A table's text is another one now.
+    void OnTableChanged();
+    /// Lets the scene's scripts read the changed tables.
+    void ShowTablesInScene();
+    const DataTable *GetOpenTable() const;
+    void OpenTable(const std::string &name);
+    void SelectCell(const std::string &row, const std::string &column);
+    void MoveCell(int across, int down);
+    /// Shows the part of the right panel that has this column.
+    void ShowGroupOf(const std::string &column);
+    /// Starts typing in the selected cell, over what it says or behind that, or flips it. False if its controls are elsewhere.
+    bool EditCell(bool replace);
+    /// Ends typing in a row's field and keeps what was typed. False if that can't be.
+    bool TakeTypedCell();
+    bool HandleTableKey(const std::string &key, int mods);
+    /// Puts a change into the files, as one step of undo with others since StartStep(). False if there is a reason not to.
+    bool TakeTableChange(const TableEdit::Change &change);
+    void StepTables(bool redo);
+    bool CreateTable();
+    bool CreateColumn();
+    /// What the list of pictures shows now. Another text means another list.
+    std::string GetPictureFilter() const;
+    void ShowTablePictures();
+    /// What is wrong with the selected row there, or empty
+    std::string GetFieldMistake(const std::string &column) const;
+    /// Shows the open table as it is now, with its mistakes and the selected row's fields.
+    void ShowTables();
+    void ShowSheet(const DataTable &table, const std::map<std::pair<std::string, std::string>, std::string> &mistakes);
+    bool MeasureSheet();
+    /// Undo, Redo and Save go to files, not to the scene.
+    bool IsFileViewOpen() const { return IsUIViewOpen() || IsTablesViewOpen(); }
+
     /// The game's window in framebuffer pixels, which a game's page takes for CSS pixels
     glm::ivec2 GetUIPageSize() const;
     bool IsGameSceneOpen() const;
@@ -296,7 +362,6 @@ private:
     void ToggleSceneCapability(const std::string &name);
     /// Takes the configuration the Game page shows. False if it can't be used; the play status then says why.
     bool SelectGameConfig();
-    void UpdatePlayStatus();
     PlaySession m_playSession;
     SceneSession m_sceneSession;
     ScriptPreview m_scriptPreview;
@@ -358,6 +423,7 @@ private:
     size_t m_clickHandlerId = std::numeric_limits<size_t>::max();
     size_t m_scrollHandlerId = std::numeric_limits<size_t>::max();
     size_t m_viewDragHandlerId = std::numeric_limits<size_t>::max();
+    size_t m_playHandlerId = std::numeric_limits<size_t>::max();
     glm::vec2 m_cursor{0.0f};  ///< Window units
     float m_scrollRows = 0.0f; ///< Part of a row still to scroll
 
@@ -424,6 +490,29 @@ private:
     std::optional<Camera> m_cameraBefore;           ///< The scene view's, while the UI view looks as the game does
     std::optional<EditorCamera> m_viewBefore;
 
+    struct TableView
+    {
+        DataTables tables;
+        std::string folder;        ///< In the game's folder
+        std::string table;         ///< Names of what is open and selected
+        std::string row;
+        std::string column;
+        int rowPlace = 0;
+        int firstRow = 0;          ///< That shows
+        int firstColumn = 0;       ///< The same, after the name
+        glm::ivec2 size{0};        ///< Room for the sheet, in window units
+        float pixelRatio = 1.0f;
+        std::string pictureFilter;
+        std::string error;         ///< Why the last change was not made
+        bool shown = false;
+        bool follows = false;      ///< The selected cell must come into view.
+        bool inCell = false;       ///< Typing started in the sheet, where keys go on to the next cell.
+        bool taking = false;       ///< Several files are changing.
+        bool stale = false;        ///< The scene's scripts have older tables.
+    };
+    TableView m_tableView;
+    PictureThumbnail m_thumbnails;
+
     std::optional<std::string> m_pictureFilter; ///< What the Picture tab lists files for, or nothing while it is closed
 
     // Text input state
@@ -443,3 +532,16 @@ private:
     // Rolling per-system timings for the MCP read_editor_timing tool.
     imhotep::perf::SystemTimings m_frameTimings;
 };
+
+template <typename... Args> void Editor::CallUIMethod(const char *name, Args &&...args)
+{
+    auto state = m_reactiveUI->GetLuaState();
+    sol::protected_function method = state->GetStateTable()["methods"][name];
+    const auto result = method(state->GetStateTable(), std::forward<Args>(args)...);
+    if (!result.valid())
+    {
+        const sol::error error = result;
+        LOG_ERROR("[Editor] {} failed: {}", name, error.what());
+    }
+    state->MarkDirty();
+}

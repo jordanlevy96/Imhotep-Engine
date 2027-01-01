@@ -3,7 +3,8 @@
  * @brief imhotep-grid-bench: build a large grid of belts, miners and chests and time its steps
  *
  * Prints one JSON object to stdout and exits 0, or an error to stderr and exits nonzero. Needs no
- * display and no files. Rows of miners fill one belt each, which ends at a chest. By default the
+ * display and no files. Rows of miners fill one belt each, which ends at a chest. With --makers an arm
+ * takes the items to a maker first, and another one takes what it makes to the chest. By default the
  * chests never fill, so everything keeps moving. With --blocked they are full, so all of it sleeps.
  */
 
@@ -20,11 +21,12 @@ using imhotep::perf::SystemTimings;
 
 namespace
 {
-    const char *kUsage =
-        "usage: imhotep-grid-bench [--lines N] [--belts N] [--miners N] [--steps N] [--warmup N] [--blocked]\n"
-        "  --lines   copies of the line (default 1000)\n"
-        "  --belts   belts in each line (default 10)\n"
-        "  --miners  miners along each line (default 1)\n";
+    const char *kUsage = "usage: imhotep-grid-bench [--lines N] [--belts N] [--miners N] [--steps N] [--warmup N] "
+                         "[--blocked] [--makers]\n"
+                         "  --lines   copies of the line (default 1000)\n"
+                         "  --belts   belts in each line (default 10)\n"
+                         "  --miners  miners along each line (default 1)\n"
+                         "  --makers  put a maker and two arms between each line and its chest\n";
 
     struct Options
     {
@@ -34,6 +36,7 @@ namespace
         int steps = 600;
         int warmup = 1200;
         bool blocked = false;
+        bool makers = false;
     };
 
     bool ParseNumber(const std::string &text, int min, int max, int &value)
@@ -54,6 +57,11 @@ namespace
             if (flag == "--blocked")
             {
                 options.blocked = true;
+                continue;
+            }
+            if (flag == "--makers")
+            {
+                options.makers = true;
                 continue;
             }
             const std::string text = i + 1 < argc ? argv[++i] : "";
@@ -104,6 +112,16 @@ namespace
         chest.kind = PieceKind::Chest;
         chest.capacity = blocked ? 1 : 1000000000;
         catalog->AddPiece(chest, error);
+        PieceType maker;
+        maker.name = "maker";
+        maker.kind = PieceKind::Maker;
+        maker.recipes = {catalog->AddRecipe({"recipe", {{1, 1}}, {{1, 1}}, 45}, error)};
+        catalog->AddPiece(maker, error);
+        PieceType arm;
+        arm.name = "arm";
+        arm.kind = PieceKind::Arm;
+        arm.armSteps = 40;
+        catalog->AddPiece(arm, error);
         return catalog;
     }
 } // namespace
@@ -122,7 +140,7 @@ int main(int argc, char **argv)
     }
 
     // Each line takes three rows: the belt, and its miners below it. Lines stand in columns, about square.
-    const int across = options.belts + 1;
+    const int across = options.belts + (options.makers ? 4 : 1);
     int columns = 1;
     while (static_cast<long long>(columns) * across * columns * across <
            static_cast<long long>(options.lines) * across * 3)
@@ -150,7 +168,13 @@ int main(int argc, char **argv)
         {
             sim.Place(1, start + TilePos{belt, 0}, Direction::East, left);
         }
-        sim.Place(3, start + TilePos{options.belts, 0}, Direction::North, left);
+        if (options.makers)
+        {
+            sim.Place(5, start + TilePos{options.belts, 0}, Direction::East, left);
+            sim.Place(4, start + TilePos{options.belts + 1, 0}, Direction::North, left);
+            sim.Place(5, start + TilePos{options.belts + 2, 0}, Direction::East, left);
+        }
+        sim.Place(3, start + TilePos{across - 1, 0}, Direction::North, left);
         for (int miner = 0; miner < options.miners; ++miner)
         {
             const TilePos at = start + TilePos{miner * 2, 1};
@@ -197,13 +221,14 @@ int main(int argc, char **argv)
               << "  \"config\": {\"lines\": " << options.lines << ", \"belts\": " << options.belts
               << ", \"miners\": " << options.miners << ", \"steps\": " << options.steps
               << ", \"warmup\": " << options.warmup << ", \"blocked\": " << (options.blocked ? "true" : "false")
-              << "},\n"
+              << ", \"makers\": " << (options.makers ? "true" : "false") << "},\n"
               << "  \"grid\": {\"width\": " << sim.Width() << ", \"height\": " << sim.Height()
               << ", \"belts\": " << counts.belts << ", \"miners\": " << counts.miners
-              << ", \"chests\": " << counts.chests << ", \"items_on_belts\": " << counts.itemsOnBelts
+              << ", \"chests\": " << counts.chests << ", \"makers\": " << counts.makers << ", \"arms\": " << counts.arms
+              << ", \"arms_awake\": " << counts.armsAwake << ", \"items_on_belts\": " << counts.itemsOnBelts
               << ", \"lines_awake\": " << counts.linesAwake << ", \"build_ms\": " << buildMs << "},\n"
-              << "  \"save\": {\"bytes\": " << saved.size() << ", \"save_ms\": " << saveMs << ", \"load_ms\": " << loadMs
-              << "},\n"
+              << "  \"save\": {\"bytes\": " << saved.size() << ", \"save_ms\": " << saveMs
+              << ", \"load_ms\": " << loadMs << "},\n"
               << "  \"step\": {";
     SystemTimings::WriteSummaryJsonFields(std::cout, SystemTimings::SummarizeSamples("step", std::move(samples)),
                                           "ms_per_step");

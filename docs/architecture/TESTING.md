@@ -38,7 +38,7 @@ For any game's scenes, by hand or through the [MCP tools](../guides/MCP_SERVER.m
 
 For a game [in its own folder](../guides/WORKFLOWS.md#make-a-game-in-its-own-folder), add the folder: `./imhotep-scene-inspect --check ../res scenes/Main.yaml <folder>` and `./imhotep --game <folder> --play 300`.
 
-The check covers YAML and scene structure, component types and fields, missing files, light names and Lua syntax. Each line is `file:line: object: message`.
+The check covers YAML and scene structure, component types and fields, missing files, light names, Lua syntax and, for a game with its own folder, its [data tables](DATA_TABLES.md#mistakes). Each line is `file:line: object: message`.
 
 ### Play runs
 
@@ -65,12 +65,14 @@ Golden-image tests (CTest label `render`) draw a fixed frame and compare it with
 | `render.pictures-demo` | Pictures that cover each other and a 3D block, tick 102 (`--config ../res/conf/pictures_demo.yaml`) |
 | `render.many-lights` | Shapes with a lamp each, a floor without one and a glass pane, tick 80 (`--config ../res/conf/many_lights.yaml`) |
 | `render.game-folder` | `examples/game-folder`, whose model and shader are its own, tick 40 (`--game ../examples/game-folder`) |
-| `render.grid-demo` | Belts, miners and chests on a small grid, tick 240 (`--config ../res/conf/grid_demo.yaml`; run it without `--capture-frame` to watch) |
+| `render.data-tables` | `examples/data-tables`, whose content comes from its tables, tick 40 (`--game ../examples/data-tables`) |
+| `render.grid-demo` | Belts, miners, chests, arms and a mixer on a small grid, tick 240 (`--config ../res/conf/grid_demo.yaml`; run it without `--capture-frame` to watch) |
 | `render.editor-selection` | Editor with `EditorTest.yaml` open and Cube1 selected (`imhotep-editor --render-capture`) |
 | `render.effects-demo` | Shapes with the presets Neon glow and Old TV, tick 60 (`--config ../res/conf/effects_demo.yaml`) |
 | `render.editor-effects` | The same scene in the editor, with the Effects tab open (`--render-capture-tab effects`) |
 | `render.editor-code` | The same with the shader panel open (`--render-capture-tab code`) |
 | `render.editor-ui` | The UI pages view with VaporQube's page (`--render-capture-tab ui`) |
+| `render.editor-tables` | The data tables view with a table of `examples/data-tables` (`--render-capture-tab tables --render-capture-select things`) |
 | `render.editor-hidpi` | The frame of `render.editor-selection` with 2 pixels per window unit, as on a Retina display (`--simulate-pixel-ratio 2`) |
 
 ```sh
@@ -82,6 +84,8 @@ scripts/render-tests.sh -R editor  # extra arguments go to ctest
 On Linux without a display the script uses `xvfb-run`. The virtual display needs `-noreset`: without it, it restarts whenever a test closes its window, and the next window sometimes finds no display. A failure leaves `actual.png`, `diff.png` (changed pixels in magenta) and `compare.png` (reference | actual | diff) in `build/render-tests/<test>/`.
 
 `render.grid-demo-controls` plays the grid demo with test keys and a test mouse: it walks, builds, saves and loads. `render.vaporqube-glow` is the VaporQube frame again with `--glow 2`, and `render.screen-effects` checks effects by numbers on simple shapes. `./imhotep-screen-effects-tests -ns -tc="Cost*"` (from `build/`) prints what Bloom and the preset Old TV cost per frame on your machine.
+
+`render.editor-play` plays a small game inside the editor: unsaved edits, keys and clicks, pause and single ticks, script errors, a crash and a hang. `editor.view-link` tests the connection between the two without a window.
 
 `render.window-mode` opens a window, fills the screen with it for a moment and changes the size of its UI.
 

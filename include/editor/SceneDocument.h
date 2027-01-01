@@ -18,7 +18,7 @@ struct SceneProblem
     int line = 0;        ///< 1-based line in file, or 0 if unknown
     std::string object;  ///< Object it belongs to; empty for scene-level problems
     std::string message;
-    std::string file;    ///< Resource-relative Lua file it is in; empty for the scene file itself
+    std::string file;    ///< Resource-relative Lua or data table file it is in; empty for the scene file itself
 };
 
 /** Edits authored scene data without executing runtime scripts. */
@@ -106,6 +106,8 @@ public:
     /// Writes through a sibling temporary file; failure retains dirty state. Rewrites only the lines of the opened
     /// file that edits changed, so comments, order and layout stay (YamlText::Update says what goes with what).
     bool Save(const std::string &path);
+    /// What Save() would write. Throws std::runtime_error if the scene can't be written as text.
+    std::string GetText() const;
 
     /** Returns a detached copy; edits to it do not modify this document. */
     YAML::Node Snapshot() const { return YAML::Clone(m_scene); }

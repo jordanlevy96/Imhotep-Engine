@@ -122,16 +122,13 @@ bool CodePanel::IsShown() const
     return m_host.state && GetShown() && m_host.isWanted();
 }
 
-bool CodePanel::CanUndo() const
+bool CodePanel::CanStep(bool redo) const
 {
-    return IsShown() && std::any_of(m_tabs.begin(), m_tabs.end(), [this](const Tab &tab)
-                                    { const auto file = m_files.find(tab.path); return file != m_files.end() && file->second.box.CanUndo(); });
-}
-
-bool CodePanel::CanRedo() const
-{
-    return IsShown() && std::any_of(m_tabs.begin(), m_tabs.end(), [this](const Tab &tab)
-                                    { const auto file = m_files.find(tab.path); return file != m_files.end() && file->second.box.CanRedo(); });
+    return std::any_of(m_tabs.begin(), m_tabs.end(), [&](const Tab &tab)
+    {
+        const auto file = m_files.find(tab.path);
+        return file != m_files.end() && (redo ? file->second.box.CanRedo() : file->second.box.CanUndo());
+    });
 }
 
 void CodePanel::Open(const std::string &path)
@@ -404,18 +401,17 @@ std::vector<std::string> CodePanel::GetUnsaved() const
     return names;
 }
 
-std::vector<std::string> CodePanel::GetUnsavedWatched() const
+std::map<std::string, std::string> CodePanel::GetDrafts() const
 {
-    std::vector<std::string> names;
-    for (const auto &path : m_host.getWatched())
+    std::map<std::string, std::string> drafts;
+    for (const auto &[path, file] : m_files)
     {
-        const auto file = m_files.find(path);
-        if (file != m_files.end() && file->second.IsUnsaved())
+        if (file.IsUnsaved())
         {
-            names.push_back(std::filesystem::path(path).filename().generic_string());
+            drafts[path] = file.box.GetText();
         }
     }
-    return names;
+    return drafts;
 }
 
 bool CodePanel::Key(const std::string &key, int mods)
@@ -595,33 +591,57 @@ void CodePanel::Edit(const std::string &path, const std::string &text, int line)
     Refresh();
 }
 
+void CodePanel::EditAll(const std::map<std::string, std::string> &texts, const std::string &shown)
+{
+    const CodeBox::Moment together;
+    for (const auto &[path, text] : texts)
+    {
+        if (path != shown)
+        {
+            Edit(path, text, 1);
+        }
+    }
+    if (const auto last = texts.find(shown); last != texts.end())
+    {
+        Edit(shown, last->second, 1);
+    }
+}
+
 void CodePanel::StepLast(bool redo)
 {
-    std::string last;
-    std::uint64_t latest = 0;
+    std::vector<std::string> last;
+    std::uint64_t latest = 1; // 0 is for no step.
     for (const auto &tab : m_tabs)
     {
         const auto file = m_files.find(tab.path);
         const std::uint64_t time = file != m_files.end() ? file->second.box.GetStepTime(redo) : 0;
         if (time > latest)
         {
+            last.clear();
             latest = time;
-            last = tab.path;
+        }
+        if (time == latest)
+        {
+            last.push_back(tab.path);
         }
     }
     if (last.empty())
     {
         return;
     }
-    if (last != m_path)
+    if (std::find(last.begin(), last.end(), m_path) == last.end())
     {
-        ShowTab(last);
+        ShowTab(last.front());
     }
     StartStep();
-    Key(redo ? "Y" : "Z", InputMods::Control);
-    File &file = m_files.at(last);
-    file.box.PointAt(file.box.GetCursorLine());
-    HandOn(last, file);
+    const CodeBox::Moment together; // The way back is one step too.
+    for (const auto &path : last)
+    {
+        File &file = m_files.at(path);
+        file.box.Key(redo ? "Y" : "Z", InputMods::Control, {});
+        file.box.PointAt(file.box.GetCursorLine());
+        HandOn(path, file);
+    }
     Refresh();
 }
 

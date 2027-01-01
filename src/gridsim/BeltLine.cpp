@@ -77,6 +77,59 @@ namespace imhotep::gridsim
         return item;
     }
 
+    bool BeltLine::StandsStill(Stretch part) const
+    {
+        if (m_ring)
+        {
+            return false;
+        }
+        // The items without room touch, from the end on: at 0, ItemUnits, 2 * ItemUnits and so on.
+        std::size_t moving = m_head + m_still;
+        while (moving < m_gaps.size() && m_gaps[moving] == 0)
+        {
+            ++moving; // Stopped, but Advance() hasn't come by yet to count it
+        }
+        const int room = static_cast<int>(moving - m_head) * ItemUnits; // Where the next one will stop
+        const int first = (std::max(part.near, 0) + ItemUnits - 1) / ItemUnits * ItemUnits;
+        const bool hasStopped = first < room && first <= part.far;
+        return hasStopped && (moving == m_gaps.size() || room + m_gaps[moving] > part.far);
+    }
+
+    BeltLine::Stretch BeltLine::Take(const Found &taken)
+    {
+        const std::size_t index = taken.index;
+        const bool isLast = index + 1 == Count();
+        Stretch room{taken.distance - m_gaps[m_head + index],
+                     isLast ? m_length : taken.distance + m_gaps[m_head + index + 1]};
+        if (m_ring && index == 0)
+        {
+            room.near = m_last - m_length + ItemUnits; // Behind the last one, over the seam
+        }
+        if (m_ring && isLast)
+        {
+            room.far = m_gaps[m_head] + m_length - ItemUnits;
+        }
+        if (index == 0)
+        {
+            PopFront();
+            return room;
+        }
+        const auto place = static_cast<std::ptrdiff_t>(m_head + index);
+        const int freed = m_gaps[m_head + index] + ItemUnits;
+        if (isLast)
+        {
+            m_last -= freed;
+        }
+        else
+        {
+            m_gaps[m_head + index + 1] += freed;
+        }
+        m_gaps.erase(m_gaps.begin() + place);
+        m_items.erase(m_items.begin() + place);
+        m_still = std::min(m_still, index);
+        return room;
+    }
+
     void BeltLine::DropTakenItems()
     {
         if (Empty())

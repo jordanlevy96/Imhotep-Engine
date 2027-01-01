@@ -51,7 +51,7 @@ Run from `build/` so resources resolve at `../res/`. Both executables need a dis
 ```sh
 cd build
 ./imhotep                # game
-./imhotep-editor         # editor
+./imhotep-editor         # editor; Play (Ctrl/Cmd+P) runs the open scene inside it
 ./imhotep-editor --scene ../res/games/vaporqube/scenes/Scene.yaml   # editor with VaporQube open
 ./imhotep --game ../examples/game-folder          # a game that has its own folder, anywhere
 ./imhotep-editor --game ../examples/game-folder   # the same in the editor
@@ -73,7 +73,7 @@ A game can live outside this repository: [what its folder needs](docs/guides/WOR
 | `--mcp-snapshot-socket <path>` | editor | Serve live scene snapshots to the [MCP server](docs/guides/MCP_SERVER.md) |
 | `--scene <path>` | editor | Open this scene file (a path from `build/`) at the start |
 | `--simulate-pixel-ratio <1..4>` | editor | Lay the UI out as on a Retina/HiDPI display with that many pixels per window unit (tests) |
-| `--render-capture <file.ppm>` [`--render-capture-select <name>`] [`--render-capture-tab <light|effects|code|ui>`] [`--render-capture-frames <n>`] | editor | Draw fixed frames, save the last one and exit (render tests) |
+| `--render-capture <file.ppm>` [`--render-capture-select <name>`] [`--render-capture-tab <light|effects|code|ui|tables>`] [`--render-capture-frames <n>`] | editor | Draw fixed frames, save the last one and exit (render tests) |
 
 On a crash, both executables print a stack trace to stderr and the log; see [Logging](docs/guides/CODE_CONVENTIONS.md#logging).
 

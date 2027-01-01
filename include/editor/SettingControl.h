@@ -31,6 +31,7 @@ struct SettingControl
     int digits = 2;
     std::string channel;                                      ///< "r", "g" or "b" for a slider that is part of a color
     std::vector<std::pair<std::string, std::string>> options; ///< Value and label
+    bool several = false;                                     ///< A choice of any number of them. The value lists them with commas.
     std::string files; ///< Text that must be comma-separated files in the resources, as in "models/*.obj"
 
     /// Every line of a table's `controls` list; a color counts as three. Lines without a key or label are left out.

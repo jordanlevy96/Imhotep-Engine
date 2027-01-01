@@ -163,6 +163,10 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     host.isWanted = [this]()
     {
         const bool open = m_reactiveUI->GetLuaState()->GetValue("data.code.open").as<bool>();
+        if (IsTablesViewOpen())
+        {
+            return m_reactiveUI->GetLuaState()->GetValue("data.tables.codeOpen").as<bool>();
+        }
         return IsUIViewOpen() ? m_uiPage.IsOpen() : open && IsSceneViewOpen() && IsEffectsTabOpen();
     };
     host.getWatched = [this]() { return GetWatchedCode(); };
@@ -243,6 +247,11 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     m_viewDragHandlerId = m_windowManager->RegisterInputHandler([this](const InputEvent &event)
     {
         return HandleViewDrag(event);
+    });
+
+    m_playHandlerId = m_windowManager->RegisterInputHandler([this](const InputEvent &event)
+    {
+        return HandlePlayInput(event);
     });
 
     // Register selectEntity function for Lua event binding in ReactiveUI's state
@@ -398,7 +407,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     methods["saveScene"] = [this](sol::table) { SaveSceneDocument(); };
     methods["saveSceneAs"] = [this](sol::table) { SaveSceneDocument(true); };
     // The menu's Save, Undo and Redo go to what the open view edits.
-    methods["save"] = [this](sol::table) { IsUIViewOpen() ? void(m_codePanel.Save()) : SaveSceneDocument(); };
+    methods["save"] = [this](sol::table) { IsFileViewOpen() ? void(m_codePanel.Save()) : SaveSceneDocument(); };
     methods["undo"] = [this](sol::table) { StepHistory(false); };
     methods["redo"] = [this](sol::table) { StepHistory(true); };
     methods["undoScene"] = [this](sol::table) { StepSceneHistory(false); };
@@ -419,6 +428,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     methods["assignSceneScript"] = [this](sol::table) { AssignSceneComponent(true); };
     methods["grabControl"] = [this](sol::table, const std::string &key, sol::table event)
     {
+        TakeTypedCell();
         m_reactiveUI->DispatchEvent("click", "focusInput('')", {}); // Also starts a new undo step.
         m_codePanel.StartStep();
         m_heldControl = key;
@@ -434,6 +444,7 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     methods["releaseControl"] = [this](sol::table) { EndControlDrag(); };
     methods["chooseControl"] = [this](sol::table, const std::string &choice)
     {
+        TakeTypedCell();
         const size_t split = choice.find('=');
         m_sceneSession.EndEditGroup();
         m_codePanel.StartStep();
@@ -448,6 +459,11 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
     methods["editControl"] = [this](sol::table, const std::string &key)
     {
         auto state = m_reactiveUI->GetLuaState();
+        if (state->GetValue("data.controls.editing").as<std::string>() != key)
+        {
+            TakeTypedCell();
+        }
+        m_tableView.inCell = false;
         for (const auto &setting : GetShownSettings())
         {
             if (setting.control.key == key)
@@ -482,29 +498,6 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         // If the save failed, the dialog stays open and shows why.
         m_shouldClose = !m_sceneSession.IsDirty();
     };
-    methods["selectGameConfig"] = [this](sol::table)
-    {
-        SelectGameConfig();
-        UpdatePlayStatus();
-    };
-    methods["startScenePlay"] = [this](sol::table)
-    {
-        if (const auto unsaved = m_codePanel.GetUnsavedWatched(); !unsaved.empty())
-        {
-            m_playSession.Refuse("Save " + unsaved.front() + " before Play: the game reads the file.");
-        }
-        else if (SelectGameConfig())
-        {
-            m_playSession.Start(m_sceneSession.GetPath(), m_sceneSession.IsDirty(),
-                                IMHOTEP_PLAY_EXECUTABLE, std::filesystem::current_path().string());
-        }
-        UpdatePlayStatus();
-    };
-    methods["stopScenePlay"] = [this](sol::table)
-    {
-        m_playSession.Stop();
-        UpdatePlayStatus();
-    };
     methods["toggleSceneStrict"] = [this](sol::table)
     {
         const auto scene = m_sceneSession.Snapshot();
@@ -512,8 +505,10 @@ bool Editor::Initialize(const std::string &snapshotIpcEndpoint, const std::strin
         UpdateSceneStatus();
     };
 
+    AddPlayMethods(methods);
     AddColorMethods(methods);
     AddUIPageMethods(methods);
+    AddTableMethods(methods);
     AddUIElementMethods(methods);
 
     // Marks the element that shows the scene. HandleUIClick() and HandleViewDrag() get the mouse there first.
@@ -819,8 +814,7 @@ bool Editor::RunFrame()
     ApplyControlDrag();
     ApplyObjectDrag();
     UpdatePictureChoices();
-    m_playSession.Poll();
-    UpdatePlayStatus();
+    UpdatePlay();
     if (m_windowManager->ShouldClose())
     {
         m_windowManager->CancelClose();
@@ -910,7 +904,11 @@ bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &
         return false;
     }
 
-    if (!selectName.empty())
+    if (inspectorTab == "tables")
+    {
+        m_tableView.table = selectName;
+    }
+    else if (!selectName.empty())
     {
         EntityID match = ENTITY_NULL;
         for (const auto &[id, name] : m_authoredEntities)
@@ -928,7 +926,7 @@ bool Editor::RunRenderCapture(const std::string &outputPath, const std::string &
         }
         SelectEntity(match);
     }
-    if (inspectorTab == "ui")
+    if (inspectorTab == "ui" || inspectorTab == "tables")
     {
         m_reactiveUI->GetLuaState()->SetValue("data.activeView", inspectorTab);
     }
@@ -994,6 +992,7 @@ void Editor::Shutdown()
 
     m_snapshotIpc.Stop();
     m_playSession.Stop();
+    m_gameView.Close();
     LOG_INFO("Shutting down editor...");
 
     // Unregister input handlers
@@ -1019,6 +1018,11 @@ void Editor::Shutdown()
         m_windowManager->UnregisterInputHandler(m_viewDragHandlerId);
         m_viewDragHandlerId = invalidId;
     }
+    if (m_playHandlerId != invalidId)
+    {
+        m_windowManager->UnregisterInputHandler(m_playHandlerId);
+        m_playHandlerId = invalidId;
+    }
     m_viewDrag.reset();
     m_view.reset(); // Its camera goes with the core.
 
@@ -1040,6 +1044,7 @@ void Editor::Shutdown()
     m_heldElement.reset();
     m_uiPage.Close();
     m_uiViewShown = false;
+    m_tableView = {};
     m_viewBefore.reset();
     m_cameraBefore.reset();
     m_codePanel.Close();
@@ -1114,7 +1119,7 @@ void Editor::Render()
         ih = std::max(1, std::min(ih, fbHeight - iy));
 
         // Keep SceneViewport sized to the UI viewport rect (camera aspect + picking buffer).
-        const bool drawsScene = !uiView || IsGameSceneShown();
+        const bool drawsScene = uiView ? IsGameSceneShown() : !IsGameShown();
         if (drawsScene && (std::abs(iw - m_viewport->GetWidth()) > 1 || std::abs(ih - m_viewport->GetHeight()) > 1))
         {
             m_viewport->Resize(iw, ih);
@@ -1134,6 +1139,10 @@ void Editor::Render()
         if (uiView)
         {
             DrawUIPage(fbX, fbY, iw, ih, drawsScene);
+        }
+        else if (!drawsScene)
+        {
+            m_gameView.Draw({ix, iy, iw, ih}, fbHeight);
         }
         if (m_viewport->GetEffects().GetErrors() != m_knownEffectErrors)
         {
@@ -1249,19 +1258,6 @@ void Editor::UpdateSceneTree()
     CallUIMethod("refreshEntityList");
 }
 
-template <typename... Args> void Editor::CallUIMethod(const char *name, Args &&...args)
-{
-    auto state = m_reactiveUI->GetLuaState();
-    sol::protected_function method = state->GetStateTable()["methods"][name];
-    const auto result = method(state->GetStateTable(), std::forward<Args>(args)...);
-    if (!result.valid())
-    {
-        const sol::error error = result;
-        LOG_ERROR("[Editor] {} failed: {}", name, error.what());
-    }
-    state->MarkDirty();
-}
-
 void Editor::UpdatePanelLimit()
 {
     constexpr float panelShare = 0.38f;
@@ -1281,6 +1277,12 @@ void Editor::UpdatePanelLimit()
     }
 }
 
+float Editor::GetInspectorWidth() const
+{
+    const auto state = m_reactiveUI->GetLuaState();
+    return std::min(state->GetValue("data.layout.inspectorWidth").as<float>(), state->GetValue("data.layout.maxPanelWidth").as<float>());
+}
+
 bool Editor::HandleScroll(const InputEvent &event)
 {
     if (event.type == InputTypes::Cursor)
@@ -1294,6 +1296,20 @@ bool Editor::HandleScroll(const InputEvent &event)
     }
     if (m_codePanel.Scroll(m_cursor, std::get<glm::vec2>(event.input)))
     {
+        return true;
+    }
+    if (IsTablesViewOpen() && m_cursor.x < m_windowManager->GetSize().x - GetInspectorWidth())
+    {
+        const glm::vec2 offset = std::get<glm::vec2>(event.input);
+        const bool shift = m_windowManager->IsKeyPressed("LEFT_SHIFT") || m_windowManager->IsKeyPressed("RIGHT_SHIFT");
+        const bool across = shift || std::abs(offset.x) > std::abs(offset.y);
+        m_scrollRows -= across && !shift ? offset.x : offset.y;
+        const int steps = static_cast<int>(m_scrollRows);
+        m_scrollRows -= static_cast<float>(steps);
+        if (steps != 0)
+        {
+            CallUIMethod(across ? "scrollTableColumns" : "scrollTableRows", steps);
+        }
         return true;
     }
     if (ToViewport(m_cursor))
@@ -1319,11 +1335,9 @@ bool Editor::HandleScroll(const InputEvent &event)
         }
         return true;
     };
-    const float inspector = std::min(state->GetValue("data.layout.inspectorWidth").as<float>(),
-                                     state->GetValue("data.layout.maxPanelWidth").as<float>());
-    if ((IsUIViewOpen() || IsEffectsTabOpen() || IsLightTabOpen() ||
+    if ((IsFileViewOpen() || IsEffectsTabOpen() || IsLightTabOpen() ||
          (IsSceneViewOpen() && state->GetValue("data.scene.assignmentMode").as<std::string>() == "settings")) &&
-        m_cursor.x >= m_windowManager->GetSize().x - inspector)
+        m_cursor.x >= m_windowManager->GetSize().x - GetInspectorWidth())
     {
         return scroll("scrollControls");
     }
@@ -1378,6 +1392,12 @@ bool Editor::HandleTextInput(const InputEvent &event)
     {
         m_codePanel.Type(ch);
         return true;
+    }
+
+    // Typing over a cell of a table replaces what it says, as in a spreadsheet.
+    if (m_focusedInputField.empty() && IsTablesViewOpen() && !IsOverlayOpen() && ch != " " && !m_tableView.row.empty())
+    {
+        EditCell(true);
     }
 
     // If we have a focused input field, update its value
@@ -1535,19 +1555,31 @@ bool Editor::HandleEditorInput(const InputEvent &event)
         return true;
     }
 
+    if (HandlePlayKey(key, event.mods))
+    {
+        return true;
+    }
+
     if (IsInCode() && !IsOverlayOpen() && m_codePanel.Key(key, event.mods))
+    {
+        return true;
+    }
+
+    if (IsTablesViewOpen() && HandleTableKey(key, event.mods))
     {
         return true;
     }
 
     const bool command = (event.mods & (InputMods::Control | InputMods::Super)) != 0;
     // Scene shortcuts use the same commands as the visible Open/Save controls.
-    if (IsUIViewOpen() && command && !IsOverlayOpen() && (key == "S" || key == "Z" || key == "Y"))
+    if (IsFileViewOpen() && command && !IsOverlayOpen() && (key == "S" || key == "Z" || key == "Y"))
     {
         // Also with the cursor elsewhere: this view edits nothing else.
         if (key == "S")
         {
+            TakeTypedCell();
             m_codePanel.Save();
+            ShowTables();
         }
         else
         {
@@ -2708,8 +2740,13 @@ void Editor::OpenSceneDocument(bool discardEdits)
 
 void Editor::SetGamePath(const std::string &folder)
 {
+    const bool leavesGame = folder.empty() && !conf.GamePath.empty();
     conf.GamePath = folder;
     Game::GetInstance().conf.GamePath = folder; // What scripts ask for files.
+
+    // Previews and pages can use the game's tables.
+    const std::string shown = m_reactiveUI->GetLuaState()->GetValue("data.play.configPath").as<std::string>();
+    LoadTables(conf.GetResources().Find(!folder.empty() ? ResourceFolders::GameConfig : leavesGame ? m_engineGameConfig : shown));
 }
 
 void Editor::ShowGame(const std::string &before)
@@ -2974,31 +3011,6 @@ void Editor::ToggleSceneCapability(const std::string &name)
     UpdateSceneStatus();
 }
 
-bool Editor::SelectGameConfig()
-{
-    const auto shown = m_reactiveUI->GetLuaState()->GetValue("data.play.configPath");
-    const std::string path = shown.is<std::string>() ? shown.as<std::string>() : "";
-    if (m_playSession.IsSelected(conf.GetResources(), path))
-    {
-        return true; // Start() reads it again.
-    }
-    return m_playSession.SelectConfig(conf.GetResources(), path);
-}
-
-void Editor::UpdatePlayStatus()
-{
-    if (!m_reactiveUI || !m_reactiveUI->GetLuaState()) return;
-    auto state = m_reactiveUI->GetLuaState();
-    const auto previous = state->GetValue("data.play.status");
-    if (!previous.is<std::string>() || previous.as<std::string>() != m_playSession.GetStatus())
-    {
-        state->SetValue("data.play.status", m_playSession.GetStatus());
-        state->SetValue("data.play.running", m_playSession.IsRunning());
-        state->SetValue("data.play.selectedConfig", m_playSession.GetConfigPath());
-        state->MarkDirty();
-    }
-}
-
 bool Editor::IsObjectShown() const
 {
     return m_selectedEntityId != ENTITY_NULL && !IsEffectsTabOpen() && !IsLightTabOpen() && IsSceneViewOpen();
@@ -3012,9 +3024,9 @@ bool Editor::IsSceneViewOpen() const
 
 std::string Editor::GetInspectorTab() const
 {
-    if (IsUIViewOpen())
+    if (IsFileViewOpen())
     {
-        return "page"; // The UI view has the values of its page there.
+        return "page"; // The UI view has the values of its page there, and the tables view a row's.
     }
     const auto tab = m_reactiveUI->GetLuaState()->GetValue("data.inspectorTab");
     return tab.is<std::string>() ? tab.as<std::string>() : "";
@@ -3102,6 +3114,15 @@ void Editor::ShowCode()
                                            : std::vector<CodePanel::Tab>(),
                          "The game gets these files when you save them.");
     }
+    else if (IsTablesViewOpen())
+    {
+        std::vector<CodePanel::Tab> tabs;
+        for (const DataTable &table : m_tableView.tables.GetAll())
+        {
+            tabs.push_back({table.path, table.name});
+        }
+        m_codePanel.Show(tabs, "The game reads the tables from their files when it starts.");
+    }
     else if (const auto selected = GetSelectedEffect())
     {
         const std::string name = m_sceneSession.GetEffects()[*selected].name;
@@ -3137,6 +3158,10 @@ std::vector<std::string> Editor::GetWatchedCode() const
     {
         paths.insert(paths.end(), {files.html, files.css, files.lua});
     }
+    for (const DataTable &table : m_tableView.tables.GetAll())
+    {
+        paths.push_back(table.path);
+    }
     std::sort(paths.begin(), paths.end()); // Pages can share a style.
     paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
     return paths;
@@ -3149,6 +3174,13 @@ std::vector<CodeMistake> Editor::GetCodeMistakes(const std::string &path)
         return m_uiPage.GetMistakes(path);
     }
     std::vector<CodeMistake> mistakes;
+    for (const TableMistake &mistake : m_tableView.tables.GetMistakes())
+    {
+        if (const DataTable *table = m_tableView.tables.Find(mistake.table); table && table->path == path)
+        {
+            mistakes.push_back({mistake.line, (mistake.row.empty() ? "" : mistake.row + ", ") + (mistake.column.empty() ? "" : mistake.column + ": ") + mistake.text});
+        }
+    }
     for (const auto &effect : m_sceneSession.GetEffects())
     {
         if (SceneEffect::FileFor(conf.GetResources(), effect.name) == path)
@@ -3171,6 +3203,12 @@ void Editor::OnCodeChanged(const std::string &path)
         ShowUIPage();
         return;
     }
+    const auto &tables = m_tableView.tables.GetAll();
+    if (std::any_of(tables.begin(), tables.end(), [&](const DataTable &table) { return table.path == path; }))
+    {
+        OnTableChanged();
+        return;
+    }
     // Any effect may use an included file.
     ReloadEffects(std::filesystem::path(path).parent_path().filename() == "include" ? std::string() : path);
 }
@@ -3190,15 +3228,21 @@ void Editor::ReloadEffects(const std::string &path)
 
 void Editor::UpdateCode()
 {
+    UpdateTablesView(); // First, because the other views can use the tables.
     UpdateUIView();
     m_codePanel.Update();
     auto state = m_reactiveUI->GetLuaState();
-    state->SetValue("data.edit.canUndo", IsUIViewOpen() ? m_codePanel.CanUndo() : m_sceneSession.CanUndo());
-    state->SetValue("data.edit.canRedo", IsUIViewOpen() ? m_codePanel.CanRedo() : m_sceneSession.CanRedo());
+    state->SetValue("data.edit.canUndo", IsFileViewOpen() ? m_codePanel.CanUndo() : m_sceneSession.CanUndo());
+    state->SetValue("data.edit.canRedo", IsFileViewOpen() ? m_codePanel.CanRedo() : m_sceneSession.CanRedo());
 }
 
 void Editor::StepHistory(bool redo)
 {
+    if (IsTablesViewOpen())
+    {
+        StepTables(redo);
+        return;
+    }
     if (IsUIViewOpen())
     {
         m_codePanel.StepLast(redo);
@@ -3228,6 +3272,11 @@ std::vector<EditorSetting> Editor::GetShownSettings()
     if (IsUIViewOpen())
     {
         return m_uiPage.GetValues();
+    }
+    if (IsTablesViewOpen())
+    {
+        const DataTable *table = GetOpenTable();
+        return table ? TableEdit::GetSettings(m_tableView.tables, *table, m_tableView.row) : std::vector<EditorSetting>();
     }
     if (IsEffectsTabOpen())
     {
@@ -3261,6 +3310,10 @@ void Editor::UpdateControls()
         // Another element keeps the group that shows, to go through several of them.
         owner = IsElementTabOpen() ? "element" : "page " + m_uiPage.GetFiles().html;
         ShowElement();
+    }
+    else if (IsTablesViewOpen())
+    {
+        owner = "table " + m_tableView.table; // Another row keeps the group that shows.
     }
     else if (const auto selected = GetSelectedEffect(); IsEffectsTabOpen())
     {
@@ -3300,6 +3353,8 @@ void Editor::UpdateControls()
         row["value"] = value;
         row["authored"] = authored;
         row["channel"] = control.channel;
+        row["column"] = TableEdit::ColumnOf(control.key);
+        row["problem"] = IsTablesViewOpen() ? GetFieldMistake(TableEdit::ColumnOf(control.key)) : "";
         // A color is three rows. The first has the name and shows the color.
         const bool continued = control.channel == "g" || control.channel == "b";
         row["label"] = continued ? "" : control.label;
@@ -3325,7 +3380,8 @@ void Editor::UpdateControls()
             sol::table options = lua.create_table();
             for (const auto &[option, label] : control.options)
             {
-                options.add(lua.create_table_with("id", control.key + "=" + option, "label", label, "on", option == value));
+                const bool on = control.several ? (", " + value + ",").find(", " + option + ",") != std::string::npos : option == value;
+                options.add(lua.create_table_with("id", control.key + "=" + option, "label", label, "on", on));
             }
             row["options"] = options;
             break;
@@ -3376,6 +3432,11 @@ bool Editor::SetControl(const std::string &key, const std::optional<std::string>
         ShowUIPage();
         m_reactiveUI->GetLuaState()->SetValue("data.controls.error", error);
         return set;
+    }
+    if (IsTablesViewOpen())
+    {
+        const DataTable *table = GetOpenTable();
+        return table && TakeTableChange(TableEdit::SetValue(m_tableView.tables, *table, m_tableView.row, key, value));
     }
     if (const auto effect = GetSelectedEffect(); IsEffectsTabOpen())
     {
@@ -3520,6 +3581,14 @@ bool Editor::ApplyTypedText()
     if (m_focusedInputField == "data.controls.text")
     {
         return ApplyControlText();
+    }
+    if (m_focusedInputField == "data.tables.newTable")
+    {
+        return CreateTable();
+    }
+    if (m_focusedInputField == "data.tables.newColumn" || m_focusedInputField == "data.tables.newOptions")
+    {
+        return CreateColumn();
     }
     return m_focusedInputField != "data.objectName" || ApplyObjectName();
 }

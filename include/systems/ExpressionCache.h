@@ -75,7 +75,7 @@ public:
      * @param exprId Cache ID from GetOrCompile()
      * @param env Environment table (state table) for expression evaluation
      * @return Evaluation result as sol::object
-     * @note Returns sol::nil on error
+     * @note Returns sol::lua_nil on error
      * @note env is used directly as the expression's _ENV (no per-call table allocation)
      */
     sol::object Evaluate(uint32_t exprId, sol::table& env);

@@ -99,7 +99,56 @@ namespace imhotep::gridsim
             return list.as<sol::table>();
         }
 
-        PieceType ReadPiece(const sol::object &entry, std::size_t number)
+        int Steps(const sol::object &value, const std::string &what)
+        {
+            const double seconds = Number(value, what);
+            if (!(seconds > 0.0 && seconds <= 86400.0))
+            {
+                Fail(what + " must be more than 0, and at most a day");
+            }
+            return std::max(1, static_cast<int>(std::lround(seconds * StepsPerSecond)));
+        }
+
+        /// Items by name with their numbers, as in { stone = 3 }.
+        std::vector<ItemStack> Stacks(const sol::object &value, const std::string &what, const Catalog &catalog)
+        {
+            if (value.get_type() != sol::type::table)
+            {
+                Fail(what + " must be items with their numbers, like { stone = 3 }");
+            }
+            std::vector<ItemStack> stacks;
+            for (const auto &entry : value.as<sol::table>())
+            {
+                const std::string name = Text(entry.first, "an item's name in " + what);
+                const ItemID item = catalog.FindItem(name);
+                if (item == None)
+                {
+                    Fail(what + ": there is no item called '" + name + "'");
+                }
+                const int count = WholeNumber(entry.second, what + ": the number of '" + name + "'");
+                stacks.push_back({item, static_cast<std::uint32_t>(std::max(count, 0))});
+            }
+            return stacks;
+        }
+
+        Recipe ReadRecipe(const sol::object &entry, std::size_t number, const Catalog &catalog)
+        {
+            if (entry.get_type() != sol::type::table)
+            {
+                Fail("recipe " + std::to_string(number) + " must be a table");
+            }
+            const sol::table table = entry.as<sol::table>();
+            Recipe recipe;
+            recipe.name = Text(table["name"], "the name of recipe " + std::to_string(number));
+            const std::string where = "recipe '" + recipe.name + "'";
+            CheckFields(table, where, {"name", "takes", "gives", "seconds", "game"});
+            recipe.takes = Stacks(table["takes"], where + ": takes", catalog);
+            recipe.gives = Stacks(table["gives"], where + ": gives", catalog);
+            recipe.steps = Steps(table["seconds"], where + ": seconds");
+            return recipe;
+        }
+
+        PieceType ReadPiece(const sol::object &entry, std::size_t number, const Catalog &catalog)
         {
             if (entry.get_type() != sol::type::table)
             {
@@ -127,12 +176,7 @@ namespace imhotep::gridsim
             {
                 type.kind = PieceKind::Miner;
                 CheckFields(table, where, {"name", "kind", "size", "seconds", "outlet", "game"});
-                const double seconds = Number(table["seconds"], field("seconds"));
-                if (!(seconds > 0.0 && seconds <= 86400.0))
-                {
-                    Fail(field("seconds must be more than 0, and at most a day"));
-                }
-                type.mineSteps = std::max(1, static_cast<int>(std::lround(seconds * StepsPerSecond)));
+                type.mineSteps = Steps(table["seconds"], field("seconds"));
                 type.outlet = Pair(table["outlet"], field("outlet"));
             }
             else if (kind == "chest")
@@ -141,9 +185,34 @@ namespace imhotep::gridsim
                 CheckFields(table, where, {"name", "kind", "size", "capacity", "game"});
                 type.capacity = WholeNumber(table["capacity"], field("capacity"));
             }
+            else if (kind == "maker")
+            {
+                type.kind = PieceKind::Maker;
+                CheckFields(table, where, {"name", "kind", "size", "recipes", "holds", "game"});
+                const sol::table recipes = ListAt(table, "recipes");
+                for (std::size_t i = 1; i <= recipes.size(); ++i)
+                {
+                    const std::string name = Text(recipes[i], field("a recipe"));
+                    type.recipes.push_back(catalog.FindRecipe(name));
+                    if (type.recipes.back() == None)
+                    {
+                        Fail(field("there is no recipe called '") + name + "'");
+                    }
+                }
+                if (const sol::object holds = table["holds"]; holds.get_type() != sol::type::lua_nil)
+                {
+                    type.holds = WholeNumber(holds, field("holds"));
+                }
+            }
+            else if (kind == "arm")
+            {
+                type.kind = PieceKind::Arm;
+                CheckFields(table, where, {"name", "kind", "seconds", "game"});
+                type.armSteps = Steps(table["seconds"], field("seconds"));
+            }
             else
             {
-                Fail(field("kind must be belt, miner or chest, not '") + kind + "'");
+                Fail(field("kind must be belt, miner, chest, maker or arm, not '") + kind + "'");
             }
             if (const sol::object size = table["size"];
                 type.kind != PieceKind::Belt && size.get_type() != sol::type::lua_nil)
@@ -157,7 +226,7 @@ namespace imhotep::gridsim
 
         void ReadFile(const sol::table &file, Catalog &catalog)
         {
-            CheckFields(file, "the file", {"items", "pieces"});
+            CheckFields(file, "the file", {"items", "recipes", "pieces"});
             std::string error;
             const sol::table items = ListAt(file, "items");
             for (std::size_t i = 1; i <= items.size(); ++i)
@@ -167,10 +236,18 @@ namespace imhotep::gridsim
                     Fail(error);
                 }
             }
+            const sol::table recipes = ListAt(file, "recipes");
+            for (std::size_t i = 1; i <= recipes.size(); ++i)
+            {
+                if (catalog.AddRecipe(ReadRecipe(recipes[i], i, catalog), error) == None)
+                {
+                    Fail(error);
+                }
+            }
             const sol::table pieces = ListAt(file, "pieces");
             for (std::size_t i = 1; i <= pieces.size(); ++i)
             {
-                if (catalog.AddPiece(ReadPiece(pieces[i], i), error) == None)
+                if (catalog.AddPiece(ReadPiece(pieces[i], i, catalog), error) == None)
                 {
                     Fail(error);
                 }
@@ -268,6 +345,8 @@ namespace imhotep::gridsim
                 return "empty";
             case EditResult::UnknownType:
                 return "unknown type";
+            case EditResult::WrongRecipe:
+                return "not its recipe";
             case EditResult::Done:
                 break;
             }
@@ -492,7 +571,7 @@ namespace imhotep::gridsim
         };
         grid["KindOf"] = [](Object self, Object piece)
         {
-            constexpr const char *names[] = {"belt", "miner", "chest"};
+            constexpr const char *names[] = {"belt", "miner", "chest", "maker", "arm"};
             const PieceType &pieceType = Self(self).Types().Piece(PieceFrom(Self(self), piece));
             return std::string(names[static_cast<int>(pieceType.kind)]);
         };
@@ -571,12 +650,52 @@ namespace imhotep::gridsim
             }
             return list;
         };
+        grid["GetBelt"] = [](Object self, Object x, Object y)
+        {
+            return std::string(Self(self).IsBeltRunning(Tile(x, y)) ? "running" : "stopped");
+        };
         grid["GetMiner"] = [](Object self, Object x, Object y)
         {
             const GridSim &sim = Self(self);
             const TilePos at = Tile(x, y);
             constexpr const char *names[] = {"mining", "blocked", "empty"};
             return std::make_tuple(std::string(names[static_cast<int>(sim.StateOfMiner(at))]), sim.MinerProgress(at));
+        };
+        grid["GetMaker"] = [](Object self, Object x, Object y, sol::this_state state)
+        {
+            const GridSim &sim = Self(self);
+            const MakerInfo maker = sim.MakerAt(Tile(x, y));
+            constexpr const char *names[] = {"no recipe", "making", "waiting", "full"};
+            const Object recipe = maker.recipe == None
+                                      ? Object(sol::lua_nil)
+                                      : sol::make_object(state, sim.Types().GetRecipe(maker.recipe).name);
+            return std::make_tuple(std::string(names[static_cast<int>(maker.state)]), maker.progress, recipe);
+        };
+        grid["SetRecipe"] = [](Object self, Object x, Object y, Object recipe, sol::this_state state)
+        {
+            GridSim &sim = Self(self);
+            RecipeID id = None;
+            if (recipe.get_type() != sol::type::lua_nil && recipe.get_type() != sol::type::none)
+            {
+                const std::string name = Text(recipe, "a recipe's name");
+                id = sim.Types().FindRecipe(name);
+                if (id == None)
+                {
+                    Fail("there is no recipe called '" + name + "'");
+                }
+            }
+            std::vector<ItemStack> left;
+            const EditResult result = sim.SetRecipe(Tile(x, y), id, left);
+            return Answer(sim, result, left, state);
+        };
+        grid["GetArm"] = [](Object self, Object x, Object y, sol::this_state state)
+        {
+            const GridSim &sim = Self(self);
+            const ArmInfo arm = sim.ArmAt(Tile(x, y));
+            constexpr const char *names[] = {"waiting", "bringing", "blocked", "returning"};
+            const Object item =
+                arm.item == None ? Object(sol::lua_nil) : sol::make_object(state, sim.Types().ItemName(arm.item));
+            return std::make_tuple(std::string(names[static_cast<int>(arm.state)]), arm.across, item);
         };
     }
 } // namespace imhotep::gridsim

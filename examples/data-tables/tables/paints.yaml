@@ -1,0 +1,15 @@
+# Mixtures of the colors in colors.yaml. scripts/Shelf.lua mixes them.
+columns:
+  label: text
+  parts: { type: amounts, table: colors, min: 1, max: 9, hint: How much of each color }
+
+rows:
+  - name: orange
+    label: Orange
+    parts: { red: 1, yellow: 1 }
+  - name: green
+    label: Green
+    parts: { yellow: 2, blue: 1 }
+  - name: sky
+    label: Sky blue
+    parts: { blue: 1, white: 3 }

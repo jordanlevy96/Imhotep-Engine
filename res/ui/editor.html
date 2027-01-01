@@ -78,6 +78,18 @@
             color: #ffffff;
         }
 
+        .play-item {
+            padding: 2px 10px; /* With the border as high as the items without one */
+            border: 1px solid #434957;
+            margin-right: 6px;
+            color: #dfe2e8;
+        }
+
+        .stop-item {
+            border-color: #6b3a3a;
+            color: #f1a3a3;
+        }
+
         /*
          * Clicks go to the element with the highest z-index of its own, so everything
          * that can be clicked above the backdrop sets one.
@@ -243,6 +255,23 @@
             min-width: 0;
             min-height: 0;
         }
+
+        /* ---- The game in the view ---- */
+        .play-bar {
+            flex: 0 0 auto;
+            padding: 4px 10px;
+            background: #1d2026;
+            font-size: 0.82em;
+        }
+
+        .play-note { color: #a9afba; }
+
+        .play-problem {
+            color: #f28b82;
+            white-space: pre-wrap;
+        }
+
+        .play-close { float: right; }
 
         .viewport-host {
             flex: 1;
@@ -960,6 +989,144 @@
             cursor: pointer;
         }
 
+        /* ---- Tables: rows of floats, whose sizes in pixels come from Editor::ShowSheet ---- */
+        .center.tables {
+            background: #191b20;
+        }
+
+        .tables-head {
+            padding: 6px 8px 2px 12px;
+            background: #1f2228;
+            border-bottom: 1px solid #111317;
+        }
+
+        .tables-head .btn {
+            margin-bottom: 4px;
+        }
+
+        .tables-title {
+            margin-right: 12px;
+            font-weight: 700;
+            color: #eef0f3;
+        }
+
+        .tables-save {
+            float: right;
+            margin: 0 0 0 6px;
+        }
+
+        .tables-note {
+            font-size: 0.8em;
+            color: #8b919c;
+        }
+
+        .sheet {
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        .sheet-row {
+            box-sizing: border-box;
+            overflow: hidden;
+            border-bottom: 1px solid #24272e;
+        }
+
+        .sheet-row.on {
+            background: #222b3a;
+        }
+
+        .sheet-cell {
+            float: left;
+            height: 100%;
+            padding: 0 9px;
+            overflow: hidden;
+            box-sizing: border-box;
+            border-right: 1px solid #24272e;
+            font-size: 0.85em;
+            white-space: nowrap;
+            color: #d4d7dd;
+            cursor: pointer;
+        }
+
+        .sheet-first {
+            font-weight: 700;
+            color: #eef0f3;
+        }
+
+        .sheet-titles {
+            background: #23262d;
+        }
+
+        .sheet-titles .sheet-cell {
+            font-size: 0.75em;
+            color: #8b919c;
+            cursor: default;
+        }
+
+        .sheet-titles .sheet-cell.on {
+            color: #ffffff;
+        }
+
+        .sheet-cell.default { color: #7d838e; }
+        .sheet-cell.unused { background: #15171b; }
+        .sheet-cell.wrong { background: #3a2226; color: #f28b82; }
+        .sheet-cell.picked { background: #2f6fd6; color: #ffffff; }
+        .sheet-cell.picked.wrong { background: #a34a48; }
+        .sheet-cell.typing { background: #101216; color: #ffffff; }
+
+        .sheet-picture {
+            display: block;
+            margin-top: 4px;
+        }
+
+        .sheet-color {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            margin-right: 6px;
+            border: 1px solid #566070;
+            border-radius: 3px;
+        }
+
+        .table-count {
+            float: right;
+            color: #868d99;
+        }
+
+        .entity-item.selected .table-count {
+            color: #c3d5f5;
+        }
+
+        .control.on {
+            border-left: 3px solid #ffb13b;
+            padding-left: 6px;
+        }
+
+        .picture-tile {
+            float: left;
+            width: 52px;
+            height: 52px;
+            margin: 0 4px 4px 0;
+            text-align: center;
+            line-height: 50px;
+            background: #16181d;
+            border: 1px solid #2c3038;
+            border-radius: 5px;
+            overflow: hidden;
+            cursor: pointer;
+        }
+
+        .picture-tile.on {
+            border-color: #ffb13b;
+            background: #2a2e36;
+        }
+
+        .picture-tiles {
+            margin: 6px 0;
+            overflow: hidden;
+        }
+
         /* ---- Hierarchy ---- */
         .entity-item {
             padding: 5px 8px;
@@ -1000,6 +1167,10 @@
                 </div>
             </div>
             <div class="menu-right">
+                <span v-if="not data.play.running" class="menu-item play-item" v-bind:class="data.hovered.menuItem == 'playButton' and 'hovered' or ''" @click="playInView" @mouseenter="onMenuHover('playButton')" @mouseleave="onMenuLeave">Play</span>
+                <span v-if="data.play.inView" class="menu-item play-item" v-bind:class="data.hovered.menuItem == 'pauseButton' and 'hovered' or ''" @click="pausePlay" @mouseenter="onMenuHover('pauseButton')" @mouseleave="onMenuLeave">{{ data.play.paused and 'Go on' or 'Pause' }}</span>
+                <span v-if="data.play.inView" class="menu-item play-item" v-bind:class="data.hovered.menuItem == 'tickButton' and 'hovered' or ''" @click="tickPlay" @mouseenter="onMenuHover('tickButton')" @mouseleave="onMenuLeave">Step</span>
+                <span v-if="data.play.running" class="menu-item play-item stop-item" v-bind:class="data.hovered.menuItem == 'stopButton' and 'hovered' or ''" @click="stopPlay" @mouseenter="onMenuHover('stopButton')" @mouseleave="onMenuLeave">Stop</span>
                 <span v-if="data.viewMoved and data.activeView == 'scene'" class="menu-item" v-bind:class="data.hovered.menuItem == 'resetView' and 'hovered' or ''" @click="resetView" @mouseenter="onMenuHover('resetView')" @mouseleave="onMenuLeave">Reset view</span>
                 <span class="menu-item" v-bind:class="data.hovered.menuItem == 'fontDown' and 'hovered' or ''" @click="decreaseFont" @mouseenter="onMenuHover('fontDown')" @mouseleave="onMenuLeave">A-</span>
                 <span class="menu-item" v-bind:class="data.hovered.menuItem == 'fontUp' and 'hovered' or ''" @click="increaseFont" @mouseenter="onMenuHover('fontUp')" @mouseleave="onMenuLeave">A+</span>
@@ -1035,6 +1206,22 @@
                 </div>
                 <div class="btn-row"><span class="btn" @click="createPage">Create</span></div>
                 </div>
+	            <div v-if="data.activeView == 'tables'" class="scene-tree" style="width: {{ data.layout.leftWidth < data.layout.maxPanelWidth and data.layout.leftWidth or data.layout.maxPanelWidth }}px;">
+                <h3>Tables</h3>
+                <div v-for="entry in data.tables.list" class="entity-item" v-bind:class="(entry.on and 'selected' or '') .. (entry.wrong and ' wrong' or '')" @click="openTable(entry.name)"><span class="table-count">{{ entry.count }}</span>{{ entry.name }}</div>
+                <div v-if="#data.tables.list == 0" class="hint">This game has no tables yet. Each kind of thing in it can have one, with a row for each thing.</div>
+                <div v-if="#data.tables.list > 0" class="hint">The files are in the game's {{ data.tables.folder }} folder.</div>
+                <h3>New table</h3>
+                <div class="inspector-input" @click="focusInput('data.tables.newTable')">
+                    <span v-if="data.focusedField == 'data.tables.newTable'">{{ data.inspectorDisplay }}</span>
+                    <span v-if="data.focusedField ~= 'data.tables.newTable'">{{ data.tables.newTable }}</span>
+                </div>
+                <div class="btn-row"><span class="btn" @click="createTable">Create</span></div>
+                <h3 v-if="#data.tables.mistakes > 0">To fix</h3>
+                <div v-if="#data.tables.mistakes > 0" class="hint">The game won't start like this. Click one to go there.</div>
+                <div v-for="mistake in data.tables.mistakes" class="entity-item wrong" @click="goToMistake(mistake.index)">{{ mistake.where }}<div class="choice-hint">{{ mistake.text }}</div></div>
+                <div v-if="data.tables.moreMistakes > 0" class="hint">{{ data.tables.moreMistakes }} more</div>
+                </div>
 	            <div v-if="data.activeView == 'scene'" class="scene-tree" style="width: {{ data.layout.leftWidth < data.layout.maxPanelWidth and data.layout.leftWidth or data.layout.maxPanelWidth }}px;">
                 <div class="tabs"><span class="tab" v-bind:class="data.scene.sidebarTab == 'scene' and 'active' or ''" @click="setSceneSidebarTab('scene')">Scene</span>
                     <span class="tab" v-bind:class="data.scene.sidebarTab == 'game' and 'active' or ''" @click="setSceneSidebarTab('game')">Game</span>
@@ -1052,8 +1239,9 @@
                 </div>
                 <div class="btn-row"><span class="btn" @click="selectGameConfig">Use Configuration</span></div>
                 <div class="path">Selected: {{ data.play.selectedConfig:gsub('/', '/\n') }}</div>
-                <div class="btn-row"><span class="btn primary" @click="startScenePlay">Play Saved Scene</span>
-                    <span class="btn" @click="stopScenePlay">Stop Play</span></div>
+                <div class="btn-row"><span class="btn primary" @click="playInView">Play here</span>
+                    <span class="btn" @click="playInWindow">In its own window</span>
+                    <span class="btn" @click="stopPlay">Stop</span></div>
                 <div class="status">{{ data.play.status }}</div>
                 </div>
                 <div v-if="data.scene.sidebarTab == 'modules'">
@@ -1126,8 +1314,38 @@
              @mousedown="beginResizeLeft($event)"
              @mouseup="endResize"></div>
 
-        <div class="center">
-            <div class="viewport">
+        <div class="center" v-bind:class="data.activeView == 'tables' and 'tables' or ''">
+            <div v-if="(data.activeView == 'scene' or data.activeView == 'tables') and (data.play.note ~= '' or data.play.problem ~= '')" class="play-bar">
+                <div v-if="data.play.note ~= ''" class="play-note">{{ data.play.note }}</div>
+                <div v-if="data.play.problem ~= ''" class="play-problem"><span v-if="not data.play.inView" class="btn play-close" @click="closePlayProblem">Close</span>{{ data.play.problem }}</div>
+            </div>
+            <div v-if="data.activeView == 'tables'" class="tables-head">
+                <span v-if="data.tables.unsaved" class="btn primary tables-save" @click="save">Save</span>
+                <span v-if="data.tables.name ~= ''" class="btn tables-save" v-bind:class="data.tables.codeOpen and 'primary' or ''" @click="toggleTableCode">{{ data.tables.codeOpen and 'Hide file' or 'Show file' }}</span>
+                <span class="tables-title">{{ data.tables.name }}</span>
+                <span v-if="data.tables.name ~= ''"><span class="btn" @click="addRow(false)">Add {{ data.tables.one }}</span>
+                    <span v-if="data.tables.count > 0"><span class="btn" @click="addRow(true)">Duplicate</span>
+                    <span class="btn" @click="moveRow(-1)">Up</span>
+                    <span class="btn" @click="moveRow(1)">Down</span>
+                    <span class="btn danger" @click="removeRow">Delete</span></span>
+                    <span class="btn" v-bind:class="data.tables.adding and 'primary' or ''" @click="toggleNewColumn">Add column</span></span>
+                <div v-if="data.tables.adding and data.tables.name ~= ''">
+                    <div class="field-label">Name of the new column</div>
+                    <div class="inspector-input" v-bind:class="data.focusedField == 'data.tables.newColumn' and 'focused' or ''" @click="focusInput('data.tables.newColumn')">{{ data.focusedField == 'data.tables.newColumn' and data.inspectorDisplay or data.tables.newColumn }}</div>
+                    <div class="btn-row"><span v-for="kind in data.tables.types" class="btn" v-bind:class="kind.id == data.tables.newType and 'primary' or ''" @click="setColumnType(kind.id)">{{ kind.label }}</span></div>
+                    <div v-if="data.tables.newType == 'choice'" class="field-label">What to choose from, with commas between</div>
+                    <div v-if="data.tables.newType == 'choice'" class="inspector-input" v-bind:class="data.focusedField == 'data.tables.newOptions' and 'focused' or ''" @click="focusInput('data.tables.newOptions')">{{ data.focusedField == 'data.tables.newOptions' and data.inspectorDisplay or data.tables.newOptions }}</div>
+                    <div v-if="data.tables.newType == 'reference' or data.tables.newType == 'references' or data.tables.newType == 'amounts'" class="btn-row"><span class="tables-note">In table: </span><span v-for="entry in data.tables.list" class="btn" v-bind:class="entry.name == data.tables.newTarget and 'primary' or ''" @click="setColumnTarget(entry.name)">{{ entry.name }}</span></div>
+                    <div class="btn-row"><span class="btn primary" @click="createColumn">Create column</span></div>
+                </div>
+                <div v-if="data.tables.error ~= ''" class="ui-editor-error">{{ data.tables.error }}</div>
+                <div v-if="data.tables.name ~= ''" class="tables-note">{{ data.tables.count }} {{ data.tables.count == 1 and data.tables.one or data.tables.many }}{{ data.tables.above > 0 and ', ' .. data.tables.above .. ' above' or '' }}{{ data.tables.below > 0 and ', ' .. data.tables.below .. ' below' or '' }}{{ data.tables.before + data.tables.after > 0 and ', ' .. (data.tables.before + data.tables.after) .. ' more columns: scroll with Shift' or '' }}. Click a cell and type. Tab goes on to the next one.</div>
+            </div>
+            <div v-if="data.activeView == 'tables'" class="sheet" @click="leaveCell">
+                <div v-if="data.tables.name ~= ''" class="sheet-row sheet-titles" style="width: {{ data.tables.width }}px; height: {{ data.tables.headHeight }}px; line-height: {{ data.tables.headHeight }}px;"><div v-for="column in data.tables.columns" class="sheet-cell" v-bind:class="column.on and 'on' or ''" style="width: {{ column.width }}px;">{{ column.label }}</div></div>
+                <div v-if="data.tables.name ~= ''"><div v-for="row in data.tables.rows" class="sheet-row" v-bind:class="row.on and 'on' or ''" style="width: {{ data.tables.width }}px; height: {{ row.height }}px; line-height: {{ data.tables.rowHeight }}px;"><div v-for="cell in row.cells" class="sheet-cell" v-bind:class="cell.look .. (cell.on and data.focusedField == 'data.controls.text' and data.controls.editing == data.tables.column and ' typing' or '')" style="width: {{ cell.width }}px;" @click="pickCell(cell.at)"><img v-if="cell.image ~= ''" class="sheet-picture" src="{{ cell.image }}"><span v-if="cell.color ~= ''" class="sheet-color" style="background: {{ cell.color }};"></span>{{ cell.on and data.focusedField == 'data.controls.text' and data.controls.editing == data.tables.column and data.inspectorDisplay or cell.text }}</div></div></div>
+            </div>
+            <div v-if="data.activeView ~= 'tables'" class="viewport">
                 <div class="viewport-host" @click="onViewportClick($event)"></div>
             </div>
             <div v-if="data.code.shown" class="code-splitter" @mousedown="beginResizeCode($event)" @mouseup="endResize"></div>
@@ -1136,7 +1354,7 @@
                     <span v-if="data.activeView == 'scene'" class="btn code-button" @click="toggleCode">Hide</span>
                     <span class="btn code-button" @click="openCodeOutside">{{ data.code.unsaved and 'Save and open in my code editor' or 'Open in my code editor' }}</span>
                     <span v-if="data.code.changed" class="btn code-button" @click="discardCode">Discard changes</span>
-                    <span v-if="data.code.unsaved" class="btn code-button primary" @click="saveCode">Save</span>
+                    <span v-if="data.code.unsaved and data.activeView ~= 'tables'" class="btn code-button primary" @click="saveCode">Save</span>
                     <span v-if="#data.code.tabs > 1"><span v-for="tab in data.code.tabs" class="btn code-tab" v-bind:class="tab.on and 'primary' or ''" @click="showCodeTab(tab.path)">{{ tab.label }}{{ tab.wrong and ' !' or tab.unsaved and ' *' or '' }}</span></span>
                     <span class="code-file">{{ data.code.file }}</span>
                     <span class="code-state">{{ data.code.unsaved and 'Not saved' or data.code.message }}</span>
@@ -1340,12 +1558,14 @@
                     </div>
                 </div>
             </div>
-            <!-- The same controls for an object's script, the light, an effect and the values of a UI page. -->
-            <div v-if="data.activeView == 'ui' or data.inspectorTab == 'light' or data.inspectorTab == 'effects' and data.effects.adding == '' or data.inspectorTab == 'object' and data.selectedEntityId ~= nil and data.scene.assignmentMode == 'settings'">
+            <div v-if="data.activeView == 'tables' and data.tables.row ~= ''" class="inspector-header"><span class="inspector-header-name">{{ data.tables.row }}</span><span class="inspector-header-id">{{ data.tables.name }}</span></div>
+            <div v-if="data.activeView == 'tables' and data.tables.name ~= '' and data.tables.row == ''" class="hint">This table is empty.</div>
+            <!-- The same controls for an object's script, the light, an effect, the values of a UI page and a row of a table. -->
+            <div v-if="data.activeView == 'ui' or data.activeView == 'tables' or data.inspectorTab == 'light' or data.inspectorTab == 'effects' and data.effects.adding == '' or data.inspectorTab == 'object' and data.selectedEntityId ~= nil and data.scene.assignmentMode == 'settings'">
                 <div v-if="#data.controls.groups > 1" class="btn-row"><span v-for="group in data.controls.groups" class="btn" v-bind:class="group == data.controls.group and 'primary' or ''" @click="showControlGroup(group)">{{ group }}</span></div>
                 <div v-if="data.controls.error ~= ''" class="ui-editor-error">{{ data.controls.error }}</div>
                 <div v-if="data.controls.first > 0" class="hint control-more" @click="scrollControls(-1)">{{ data.controls.first }} more above</div>
-                <div v-for="control in data.controls.visible" class="control">
+                <div v-for="control in data.controls.visible" class="control" v-bind:class="data.activeView == 'tables' and control.column == data.tables.column and data.tables.pictureKey == '' and 'on' or ''">
                     <div class="control-head">
                         <span v-if="control.kind == 'slider'" class="control-value" v-bind:class="data.focusedField == 'data.controls.text' and data.controls.editing == control.key and 'focused' or ''" @click="editControl(control.key)">{{ data.focusedField == 'data.controls.text' and data.controls.editing == control.key and data.inspectorDisplay or control.value }}</span>
                         <span v-if="control.authored and control.kind ~= 'color'" class="control-reset" @click="resetControl(control.key)">Reset</span>
@@ -1359,12 +1579,18 @@
                         <div class="picker-field" style="background: {{ control.pick.pure }};"><div class="picker-white"><div class="picker-black" @mousedown="pressColor('field')" @mousemove="dragColor($event)" @mouseup="releaseColor"></div></div><div class="picker-dot" style="left: {{ control.pick.across }}%; top: {{ control.pick.down }}%;"></div></div>
                         <div class="control-track" @mousedown="pressColor('hue')" @mousemove="dragColor($event)" @mouseup="releaseColor"><div class="control-rail picker-hue"><div class="control-knob" style="left: {{ control.pick.hue }}%;"></div></div></div>
                         <div class="control-track" @mousedown="pressColor('solid')" @mousemove="dragColor($event)" @mouseup="releaseColor"><div class="control-rail" style="background: linear-gradient(90deg, {{ control.pick.clear }}, {{ control.pick.whole }});"><div class="control-knob" style="left: {{ control.pick.solid }}%;"></div></div></div>
-                        <div class="hint">Its shade, its hue, and how solid it is. These are the page's colors:</div>
+                        <div class="hint">Its shade, its hue, and how solid it is. These are the {{ data.activeView == 'tables' and 'table' or 'page' }}'s colors:</div>
                         <div><span v-for="color in control.pick.colors" class="picker-color" style="background: {{ color }};" @click="useColor(color)"></span></div>
                         <div v-if="control.authored" class="btn-row"><span class="btn" @click="resetControl(control.key)">Reset this color</span></div>
                     </div>
                     <div v-if="control.kind == 'choice'" class="btn-row"><span v-for="option in control.options" class="btn" v-bind:class="option.on and 'primary' or ''" @click="chooseControl(option.id)">{{ option.label }}</span></div>
                     <div v-if="control.kind == 'text'" class="inspector-input control-text" v-bind:class="data.focusedField == 'data.controls.text' and data.controls.editing == control.key and 'focused' or ''" @click="editControl(control.key)">{{ (data.focusedField == 'data.controls.text' and data.controls.editing == control.key and data.inspectorDisplay or control.value):gsub(',', ', ') }}</div>
+                    <div v-if="data.activeView == 'tables' and control.key == data.tables.pictureKey">
+                        <div class="hint">Click one, or type a part of its name to find it.</div>
+                        <div class="picture-tiles"><div v-for="tile in data.tables.pictures" class="picture-tile" v-bind:class="tile.on and 'on' or ''" @click="pickTablePicture(tile.file)"><img v-if="tile.image ~= ''" src="{{ tile.image }}"></div></div>
+                        <div v-if="data.tables.morePictures > 0" class="hint">{{ data.tables.morePictures }} more</div>
+                    </div>
+                    <div v-if="control.problem ~= ''" class="ui-editor-error">{{ control.problem }}</div>
                     <div v-if="control.hint ~= ''" class="hint">{{ control.hint }}</div>
                     <div v-if="data.focusedField == 'data.controls.text' and data.controls.editing == control.key" class="hint">Press Enter to use it.</div>
                 </div>

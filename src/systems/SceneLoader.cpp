@@ -20,6 +20,7 @@
 #include "controllers/Game.h"
 #include "controllers/ScriptManager.h"
 #include "util/Logger.h"
+#include "util/SourceText.h"
 
 bool SceneLoader::LoadScripts(const std::string &scenePath)
 {
@@ -27,7 +28,7 @@ bool SceneLoader::LoadScripts(const std::string &scenePath)
 
     try
     {
-        m_sceneYAML = YAML::LoadFile(resources.Find(scenePath));
+        m_sceneYAML = YAML::Load(SourceText::Read(resources.Find(scenePath))); // Or as the editor has it, unsaved
 
         // Parse scene name
         std::string sceneName = "Unnamed Scene";

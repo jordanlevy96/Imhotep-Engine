@@ -2,6 +2,7 @@
 
 #include "controllers/WindowManager.h"
 #include "controllers/ScriptManager.h"
+#include "controllers/WindowHost.h"
 
 #include <GLFW/glfw3.h>
 
@@ -182,6 +183,12 @@ void error_callback(int error, const char *description)
     fprintf(stderr, "GLFW Error %d: %s\n", error, description);
 }
 
+void WindowManager::SetHost(WindowHost *host)
+{
+    m_host = host;
+    m_hidden = host != nullptr;
+}
+
 bool WindowManager::Initialize(int const width, int const height)
 {
     m_isShutdown = false;
@@ -239,6 +246,14 @@ bool WindowManager::Initialize(int const width, int const height)
     std::cout << "GLSL version: " << glGetString(GL_SHADING_LANGUAGE_VERSION) << std::endl;
 
     SetVSync(true);
+    if (m_host)
+    {
+        EnableTestInputOverrides(true); // Only the host's input counts.
+        if (!m_host->Start())
+        {
+            return false;
+        }
+    }
 
     // Use framebuffer size for viewport (handles Retina/HiDPI displays)
     const glm::ivec2 framebuffer = GetFramebufferSize();
@@ -274,6 +289,10 @@ void WindowManager::Shutdown()
 
     if (m_window != nullptr)
     {
+        if (m_host)
+        {
+            m_host->Stop();
+        }
         glfwDestroyWindow(m_window);
         m_window = nullptr;
     }
@@ -307,10 +326,19 @@ void WindowManager::CancelClose()
 void WindowManager::PollEvents()
 {
     glfwPollEvents();
+    if (m_host)
+    {
+        m_host->Poll(*this);
+    }
 }
 
 void WindowManager::SwapBuffers()
 {
+    if (m_host)
+    {
+        m_host->Present();
+        return;
+    }
     if (m_window != nullptr)
     {
         glfwSwapBuffers(m_window);
@@ -386,6 +414,10 @@ bool WindowManager::IsFullscreen() const
 
 glm::vec2 WindowManager::GetSize() const
 {
+    if (m_host)
+    {
+        return glm::vec2(m_host->GetFramebufferSize()) / m_host->GetPixelRatio();
+    }
     int width = 0;
     int height = 0;
     if (m_window != nullptr)
@@ -407,6 +439,10 @@ float WindowManager::GetPixelRatio() const
 
 glm::ivec2 WindowManager::GetFramebufferSize() const
 {
+    if (m_host)
+    {
+        return m_host->GetFramebufferSize();
+    }
     int width = 0;
     int height = 0;
     if (m_window != nullptr)
@@ -622,13 +658,13 @@ void WindowManager::SendTestMouseButton(glm::vec2 position, bool pressed, int bu
     EmitMouseButton(position, button, pressed ? GLFW_PRESS : GLFW_RELEASE, mods);
 }
 
-void WindowManager::SendTestKey(const std::string &keyName, int mods)
+void WindowManager::SendTestKey(const std::string &keyName, int mods, int action)
 {
     InputEvent event;
     event.type = InputTypes::Key;
     event.input = keyName;
     event.mods = mods;
-    event.action = GLFW_PRESS;
+    event.action = action;
     DispatchInput(event);
 }
 
@@ -642,18 +678,26 @@ void WindowManager::SendTestText(const std::string &text)
 
 void WindowManager::resize_callback(GLFWwindow *window, int fbWidth, int fbHeight)
 {
+    WindowManager &wm = GetInstance();
+    if (!wm.m_host) // The hidden window's size means nothing to a host.
+    {
+        wm.SendResize({fbWidth, fbHeight});
+    }
+}
+
+void WindowManager::SendResize(glm::ivec2 framebuffer)
+{
     // Update OpenGL viewport to match new framebuffer size
-    glViewport(0, 0, fbWidth, fbHeight);
+    glViewport(0, 0, framebuffer.x, framebuffer.y);
 
     // Broadcast a Resize event to every C++ handler (HTMLRendererMT, editor
     // viewport sizing, Game's camera). The window's user pointer is not read
     // here: the editor and the splash window never set it to a Game.
     InputEvent event;
     event.type = InputTypes::Resize;
-    event.input = glm::vec2(static_cast<float>(fbWidth), static_cast<float>(fbHeight));
+    event.input = glm::vec2(framebuffer);
 
-    WindowManager &wm = GetInstance();
-    for (auto it = wm.m_inputHandlers.rbegin(); it != wm.m_inputHandlers.rend(); ++it)
+    for (auto it = m_inputHandlers.rbegin(); it != m_inputHandlers.rend(); ++it)
     {
         const auto &[id, handler] = *it;
         (void)id;

@@ -34,11 +34,12 @@ configure_file(
     @ONLY
 )
 
-# Reads parts of a scene file: environment, camera, effects and pictures. Without OpenGL, so tools and tests build it without core.
+# Reads parts of a scene file: environment, camera, effects and pictures, and the data tables. Without OpenGL, so tools and tests build it without core.
 set(IMHOTEP_SCENE_ENVIRONMENT_SOURCES
     "src/systems/SceneEnvironment.cpp"
     "src/systems/SceneCamera.cpp"
     "src/systems/SceneFields.cpp"
+    "src/systems/DataTables.cpp"
     "src/systems/SpriteSettings.cpp"
     "src/systems/SceneEffect.cpp"
     "src/systems/SkySun.cpp"
@@ -51,6 +52,7 @@ set(IMHOTEP_SCENE_ENVIRONMENT_SOURCES
 
 add_library(core SHARED
     "src/Camera.cpp"
+    "src/controllers/EditorHost.cpp"
     "src/controllers/EngineCore.cpp"
     "src/controllers/Game.cpp"
     "src/controllers/PlayRun.cpp"
@@ -62,6 +64,7 @@ add_library(core SHARED
     "src/systems/HierarchySystem.cpp"
     "src/systems/RenderSystem.cpp"
     ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
+    "src/systems/DataTablesLua.cpp"
     "src/systems/ScreenEffects.cpp"
     "src/systems/SpritePlan.cpp"
     "src/systems/SpriteSystem.cpp"
@@ -100,6 +103,7 @@ add_library(core SHARED
     "src/util/Shader.cpp"
     "src/util/SpriteSheet.cpp"
     "src/util/TransformUtils.cpp"
+    "src/util/ViewLink.cpp"
     "external/glad/src/glad.c"
 )
 
@@ -114,6 +118,9 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 add_subdirectory(external/yaml-cpp)
 add_subdirectory(external/sol2)
+# Apple's headers have a nil of their own, so sol2 may leave sol::nil out there. Without it everywhere, sol::nil doesn't
+# build on any system. Write sol::lua_nil.
+target_compile_definitions(sol2 INTERFACE SOL_NO_NIL=1)
 add_subdirectory(external/litehtml)
 
 # Quill logging library (all platforms)
@@ -366,6 +373,8 @@ set(IMHOTEP_EDITOR_SOURCES
     "src/editor/Editor.cpp"
     "src/editor/EditorCamera.cpp"
     "src/editor/EditorColorPick.cpp"
+    "src/editor/EditorPlay.cpp"
+    "src/editor/EditorTables.cpp"
     "src/editor/EditorUIView.cpp"
     "src/editor/SceneViewport.cpp"
     "src/editor/CodeBox.cpp"
@@ -376,16 +385,19 @@ set(IMHOTEP_EDITOR_SOURCES
     "src/editor/EffectSettings.cpp"
     "src/editor/ElementHandles.cpp"
     "src/editor/ElementStyle.cpp"
+    "src/editor/GameView.cpp"
     "src/editor/LightSettings.cpp"
     "src/editor/PageCode.cpp"
     "src/editor/PageElements.cpp"
     "src/editor/PageSource.cpp"
     "src/editor/PictureSettings.cpp"
+    "src/editor/PictureThumbnail.cpp"
     "src/editor/ScriptPreview.cpp"
     "src/editor/SettingControl.cpp"
     "src/editor/SelectionOutline.cpp"
     "src/editor/ScreenLines.cpp"
     "src/editor/StyleText.cpp"
+    "src/editor/TableEdit.cpp"
     "src/editor/TransformGizmo.cpp"
     "src/editor/UIPage.cpp"
     "src/editor/UITemplateManager.cpp"
@@ -423,7 +435,7 @@ add_executable(imhotep-stress-bench
 )
 target_link_libraries(imhotep-stress-bench PRIVATE core)
 
-# Belts, miners and chests on a grid (include/gridsim). Uses no other part of the engine.
+# Belts and machines on a grid (include/gridsim). Uses no other part of the engine.
 option(IMHOTEP_BUILD_GRIDSIM "Build the grid simulation" ON)
 if(IMHOTEP_BUILD_GRIDSIM)
     add_library(imhotep_gridsim STATIC
@@ -689,6 +701,22 @@ if(IMHOTEP_BUILD_TESTS)
     target_link_libraries(imhotep-scene-environment-tests PRIVATE imhotep_test_support yaml-cpp::yaml-cpp)
     add_test(NAME engine.scene-environment COMMAND imhotep-scene-environment-tests)
 
+    add_executable(imhotep-data-tables-tests "tests/DataTablesTests.cpp")
+    target_link_libraries(imhotep-data-tables-tests PRIVATE imhotep_test_support core)
+    target_compile_definitions(imhotep-data-tables-tests PRIVATE IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    add_test(NAME engine.data-tables COMMAND imhotep-data-tables-tests)
+
+    add_executable(imhotep-table-edit-tests
+        "tests/TableEditTests.cpp"
+        "src/editor/ColorText.cpp"
+        "src/editor/PictureSettings.cpp"
+        "src/editor/SceneDocument.cpp"
+        "src/editor/SettingControl.cpp"
+        "src/editor/TableEdit.cpp"
+    )
+    target_link_libraries(imhotep-table-edit-tests PRIVATE imhotep_test_support core)
+    add_test(NAME editor.table-edit COMMAND imhotep-table-edit-tests)
+
     add_executable(imhotep-shadow-view-tests "tests/ShadowViewTests.cpp" "src/systems/ShadowView.cpp")
     target_include_directories(imhotep-shadow-view-tests PRIVATE include ${core_INCLUDE_DIRS})
     target_link_libraries(imhotep-shadow-view-tests PRIVATE imhotep_test_support)
@@ -794,6 +822,7 @@ if(IMHOTEP_BUILD_TESTS)
         "tests/EditorPlayTests.cpp"
         "src/editor/PlaySession.cpp"
         "src/editor/SceneDocument.cpp"
+        "src/util/ViewLink.cpp"
         ${IMHOTEP_SCENE_ENVIRONMENT_SOURCES}
         "src/editor/SceneSession.cpp"
     )
@@ -803,6 +832,13 @@ if(IMHOTEP_BUILD_TESTS)
         IMHOTEP_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
     )
     add_test(NAME editor.play-session COMMAND imhotep-editor-play-tests)
+
+    if(NOT WIN32) # A game plays in the editor's view on macOS and Linux only.
+        add_executable(imhotep-view-link-tests "tests/ViewLinkTests.cpp" "src/util/ViewLink.cpp")
+        target_include_directories(imhotep-view-link-tests PRIVATE include)
+        target_link_libraries(imhotep-view-link-tests PRIVATE imhotep_test_support)
+        add_test(NAME editor.view-link COMMAND imhotep-view-link-tests)
+    endif()
 
     add_executable(imhotep-editor-ui-state-tests "tests/EditorUIStateTests.cpp")
     target_link_libraries(imhotep-editor-ui-state-tests PRIVATE imhotep_test_support core)
@@ -960,13 +996,19 @@ if(IMHOTEP_BUILD_TESTS)
         ARGS --game ../examples/game-folder --capture-frame @OUT_DIR@/game.png --capture-frames 40
         CAPTURE_FILE game.png)
 
+    # A game whose content comes from its data tables.
+    imhotep_add_render_test(data-tables
+        TARGET imhotep
+        ARGS --game ../examples/data-tables --capture-frame @OUT_DIR@/tables.png --capture-frames 40
+        CAPTURE_FILE tables.png)
+
     # VaporQube's ground and sky with the "peaks" terrain. The default "folds" are in vaporqube-scenario.
     imhotep_add_render_test(terrain-peaks
         TARGET imhotep
         ARGS --config ../res/conf/terrain_demo.yaml --capture-frame @OUT_DIR@/terrain.png --capture-frames 30
         CAPTURE_FILE terrain.png)
 
-    # Belts, miners and chests of the grid simulation, shown with cubes.
+    # The machines of the grid simulation, shown with cubes.
     if(IMHOTEP_BUILD_GRIDSIM)
         imhotep_add_render_test(grid-demo
             TARGET imhotep
@@ -997,6 +1039,12 @@ if(IMHOTEP_BUILD_TESTS)
     imhotep_add_render_test(editor-code
         TARGET imhotep-editor
         ARGS --scene ../res/scenes/tests/EffectsDemo.yaml --render-capture @OUT_DIR@/editor.ppm --render-capture-tab code
+        CAPTURE_FILE editor.ppm)
+
+    # An example's data table with pictures in it, and the fields of its first row.
+    imhotep_add_render_test(editor-tables
+        TARGET imhotep-editor
+        ARGS --game ../examples/data-tables --render-capture @OUT_DIR@/editor.ppm --render-capture-tab tables --render-capture-select things
         CAPTURE_FILE editor.ppm)
 
     # VaporQube's page with its code, values and screens. The scene that is open is another one, so none shows behind it.
@@ -1031,16 +1079,18 @@ if(IMHOTEP_BUILD_TESTS)
         IMHOTEP_PLAY_EXECUTABLE="$<TARGET_FILE:imhotep>")
     add_dependencies(imhotep-editor-window-tests imhotep)
     # In parts, so that they can run side by side.
-    add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests "--test-suite-exclude=shader panel,UI pages")
+    add_test(NAME render.editor-window COMMAND imhotep-editor-window-tests "--test-suite-exclude=shader panel,UI pages,play,data tables")
     add_test(NAME render.editor-shader-panel COMMAND imhotep-editor-window-tests "--test-suite=shader panel")
     add_test(NAME render.editor-ui-pages COMMAND imhotep-editor-window-tests "--test-suite=UI pages")
-    set_tests_properties(render.editor-window render.editor-shader-panel render.editor-ui-pages PROPERTIES
+    add_test(NAME render.editor-play COMMAND imhotep-editor-window-tests "--test-suite=play")
+    add_test(NAME render.editor-data-tables COMMAND imhotep-editor-window-tests "--test-suite=data tables")
+    set_tests_properties(render.editor-window render.editor-shader-panel render.editor-ui-pages render.editor-play render.editor-data-tables PROPERTIES
         LABELS render TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
     # The shader panel's tests keep an effect of their own in res/ for a moment. Tests that read the whole folder wait.
     set_tests_properties(render.editor-shader-panel editor.script-preview editor.scene-document PROPERTIES
         RESOURCE_LOCK effects-folder)
     if(NOT APPLE AND NOT WIN32)
-        set_tests_properties(render.editor-window render.editor-shader-panel render.editor-ui-pages PROPERTIES
+        set_tests_properties(render.editor-window render.editor-shader-panel render.editor-ui-pages render.editor-play render.editor-data-tables PROPERTIES
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
     endif()
 

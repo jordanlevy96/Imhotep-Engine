@@ -112,6 +112,9 @@ TEST_CASE("new fields and objects go after the others, laid out like them")
     CHECK(Saved(scene, [](YAML::Node data) { data["capabilities"]["input"] = true; }) == scene + "  input: true\n");
     CHECK(Saved("name: New\nobjects: []  # none yet\n", [&](YAML::Node data) { data["objects"].push_back(barrel); }) ==
           "name: New\nobjects:  # none yet\n  - name: barrel\n    transform:\n      pos: { x: 1, y: 0 }\n");
+    // What was short where it came from stays short.
+    CHECK(Saved("name: New\n", [](YAML::Node data) { data["needs"] = YAML::Load("{ stone: 2, wood: 1 }"); }) ==
+          "name: New\nneeds: { stone: 2, wood: 1 }\n");
 }
 
 TEST_CASE("a removed entry takes its own comments along and leaves the others")

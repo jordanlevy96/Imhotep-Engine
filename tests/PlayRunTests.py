@@ -143,6 +143,23 @@ def test_game_in_its_own_folder() -> None:
         require(code == 2 and report == "", report)
 
 
+def test_data_tables_are_checked_at_the_start() -> None:
+    with tempfile.TemporaryDirectory(prefix="imhotep-play-test-") as temporary:
+        folder = Path(temporary) / "tables game"
+        shutil.copytree(resources.parent / "examples/data-tables", folder)
+        code, report = play("--game", str(folder), "--play", "60")
+        require(code == 0 and "result: OK, 60 of 60 ticks" in report, report)
+
+        things = folder / "tables/things.yaml"
+        right = things.read_text()
+        require("    paint: orange\n" in right, "things.yaml no longer has the row this test breaks")
+        things.write_text(right.replace("    paint: orange\n", "    paint: ornge\n").replace("    seconds: 3\n", ""))
+        code, report = play("--game", str(folder), "--play", "60")
+        require(code == 1 and "the game did not start" in report, report)
+        require("things, crate, paint: paints has no 'ornge'. Did you mean 'orange'?" in report, report)
+        require("things, walker, seconds: is missing" in report, report)
+
+
 def test_bad_arguments() -> None:
     for arguments in (["--play"], ["--play", "0"], ["--play", "216001"], ["--play", "ten"], ["--play", "5", "--play-seed", "-1"],
                       ["--play-seed", "3"], ["--play", "5", "--smoke-test"],
@@ -154,7 +171,8 @@ def test_bad_arguments() -> None:
 def main() -> int:
     for test in (test_bad_arguments, test_clean_run_repeats, test_vaporqube_repeats,
                  test_script_error_is_located_and_contained, test_load_failures_are_reported,
-                 test_scenes_made_for_one_case, test_game_in_its_own_folder):
+                 test_scenes_made_for_one_case, test_game_in_its_own_folder,
+                 test_data_tables_are_checked_at_the_start):
         test()
     print("Play run tests passed")
     return 0

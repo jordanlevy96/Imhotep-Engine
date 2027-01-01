@@ -256,6 +256,19 @@ TEST_CASE("A number is taken hold of and turned, as one step of undo")
     CHECK(shader.box.GetSelected() == "2.51");
 }
 
+TEST_CASE("Steps of several boxes in the same moment have the same time")
+{
+    CodeBox first("a"), second("b"), third("c");
+    {
+        const CodeBox::Moment together;
+        first.Replace("a1");
+        second.Replace("b1");
+    }
+    third.Replace("c1");
+    CHECK(first.GetStepTime(false) == second.GetStepTime(false));
+    CHECK(third.GetStepTime(false) > first.GetStepTime(false));
+}
+
 TEST_CASE("Steps of several boxes can be put in order, and one that goes on is one")
 {
     CodeBox first("a"), second("b");
