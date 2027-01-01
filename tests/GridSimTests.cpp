@@ -7,6 +7,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <map>
 #include <random>
 #include <sstream>
@@ -213,6 +214,45 @@ TEST_CASE("GridSim: a miner fills a chest over a belt, then all of it sleeps")
     world.Run(600);
     CHECK(world.In({10, 9}, Red) == 20);
     CHECK(world.sim.Count().linesAwake == 0);
+}
+
+TEST_CASE("GridSim: a belt stands still from its end on while it fills up, and runs again when there is room")
+{
+    World world;
+    world.Ground({9, 11}, Red);
+    world.Put(Miner, {9, 11});
+    world.Row(Belt, {9, 10}, East, 7);
+    world.Put(Chest, {16, 10});
+    const auto running = [&world]
+    {
+        std::string belts;
+        for (int x = 10; x < 16; ++x)
+        {
+            belts += world.sim.IsBeltRunning({x, 10}) ? '>' : '.';
+        }
+        return belts;
+    };
+    CHECK_MESSAGE(running() == ">>>>>>", "an empty belt runs");
+    std::vector<std::string> stopped; // Each time more of it stands still than ever before
+    for (int step = 0; step < 2000; ++step)
+    {
+        world.Run(1);
+        const std::string now = running();
+        CHECK_MESSAGE(now.find(".>") == std::string::npos, "never in front of one that runs");
+        const auto still = static_cast<std::size_t>(std::count(now.begin(), now.end(), '.'));
+        if (still > stopped.size())
+        {
+            stopped.push_back(now);
+        }
+    }
+    CHECK(stopped == std::vector<std::string>{">>>>>.", ">>>>..", ">>>...", ">>....", ">.....", "......"});
+
+    CHECK(world.sim.TakeOut({16, 10}, Red, 1) == 1);
+    world.Run(1);
+    CHECK_MESSAGE(running() == ">>>>>>", "room for one moves the whole belt");
+    world.Run(ItemUnits / 6);
+    CHECK_MESSAGE(running() == "......", "by one item");
+    CHECK_MESSAGE(!world.sim.IsBeltRunning({16, 10}), "not a belt");
 }
 
 TEST_CASE("GridSim: a miner between two items sleeps")
@@ -856,6 +896,110 @@ TEST_CASE("GridSim: under random edits nothing is lost and nothing gets stuck as
     MESSAGE(makers << " makers at work, " << arms << " arms with an item");
     CHECK_MESSAGE(makers > 500, "a run in which they do nothing would prove little");
     CHECK(arms > 1000);
+}
+
+namespace
+{
+    /// Steps once, and compares what the belts said with what their items did.
+    /// @return How many belts stood still with items on them, and how many moved theirs
+    std::pair<int, int> StepAndWatchBelts(World &world)
+    {
+        using Places = std::map<std::pair<float, float>, ItemID>;
+        const auto itemsOn = [&world](TilePos tile)
+        {
+            Places places;
+            for (const BeltItem &item : world.Items(tile, tile))
+            {
+                places[{item.x, item.y}] = item.item;
+            }
+            return places;
+        };
+        std::map<std::pair<int, int>, Places> before;
+        std::map<std::pair<int, int>, bool> ran;
+        for (int i = 0; i < world.sim.Width() * world.sim.Height(); ++i)
+        {
+            const TilePos tile{i % world.sim.Width(), i / world.sim.Width()};
+            if (Places places = itemsOn(tile); !places.empty())
+            {
+                before[{tile.x, tile.y}] = std::move(places);
+                ran[{tile.x, tile.y}] = world.sim.IsBeltRunning(tile);
+            }
+            else if (const PieceID id = world.sim.At(tile); id != NoPiece)
+            {
+                const TypeID type = world.sim.Get(id).type;
+                REQUIRE_MESSAGE(world.sim.IsBeltRunning(tile) == (type == Belt || type == FastBelt), "empty");
+            }
+        }
+        world.Run(1);
+        std::pair<int, int> count;
+        for (const auto &[tile, items] : before)
+        {
+            CAPTURE(tile.first);
+            CAPTURE(tile.second);
+            const Places after = itemsOn({tile.first, tile.second});
+            const auto same = std::count_if(items.begin(), items.end(),
+                                            [&after](const auto &item) { return after.count(item.first) > 0; });
+            const auto gone = static_cast<std::ptrdiff_t>(items.size()) - same;
+            // One can be handed on and one taken by the arm, also where the belt stands still.
+            REQUIRE((ran[tile] ? gone > 0 : gone <= 2));
+            ++(ran[tile] ? count.second : count.first);
+        }
+        return count;
+    }
+} // namespace
+
+TEST_CASE("GridSim: a belt says that it stands still exactly where its items do")
+{
+    std::pair<int, int> seen;
+    for (unsigned seed = 1; seed <= 20; ++seed)
+    {
+        CAPTURE(seed);
+        std::mt19937 random(seed);
+        const auto pick = [&random](int count)
+        {
+            return static_cast<int>(random() % static_cast<unsigned>(count));
+        };
+        // A belt with a chest at its end, belts that join it from both sides, and arms that take from it
+        World world;
+        world.Row(pick(2) == 0 ? Belt : FastBelt, {10, 10}, East, 8);
+        world.Put(Chest, {18, 10});
+        std::vector<TilePos> chests{{18, 10}};
+        for (int x = 10; x < 18; x += 2)
+        {
+            for (const Direction turn : {North, South})
+            {
+                const int way = turn == North ? 1 : -1;
+                const int what = pick(4);
+                if (what < 2)
+                {
+                    world.Row(Belt, {x, 10 + 3 * way}, turn, 3);
+                    const TilePos miner{x, turn == North ? 14 : 5};
+                    world.Ground(miner, Red);
+                    world.Put(Miner, miner, turn);
+                }
+                else if (what == 2)
+                {
+                    world.Put(Arm, {x, 10 + way}, Opposite(turn));
+                    world.Put(Chest, {x, 10 + 2 * way});
+                    chests.push_back({x, 10 + 2 * way});
+                }
+            }
+        }
+        for (int step = 0; step < 1200; ++step)
+        {
+            if (pick(60) == 0)
+            {
+                world.sim.TakeOut(chests[static_cast<std::size_t>(pick(static_cast<int>(chests.size())))], Red,
+                                  static_cast<std::uint32_t>(pick(12)));
+            }
+            const std::pair<int, int> now = StepAndWatchBelts(world);
+            seen.first += now.first;
+            seen.second += now.second;
+        }
+    }
+    MESSAGE(seen.first << " stood still, " << seen.second << " ran");
+    CHECK_MESSAGE(seen.first > 5000, "belts that never fill up would prove little");
+    CHECK(seen.second > 10000);
 }
 
 TEST_CASE("GridSim: the same start and the same edits give the same result")

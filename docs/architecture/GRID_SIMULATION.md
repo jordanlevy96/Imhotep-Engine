@@ -71,6 +71,7 @@ Sizes and outlets are for a piece that faces north. Placing it with another turn
 | `grid:GetMaker(x, y)` | `"no recipe"`, `"making"`, `"waiting"` for items or `"full"`; how far it is, from 0 to 1; and its recipe or nil |
 | `grid:GetArm(x, y)` | `"waiting"`, `"bringing"`, `"blocked"` or `"returning"`; where its hand is, from 0 over the tile it takes from to 1; and the item in it or nil |
 | `grid:GetMiner(x, y)` | `"mining"`, `"blocked"` or `"empty"`, and how far it is with its item, from 0 to 1 |
+| `grid:GetBelt(x, y)` | `"stopped"` while there are items on the belt's tile and none of them can move, or else `"running"`. For drawing: a moving belt stands still where its items do. An empty belt runs |
 | `grid:ItemsIn(x, y, toX, toY)` | List of `{ x, y, item }` for the items on belts in that rectangle. For small views: a table for each item is slow for thousands |
 | `grid:GetSize()` | Width and height |
 | `grid:SizeOf(name, turn)`, `grid:KindOf(name)`, `grid:OutletOf(name, x, y, turn)` | What a piece would cover there; its kind, such as `"belt"`; and the tile a miner would give to |

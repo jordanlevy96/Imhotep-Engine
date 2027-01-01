@@ -96,6 +96,9 @@ namespace imhotep::gridsim
         /// @return Where an item has room now
         Stretch Take(const Found &item);
 
+        /// True if there are items on a part of the line and none of them has room to move.
+        bool StandsStill(Stretch part) const;
+
         /// Looks for room for an item whose distance to the end is @p distance. The wait it gives holds
         /// for places at least ItemUnits from the end: nearer, taking the first item off can make room at once.
         /// Take() can make room anywhere.
