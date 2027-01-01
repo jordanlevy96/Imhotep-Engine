@@ -124,6 +124,31 @@ namespace
                     REQUIRE(line.PopFront() == plain.items.front().second);
                     plain.items.erase(plain.items.begin());
                 }
+                if (pick(1, 100) > 90)
+                {
+                    // As an arm does: the first item of a kind that is further back than some place
+                    const int past = pick(-1, length);
+                    const auto kind = static_cast<ItemID>(pick(1, 5));
+                    const auto wanted = std::find_if(plain.items.begin(), plain.items.end(), [&](const auto &item)
+                                                     { return item.first > past && item.second == kind; });
+                    const BeltLine::Found found = line.FindItem(past, [kind](ItemID item) { return item == kind; });
+                    REQUIRE(found.found == (wanted != plain.items.end()));
+                    if (found.found)
+                    {
+                        REQUIRE(found.distance == wanted->first);
+                        REQUIRE(line.ItemAt(found.index) == kind);
+                        const BeltLine::Stretch room = line.Take(found);
+                        plain.items.erase(wanted);
+                        for (int at = 0; at <= length; at += 15)
+                        {
+                            const bool inside = (at >= room.near && at <= room.far) ||
+                                                (ring && (at + length <= room.far || at - length >= room.near));
+                            REQUIRE((!inside || plain.Fits(at)));
+                        }
+                        REQUIRE(room.near <= found.distance);
+                        REQUIRE(room.far >= found.distance);
+                    }
+                }
                 REQUIRE(ItemsOf(line) == plain.items);
                 REQUIRE(std::string(line.FindMistake()).empty());
             }

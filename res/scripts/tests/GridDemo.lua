@@ -1,11 +1,12 @@
--- A small grid to walk and build on: miners, belts that join, a ring, and chests. GridSim (C++) moves
+-- A small grid to walk and build on: miners, belts that join, a ring, chests, and a machine with arms. GridSim (C++) moves
 -- everything, GridBuilder.lua turns the mouse into edits, and this script shows the result with cubes.
 GridDemo = {}
 
 local WIDTH, HEIGHT = 24, 14
 local WALK_SPEED = 5 -- tiles a second
 local REACH = 6      -- tiles
-local ITEM_COLORS = { red = vec4(0.95, 0.35, 0.30, 1), blue = vec4(0.35, 0.60, 0.98, 1) }
+local ITEM_COLORS = { red = vec4(0.95, 0.35, 0.30, 1), blue = vec4(0.35, 0.60, 0.98, 1),
+    green = vec4(0.40, 0.85, 0.45, 1) }
 local GROUND_COLORS = { red = vec4(0.55, 0.36, 0.32, 1), blue = vec4(0.34, 0.42, 0.58, 1) }
 local STEPS = { north = { 0, -1 }, east = { 1, 0 }, south = { 0, 1 }, west = { -1, 0 } }
 
@@ -16,7 +17,7 @@ function GridDemo:ready()
 
     self.cube = CreateRenderComponent("Lighting.shader", "cube.obj")
     self.light = GetEntityByName("Light")
-    self.itemBoxes, self.pieceBoxes, self.miners, self.chests = {}, {}, {}, {}
+    self.itemBoxes, self.pieceBoxes = {}, {}
 
     self.machines = dofile(RES_PATH .. "scripts/tests/GridDemoMachines.lua")
     self.grid = GridSim.new(self.machines, WIDTH, HEIGHT)
@@ -73,6 +74,12 @@ function GridDemo:setUp()
     ground(7, 8, 2, "red")
     place("miner", 7, 8, "south")
     place("chest", 8, 10)
+
+    -- An arm takes red and blue from the belt to a mixer, and another one takes away what it makes.
+    place("arm", 11, 5, "south")
+    place("mixer", 11, 6)
+    place("arm", 13, 6, "east")
+    place("chest", 14, 6)
 
     -- Room to build.
     ground(17, 2, 3, "red")
@@ -181,6 +188,18 @@ function GridDemo:show()
         local _, progress = self.grid:GetMiner(miner.x, miner.y)
         GetTransform(miner.piston).Pos.y = 0.55 + 0.4 * progress
     end
+    for _, mixer in ipairs(self.mixers) do
+        local _, progress = self.grid:GetMaker(mixer.x, mixer.y)
+        GetTransform(mixer.drum).Scale.y = 0.1 + 0.3 * progress
+    end
+    for _, arm in ipairs(self.arms) do
+        local _, across, item = self.grid:GetArm(arm.x, arm.y)
+        local way = STEPS[arm.turn]
+        local hand = GetTransform(arm.hand)
+        hand.Pos = vec3(arm.x + 0.5 + way[1] * (across * 2 - 1) * 0.8 - WIDTH / 2, 0.75,
+            arm.y + 0.5 + way[2] * (across * 2 - 1) * 0.8 - HEIGHT / 2)
+        hand.Color = item and ITEM_COLORS[item] or vec4(0.75, 0.72, 0.35, 1)
+    end
     for _, chest in ipairs(self.chests) do
         local count = 0
         for _, held in pairs(self.grid:Contents(chest.x, chest.y)) do
@@ -198,7 +217,7 @@ function GridDemo:showPieces()
     for _, id in ipairs(self.pieceBoxes) do
         DestroyEntity(id)
     end
-    self.pieceBoxes, self.miners, self.chests = {}, {}, {}
+    self.pieceBoxes, self.miners, self.chests, self.mixers, self.arms = {}, {}, {}, {}, {}
     local function box(...)
         local id = self:box(...)
         table.insert(self.pieceBoxes, id)
@@ -221,6 +240,14 @@ function GridDemo:showPieces()
                     box((x + 1) * 0.42 + (outX + 0.5) * 0.58, (y + 1) * 0.42 + (outY + 0.5) * 0.58, 0, 0.5, 0.5, 0.35,
                         vec4(0.75, 0.72, 0.35, 1))
                     table.insert(self.miners, { x = x, y = y, piston = piston })
+                elseif kind == "maker" then
+                    box(x + 1, y + 1, 0, 1.8, 1.8, 0.8, vec4(0.42, 0.52, 0.50, 1))
+                    local drum = box(x + 1, y + 1, 0.4, 1.1, 1.1, 0.8, vec4(0.40, 0.85, 0.45, 1))
+                    table.insert(self.mixers, { x = x, y = y, drum = drum })
+                elseif kind == "arm" then
+                    box(x + 0.5, y + 0.5, 0, 0.5, 0.5, 0.6, vec4(0.55, 0.57, 0.62, 1))
+                    table.insert(self.arms, { x = x, y = y, turn = piece.turn, hand = box(x, y, 0, 0.26, 0.26, 0.26,
+                        vec4(1, 1, 1, 1)) })
                 else
                     box(x + 0.5, y + 0.5, 0, 0.9, 0.9, 0.8, vec4(0.62, 0.45, 0.30, 1))
                     local fill = box(x + 0.5, y + 0.5, 0.8, 0.7, 0.7, 0.02, vec4(0.95, 0.90, 0.75, 1))
@@ -261,7 +288,8 @@ function GridDemo:showCursor()
 
     local name, turn = self.builder.name, self.builder.turn
     local wayX, wayY = self.grid:OutletOf(name, x, y, turn)
-    if not wayX and self.grid:KindOf(name) == "belt" then
+    local kind = self.grid:KindOf(name)
+    if kind == "belt" or kind == "arm" then
         wayX, wayY = x + STEPS[turn][1] * 0.6, y + STEPS[turn][2] * 0.6
     end
     way.Pos = wayX and vec3(wayX + 0.5 - WIDTH / 2, 0.45, wayY + 0.5 - HEIGHT / 2) or vec3(0, -100, 0)

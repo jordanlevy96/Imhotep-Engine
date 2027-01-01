@@ -2,7 +2,8 @@
  * @file GridSimSave.cpp
  * @brief Saves a running grid simulation as bytes, and makes one from them
  *
- * Layout: "IMGS", format version, names of the types, the grid, a checksum. Numbers are written seven
+ * Layout: "IMGS", format version, names of the types, the grid, a checksum. Version 2 added the makers and arms at
+ * the end of the grid. Numbers are written seven
  * bits to a byte, small ones first, so the file is the same on every machine. Who is asleep and what
  * for isn't saved: everything is awake after loading, which changes nothing but the cost of one step.
  */
@@ -15,7 +16,7 @@ namespace imhotep::gridsim
     namespace
     {
         constexpr char Mark[4] = {'I', 'M', 'G', 'S'};
-        constexpr std::uint64_t FormatVersion = 1;
+        constexpr std::uint64_t FormatVersion = 2;
         constexpr std::size_t ChecksumBytes = 8;
 
         std::uint64_t Checksum(const char *bytes, std::size_t count)
@@ -52,6 +53,17 @@ namespace imhotep::gridsim
                     Number(value);
                 }
             }
+            void Stacks(const std::vector<ItemStack> &stacks)
+            {
+                Number(stacks.size());
+                for (const ItemStack &stack : stacks)
+                {
+                    Number(stack.item);
+                    Number(stack.count);
+                }
+            }
+            /// The steps until something is done, and one more; 0 for never.
+            void Alarm(std::uint64_t doneAt, std::uint64_t step) { Number(doneAt == 0 ? 0 : doneAt - step + 1); }
             std::string &Bytes() { return m_bytes; }
 
         private:
@@ -160,11 +172,50 @@ namespace imhotep::gridsim
                 }
                 return m_numbers[saved - 1];
             }
+            /// @param gone True for one that no longer exists
+            std::uint16_t ReadIfAny(Reader &reader, bool &gone) const
+            {
+                const std::uint32_t saved = reader.Small(m_names.size());
+                const std::uint16_t number = saved == 0 ? None : m_numbers[saved - 1];
+                gone = saved != 0 && number == None;
+                return number;
+            }
 
         private:
             std::vector<std::string> m_names;
             std::vector<std::uint16_t> m_numbers;
         };
+
+        /// @param total Gets the number of all items
+        std::vector<ItemStack> ReadStacks(Reader &reader, const TypeNumbers &items, std::uint32_t &total)
+        {
+            std::vector<ItemStack> stacks(reader.Count());
+            std::uint64_t sum = 0;
+            for (ItemStack &stack : stacks)
+            {
+                stack.item = items.Read(reader);
+                stack.count = reader.Small();
+                sum += stack.count;
+            }
+            if (sum > std::numeric_limits<std::uint32_t>::max())
+            {
+                throw Broken{};
+            }
+            total = static_cast<std::uint32_t>(sum);
+            return stacks;
+        }
+
+        /// An item, or None. Unlike a recipe, an item that is gone can't be done without.
+        ItemID ReadHeld(Reader &reader, const TypeNumbers &items)
+        {
+            Reader peek = reader;
+            if (peek.Number() == 0)
+            {
+                reader = peek;
+                return None;
+            }
+            return items.Read(reader);
+        }
 
         /// The free list must hold exactly the entries that aren't in use, each once.
         template <typename InUse>
@@ -269,7 +320,7 @@ namespace imhotep::gridsim
             out.Number(miner.piece);
             if (miner.piece != NoPiece)
             {
-                out.Number(miner.doneAt == 0 ? 0 : miner.doneAt - m_step + 1);
+                out.Alarm(miner.doneAt, m_step);
                 out.Number(miner.held);
                 out.Number(miner.nextTile);
             }
@@ -282,15 +333,41 @@ namespace imhotep::gridsim
             out.Number(chest.piece);
             if (chest.piece != NoPiece)
             {
-                out.Number(chest.contents.size());
-                for (const ItemStack &stack : chest.contents)
-                {
-                    out.Number(stack.item);
-                    out.Number(stack.count);
-                }
+                out.Stacks(chest.contents);
             }
         }
         out.Numbers(m_freeChests);
+
+        out.Number(m_catalog->RecipeCount());
+        for (std::size_t id = 1; id <= m_catalog->RecipeCount(); ++id)
+        {
+            out.Text(m_catalog->GetRecipe(static_cast<RecipeID>(id)).name);
+        }
+        out.Number(m_makers.size());
+        for (const Maker &maker : m_makers)
+        {
+            out.Number(maker.piece);
+            if (maker.piece != NoPiece)
+            {
+                out.Number(maker.recipe);
+                out.Alarm(maker.doneAt, m_step);
+                out.Stacks(maker.in);
+                out.Stacks(maker.out);
+            }
+        }
+        out.Numbers(m_freeMakers);
+
+        out.Number(m_arms.size());
+        for (const Arm &arm : m_arms)
+        {
+            out.Number(arm.piece);
+            if (arm.piece != NoPiece)
+            {
+                out.Alarm(arm.doneAt, m_step);
+                out.Number(arm.held);
+            }
+        }
+        out.Numbers(m_freeArms);
 
         const std::uint64_t sum = Checksum(out.Bytes().data(), out.Bytes().size());
         for (std::size_t i = 0; i < ChecksumBytes; ++i)
@@ -311,7 +388,8 @@ namespace imhotep::gridsim
             }
             const std::size_t size = saved.size() - ChecksumBytes;
             Reader in(saved.data() + sizeof(Mark), size - sizeof(Mark));
-            if (in.Number() > FormatVersion)
+            const std::uint64_t version = in.Number();
+            if (version > FormatVersion)
             {
                 throw Broken{"the grid was saved by a newer version"};
             }
@@ -400,6 +478,17 @@ namespace imhotep::gridsim
                 return sim->m_pieces[id];
             };
 
+            const auto readAlarm = [&](AlarmClock &alarms, std::uint32_t id) -> std::uint64_t
+            {
+                const std::uint64_t wait = in.Number();
+                if (wait == 0)
+                {
+                    return 0;
+                }
+                alarms.Add(sim->m_step + wait - 1, id);
+                return sim->m_step + wait - 1;
+            };
+
             sim->m_lines.resize(in.Count());
             sim->m_linesAwake.Resize(sim->m_lines.size());
             for (std::uint32_t id = 0; id < sim->m_lines.size(); ++id)
@@ -445,21 +534,8 @@ namespace imhotep::gridsim
                     continue;
                 }
                 claim(miner.piece, PieceKind::Miner, id);
-                const std::uint64_t wait = in.Number();
-                if (wait != 0)
-                {
-                    miner.doneAt = sim->m_step + wait - 1;
-                    sim->m_minerAlarms.Add(miner.doneAt, id);
-                }
-                Reader peek = in;
-                if (peek.Number() == 0)
-                {
-                    in = peek;
-                }
-                else
-                {
-                    miner.held = items.Read(in);
-                }
+                miner.doneAt = readAlarm(sim->m_minerAlarms, id);
+                miner.held = ReadHeld(in, items);
                 miner.nextTile = in.Small();
             }
             sim->m_freeMiners = ReadFreeList(in, 0, sim->m_miners.size(),
@@ -475,21 +551,65 @@ namespace imhotep::gridsim
                     continue;
                 }
                 claim(chest.piece, PieceKind::Chest, id);
-                std::uint64_t total = 0;
-                for (std::size_t left = in.Count(); left > 0; --left)
-                {
-                    const ItemID item = items.Read(in);
-                    chest.contents.push_back({item, in.Small()});
-                    total += chest.contents.back().count;
-                }
-                if (total > std::numeric_limits<std::uint32_t>::max())
-                {
-                    throw Broken{};
-                }
-                chest.total = static_cast<std::uint32_t>(total);
+                chest.contents = ReadStacks(in, items, chest.total);
             }
             sim->m_freeChests = ReadFreeList(in, 0, sim->m_chests.size(),
                                              [&](std::uint32_t id) { return sim->m_chests[id].piece != NoPiece; });
+
+            if (version >= 2)
+            {
+                TypeNumbers recipes;
+                for (std::size_t left = in.Count(); left > 0; --left)
+                {
+                    const std::string name = in.Text();
+                    recipes.Add(name, catalog->FindRecipe(name));
+                }
+                sim->m_makers.resize(in.Count());
+                sim->m_makersAwake.Resize(sim->m_makers.size());
+                for (std::uint32_t id = 0; id < sim->m_makers.size(); ++id)
+                {
+                    Maker &maker = sim->m_makers[id];
+                    maker.piece = in.Small();
+                    if (maker.piece == NoPiece)
+                    {
+                        continue;
+                    }
+                    claim(maker.piece, PieceKind::Maker, id);
+                    bool gone = false;
+                    RecipeID recipe = recipes.ReadIfAny(in, gone);
+                    maker.doneAt = readAlarm(sim->m_makerAlarms, id);
+                    std::uint32_t total = 0;
+                    maker.in = ReadStacks(in, items, total);
+                    maker.out = ReadStacks(in, items, total);
+                    // Recipes are for the game to change. What this one no longer takes can be taken out again.
+                    const auto &can = sim->TypeOf(maker.piece).recipes;
+                    if (gone || (recipe != None && std::find(can.begin(), can.end(), recipe) == can.end()))
+                    {
+                        recipe = can.size() == 1 ? can.front() : RecipeID{None};
+                        maker.doneAt = 0;
+                    }
+                    sim->UseRecipe(maker, recipe);
+                }
+                sim->m_freeMakers = ReadFreeList(in, 0, sim->m_makers.size(),
+                                                 [&](std::uint32_t id) { return sim->m_makers[id].piece != NoPiece; });
+
+                sim->m_arms.resize(in.Count());
+                sim->m_armsAwake.Resize(sim->m_arms.size());
+                for (std::uint32_t id = 0; id < sim->m_arms.size(); ++id)
+                {
+                    Arm &arm = sim->m_arms[id];
+                    arm.piece = in.Small();
+                    if (arm.piece == NoPiece)
+                    {
+                        continue;
+                    }
+                    claim(arm.piece, PieceKind::Arm, id);
+                    arm.doneAt = readAlarm(sim->m_armAlarms, id);
+                    arm.held = ReadHeld(in, items);
+                }
+                sim->m_freeArms = ReadFreeList(in, 0, sim->m_arms.size(),
+                                               [&](std::uint32_t id) { return sim->m_arms[id].piece != NoPiece; });
+            }
 
             const bool allClaimed = std::none_of(sim->m_pieces.begin(), sim->m_pieces.end(), [](const Piece &piece)
                                                  { return piece.type != None && piece.part == Loose; });

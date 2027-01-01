@@ -99,6 +99,23 @@ namespace imhotep::gridsim
             m_chests[piece.part] = {};
             m_chests[piece.part].piece = id;
             break;
+        case PieceKind::Maker:
+            piece.part = TakeNumber(m_makers, m_freeMakers);
+            m_makers[piece.part] = {};
+            m_makers[piece.part].piece = id;
+            m_makersAwake.Resize(m_makers.size());
+            if (type.recipes.size() == 1)
+            {
+                UseRecipe(m_makers[piece.part], type.recipes.front());
+            }
+            break;
+        case PieceKind::Arm:
+            piece.part = TakeNumber(m_arms, m_freeArms);
+            m_arms[piece.part] = {};
+            m_arms[piece.part].piece = id;
+            m_armsAwake.Resize(m_arms.size());
+            m_armsAwake.Add(piece.part);
+            break;
         }
         WakeAround(at, FootprintSize(type, turn));
         return EditResult::Done;
@@ -135,10 +152,11 @@ namespace imhotep::gridsim
         SetTiles(piece, NoPiece);
         piece.turn = turn;
         SetTiles(piece, id);
-        if (type.kind == PieceKind::Miner)
+        if (type.kind == PieceKind::Miner || type.kind == PieceKind::Arm)
         {
-            StopWaiting({false, piece.part});
-            Wake({false, piece.part});
+            const Giver self{type.kind == PieceKind::Miner ? Giver::Kind::Miner : Giver::Kind::Arm, piece.part};
+            StopWaiting(self);
+            Wake(self);
         }
         WakeAround(piece.at, sizeBefore);
         WakeAround(piece.at, FootprintSize(type, turn));
@@ -172,7 +190,7 @@ namespace imhotep::gridsim
         }
         case PieceKind::Miner:
         {
-            StopWaiting({false, piece.part});
+            StopWaiting({Giver::Kind::Miner, piece.part});
             if (m_miners[piece.part].held != None)
             {
                 AddUp(left, m_miners[piece.part].held, 1);
@@ -186,13 +204,43 @@ namespace imhotep::gridsim
         case PieceKind::Chest:
         {
             Chest &chest = m_chests[piece.part];
-            WakeWaiters(chest);
+            WakeWaiters(chest.waiters);
             for (const ItemStack &stack : chest.contents)
             {
                 AddUp(left, stack.item, stack.count);
             }
             chest = {};
             m_freeChests.push_back(piece.part);
+            SetTiles(piece, NoPiece);
+            break;
+        }
+        case PieceKind::Maker:
+        {
+            Maker &maker = m_makers[piece.part];
+            WakeWaiters(maker.waiters);
+            for (const auto *stacks : {&maker.in, &maker.out})
+            {
+                for (const ItemStack &stack : *stacks)
+                {
+                    AddUp(left, stack.item, stack.count);
+                }
+            }
+            maker = {};
+            m_makersAwake.Remove(piece.part);
+            m_freeMakers.push_back(piece.part);
+            SetTiles(piece, NoPiece);
+            break;
+        }
+        case PieceKind::Arm:
+        {
+            StopWaiting({Giver::Kind::Arm, piece.part});
+            if (m_arms[piece.part].held != None)
+            {
+                AddUp(left, m_arms[piece.part].held, 1);
+            }
+            m_arms[piece.part] = {};
+            m_armsAwake.Remove(piece.part);
+            m_freeArms.push_back(piece.part);
             SetTiles(piece, NoPiece);
             break;
         }
@@ -203,6 +251,36 @@ namespace imhotep::gridsim
         return EditResult::Done;
     }
 
+    EditResult GridSim::SetRecipe(TilePos at, RecipeID recipe, std::vector<ItemStack> &left)
+    {
+        const PieceID id = m_tiles.Get(at);
+        if (id == NoPiece || TypeOf(id).kind != PieceKind::Maker)
+        {
+            return EditResult::Empty;
+        }
+        const auto &recipes = TypeOf(id).recipes;
+        if (recipe != None && std::find(recipes.begin(), recipes.end(), recipe) == recipes.end())
+        {
+            return EditResult::WrongRecipe;
+        }
+        Maker &maker = m_makers[m_pieces[id].part];
+        if (maker.recipe == recipe)
+        {
+            return EditResult::Done;
+        }
+        for (auto *stacks : {&maker.in, &maker.out})
+        {
+            for (const ItemStack &stack : *stacks)
+            {
+                AddUp(left, stack.item, stack.count);
+            }
+            stacks->clear();
+        }
+        UseRecipe(maker, recipe);
+        Changed(m_pieces[id].part);
+        return EditResult::Done;
+    }
+
     void GridSim::SetDeposit(TilePos at, Deposit deposit)
     {
         const bool empty = deposit.amount == 0 || !m_catalog->HasItem(deposit.item);
@@ -210,34 +288,34 @@ namespace imhotep::gridsim
         const PieceID id = m_tiles.Get(at);
         if (id != NoPiece && TypeOf(id).kind == PieceKind::Miner)
         {
-            Wake({false, m_pieces[id].part});
+            Wake({Giver::Kind::Miner, m_pieces[id].part});
         }
     }
 
-    /// Everything beside these tiles tries again to hand on what it holds.
+    /// Everything beside these tiles tries again to hand on what it holds, or to take something.
     void GridSim::WakeAround(TilePos at, TilePos size)
     {
-        const auto wake = [this](TilePos tile)
-        {
-            const PieceID id = m_tiles.Get(tile);
-            if (id == NoPiece || TypeOf(id).kind == PieceKind::Chest)
-            {
-                return;
-            }
-            const Giver giver{TypeOf(id).kind == PieceKind::Belt, m_pieces[id].part};
-            StopWaiting(giver);
-            Wake(giver);
-        };
-        for (int x = 0; x < size.x; ++x)
-        {
-            wake(at + TilePos{x, -1});
-            wake(at + TilePos{x, size.y});
-        }
-        for (int y = 0; y < size.y; ++y)
-        {
-            wake(at + TilePos{-1, y});
-            wake(at + TilePos{size.x, y});
-        }
+        ForEachAround(at, size,
+                      [this](PieceID id)
+                      {
+                          Giver giver{Giver::Kind::Line, m_pieces[id].part};
+                          switch (TypeOf(id).kind)
+                          {
+                          case PieceKind::Belt:
+                              break;
+                          case PieceKind::Miner:
+                              giver.kind = Giver::Kind::Miner;
+                              break;
+                          case PieceKind::Arm:
+                              giver.kind = Giver::Kind::Arm;
+                              break;
+                          case PieceKind::Chest:
+                          case PieceKind::Maker:
+                              return; // They hand on nothing by themselves.
+                          }
+                          StopWaiting(giver);
+                          Wake(giver);
+                      });
     }
 
     // ------------------------------------------------------------------------
@@ -296,7 +374,7 @@ namespace imhotep::gridsim
                 }
                 const std::uint32_t id = m_pieces[near].part;
                 Line &line = m_lines[id];
-                StopWaiting({true, id});
+                StopWaiting({Giver::Kind::Line, id});
                 WakeWaiters(line, BeltLine::Never);
                 line.belt.ForEachItem(
                     [&](int distance, ItemID item)
