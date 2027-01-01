@@ -146,9 +146,17 @@ namespace
                });
     }
 
+    /// Plain values that came from { } or [ ], or that ask for them
+    bool IsShort(const YAML::Node &node)
+    {
+        return node.Style() == YAML::EmitterStyle::Flow && std::all_of(node.begin(), node.end(), [&](const auto &entry)
+               { return node.IsMap() ? entry.second.IsScalar() : entry.IsScalar(); });
+    }
+
+    /// Whether a new value gets lines of its own
     bool IsBlock(const YAML::Node &node)
     {
-        return (node.IsMap() || node.IsSequence()) && node.size() > 0 && !IsVector(node);
+        return (node.IsMap() || node.IsSequence()) && node.size() > 0 && !IsVector(node) && !IsShort(node);
     }
 
     std::string BlockText(const YAML::Node &node, size_t column, int depth);

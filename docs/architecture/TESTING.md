@@ -72,6 +72,7 @@ Golden-image tests (CTest label `render`) draw a fixed frame and compare it with
 | `render.editor-effects` | The same scene in the editor, with the Effects tab open (`--render-capture-tab effects`) |
 | `render.editor-code` | The same with the shader panel open (`--render-capture-tab code`) |
 | `render.editor-ui` | The UI pages view with VaporQube's page (`--render-capture-tab ui`) |
+| `render.editor-tables` | The data tables view with a table of `examples/data-tables` (`--render-capture-tab tables --render-capture-select things`) |
 | `render.editor-hidpi` | The frame of `render.editor-selection` with 2 pixels per window unit, as on a Retina display (`--simulate-pixel-ratio 2`) |
 
 ```sh

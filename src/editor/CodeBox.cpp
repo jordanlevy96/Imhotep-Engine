@@ -15,6 +15,10 @@ namespace
     constexpr int kTab = 4;
     constexpr size_t kMostSteps = 200;
 
+    // One clock for all boxes, so that their steps can be put in order.
+    std::uint64_t clockTime = 0;
+    int clockHolds = 0; ///< CodeBox::Moments that stop it
+
     bool IsWordPart(char c)
     {
         return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
@@ -61,10 +65,20 @@ void CodeBox::SetHabits(const std::string &comment, const std::string &commentEn
     m_indent = std::max(indent, 1);
 }
 
+CodeBox::Moment::Moment()
+{
+    clockTime += clockHolds++ == 0 ? 1 : 0;
+}
+
+CodeBox::Moment::~Moment()
+{
+    --clockHolds;
+}
+
 void CodeBox::Keep(std::vector<State> &history, State state)
 {
-    static std::uint64_t time = 0; // One clock for all boxes, so that their steps can be put in order.
-    state.time = ++time;
+    clockTime += clockHolds == 0 ? 1 : 0;
+    state.time = clockTime;
     history.push_back(std::move(state));
     if (history.size() > kMostSteps)
     {

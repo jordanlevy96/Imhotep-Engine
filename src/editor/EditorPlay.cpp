@@ -69,6 +69,10 @@ void Editor::Play(bool inView)
     {
         error = m_playSession.GetStatus();
     }
+    if (const auto &mistakes = m_tableView.tables.GetMistakes(); error.empty() && !mistakes.empty())
+    {
+        error = "Look at View > Data tables first. " + mistakes.front().Where() + ": " + mistakes.front().text;
+    }
     if (error.empty() && inView)
     {
         if (!ConfigLoader::LoadConfig(resources.Find(m_playSession.GetConfigPath()), game))

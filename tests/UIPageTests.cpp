@@ -323,4 +323,5 @@ TEST_CASE("Every letter of a file gets a color, also while it is unfinished")
     CHECK(ColorHtml("<b v-if=\"a\" id='c'>{{ d }}</b>") == "kk dddd fff tt nnnkfffffffkkkk");
     CHECK(ColorCss(".a { top: 1px; }").substr(0, 13) == "kk   ttt  nnn");
     CHECK(ColorLua("return \"a\" -- b").substr(0, 15) == "kkkkkk nnn cccc");
+    CHECK(ColorYaml("rows:\n- a b: { c: \"#1\" } # d") == "kkkk    ttt    t  nnnn   ccc");
 }

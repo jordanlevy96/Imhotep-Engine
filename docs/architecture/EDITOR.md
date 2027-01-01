@@ -203,6 +203,21 @@ Not with the mouse, so change these in the code: rules for `:hover`, the order o
 
 How it works: `TemplateParser` marks each element with its place in the template, `HTMLRendererMT::SetInspector` hands out the laid-out page on the render thread, and `PageElements` keeps its boxes and matched rules. `PageCode` leads from there to the code, `ElementStyle` finds and writes the CSS through `StyleText`, and `ElementHandles` turns the mouse's way into values.
 
+## Data tables
+
+![A table of things with their pictures, and the fields of the selected row on the right](images/data-tables.png)
+
+View > Data tables shows the [tables](DATA_TABLES.md) of the open game as sheets: a row for each thing, a column for each fact about it.
+
+- **Add definition** makes a row below the selected one. Type its name, and Tab or Enter goes on to the next cell. What still has to be filled in is red.
+- Click a cell to select it. Click it again, press Enter or just type to change it. Clicking elsewhere keeps what was typed, Esc doesn't. The arrow keys move over the sheet, and Delete empties a cell, or deletes the row from its name.
+- On the right are all fields of the row: sliders for numbers with a `min` and a `max`, buttons for choices and links to other tables, a color picker, and the pictures of the game and the engine to click on. A picture's frames, size and pivot are there too.
+- Another name for a row is written in every table that refers to it. A row that others use can't be deleted.
+- A paler value is the column's default. A dark cell is a field that this kind of row doesn't have (`when`).
+- **To fix** lists the mistakes in all tables. Click one to go there. Scripts in the scene view keep the last tables without mistakes, and Play waits until there are none.
+- **Add column** and **New table** make those. **Show file** has the rest, such as ranges and defaults: the file under the sheet, where the notes say what its words mean.
+- **Save** (Ctrl/Cmd+S) writes all changed tables, with their comments and layout. The scene view shows the changes before that. Undo and redo work on the tables, one step for a change, also when it is in several files.
+
 ## Menus and closing
 
 The menu bar is data: `menus` at the top of `res/ui/state/editor.lua`. Most items run the same method as a button. Shortcut keys are in `Editor::HandleEditorInput`.
@@ -217,7 +232,7 @@ Side panels take at most 38% of the window's width each. The mouse wheel over th
 
 - Undo: Ctrl/Cmd+Z. Redo: Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y. The Scene view also has Undo/Redo.
 - One run of typing in a field is one step, and so is one drag of a slider or an object.
-- In the UI pages view, undo and redo work on the code.
+- In the UI pages view, undo and redo work on the code, and in the data tables view on the tables.
 - Open and New clear the history. Undoing past a save marks the scene unsaved.
 - Edits an MCP client makes in the open editor (see [MCP server](../guides/MCP_SERVER.md#live-editor)) are steps here too.
 
@@ -240,9 +255,10 @@ The UI pages view draws the scene there too, behind the page, without the outlin
 - `src/editor/ScreenLines.cpp` and `res/shaders/ScreenLines.shader` — lines over the scene view.
 - `src/editor/ScriptPreview.cpp` — reads scripts' settings and runs the previews.
 - `src/editor/LightSettings.cpp` — turns the scene's light into controls and back.
-- `src/editor/CodePanel.cpp` — the code under the picture, for effects and UI pages: open files, unsaved code, changes from other programs. `CodeBox.cpp` is the box to type in, and `CodeLanguage.cpp` has the colors, comments and notes of each kind of file. Unsaved code reaches the engine through `SourceText`, and `ShaderMistakes` finds the lines in what graphics drivers say.
+- `src/editor/CodePanel.cpp` — the code under the picture, for effects, UI pages and data tables: open files, unsaved code, changes from other programs. `CodeBox.cpp` is the box to type in, and `CodeLanguage.cpp` has the colors, comments and notes of each kind of file. Unsaved code reaches the engine through `SourceText`, and `ShaderMistakes` finds the lines in what graphics drivers say.
 - `src/editor/EditorUIView.cpp` — the UI pages view. `UIPage.cpp` is the page without a window: its HTML, screens and values. `PageSource.cpp` reads the code for its parts and its mistakes.
 - `src/editor/EditorUIElement.cpp` — the selected element of a page: clicks, drags and its settings. `EditorColorPick.cpp` is the color picker, `ColorText.cpp` reads and writes colors.
+- `src/editor/EditorTables.cpp` — the data tables view. `TableEdit.cpp` has what it does without a window: a row's fields as controls, and each change as new text for the files. `PictureThumbnail.cpp` makes pictures small enough for the page.
 - `src/editor/PictureSettings.cpp` — turns an object's picture into controls and back.
 - `src/editor/EffectSettings.cpp` — reads effect shaders' settings. `SettingControl.cpp` has what it shares with scripts.
 - `src/editor/SelectionOutline.cpp` and `res/shaders/SelectionMask.shader`, `SelectionOutline.shader` — selection outline.

@@ -2,7 +2,7 @@
 
 A game's content as tables: a table for each kind of thing, a row for each thing, and everything about it in that row. A table is a text file in the game's folder `tables/`. The engine checks all of them before the game starts, and scripts read them.
 
-Try the example from `build/`: `./imhotep --game ../examples/data-tables`.
+Try the example from `build/`: `./imhotep --game ../examples/data-tables`. Change its tables in the editor, `./imhotep-editor --game ../examples/data-tables`, under View > Data tables ([how](EDITOR.md#data-tables)).
 
 ```yaml
 # tables/things.yaml
@@ -55,7 +55,7 @@ A column is its name and a type, or a type with more:
 | `unique: true` | No two rows have the same value |
 | `min`, `max`, `digits` | The range of a `number`, a `pair` or `amounts`. Counts in `amounts` are whole unless `digits` says otherwise |
 | `when: { moves: [hops, slides] }` | Only rows with one of these values in that column have this one. The other column is a `choice` or a `boolean` above it |
-| `label`, `hint`, `group` | For editors |
+| `label`, `hint`, `group` | What the editor shows: a name for the column, a line under its control, and the part of the right panel that has it |
 
 An option can have a label: `options: [small, { value: xl, label: Extra large }]`.
 
@@ -91,4 +91,4 @@ print(things.crate.distance)                  -- or by name
 
 `DataTables` (`include/systems/DataTables.h`) reads and checks, without OpenGL or Lua, through `SourceText`. `SetDataTables` (`DataTablesLua.h`) hands them to scripts. `EngineCore` calls both before anything runs Lua code of the game.
 
-To add a type of column: a value in `DataColumn::Type`, its name in `TypeNames`, its check in `CheckValue` and what Lua gets in `ToLua`.
+To add a type of column: a value in `DataColumn::Type`, its name in `TypeNames`, its check in `CheckValue`, what Lua gets in `ToLua`, and in the editor its control in `RowReader::AddColumn` and what that writes in `MakeValue` (both in `TableEdit.cpp`), plus a line in `types` of `res/ui/state/editor.lua`.
