@@ -429,6 +429,7 @@ if(IMHOTEP_BUILD_GRIDSIM)
     add_library(imhotep_gridsim STATIC
         "src/gridsim/BeltLine.cpp"
         "src/gridsim/Catalog.cpp"
+        "src/gridsim/GridRoute.cpp"
         "src/gridsim/GridSim.cpp"
         "src/gridsim/GridSimEdit.cpp"
         "src/gridsim/GridSimSave.cpp"
@@ -614,7 +615,8 @@ if(IMHOTEP_BUILD_TESTS)
     add_test(NAME engine.sparse-set COMMAND imhotep-sparse-set-tests)
 
     if(IMHOTEP_BUILD_GRIDSIM)
-        add_executable(imhotep-gridsim-tests "tests/BeltLineTests.cpp" "tests/GridSimTests.cpp" "tests/GridWalkerTests.cpp")
+        add_executable(imhotep-gridsim-tests "tests/BeltLineTests.cpp" "tests/GridRouteTests.cpp" "tests/GridSimTests.cpp"
+            "tests/GridWalkerTests.cpp")
         target_link_libraries(imhotep-gridsim-tests PRIVATE imhotep_test_support imhotep_gridsim)
         add_test(NAME engine.gridsim COMMAND imhotep-gridsim-tests)
         add_executable(imhotep-gridsim-lua-tests "tests/GridSimLuaTests.cpp")

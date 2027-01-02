@@ -264,7 +264,7 @@ namespace imhotep::gridsim
         return maker.recipe == None ? nullptr : &m_catalog->GetRecipe(maker.recipe);
     }
 
-    std::uint32_t GridSim::RoomFor(const Maker &maker, ItemID item) const
+    std::uint32_t GridSim::RoomIn(const Maker &maker, ItemID item) const
     {
         const Recipe *recipe = RecipeOf(maker);
         const std::uint32_t most =
@@ -308,7 +308,7 @@ namespace imhotep::gridsim
         for (const ItemStack &stack : held)
         {
             // Empty now, so there is room for each item that the recipe takes.
-            AddUp(RoomFor(maker, stack.item) != 0 ? maker.in : maker.out, stack.item, stack.count);
+            AddUp(RoomIn(maker, stack.item) != 0 ? maker.in : maker.out, stack.item, stack.count);
         }
         if (!HasAll(maker))
         {
@@ -320,7 +320,7 @@ namespace imhotep::gridsim
     {
         const std::uint32_t id = m_pieces[makerPiece].part;
         Maker &maker = m_makers[id];
-        if (RoomFor(maker, item) == 0)
+        if (RoomIn(maker, item) == 0)
         {
             Wait(giver, {Waiting::On::Maker, id});
             return false;
@@ -376,7 +376,7 @@ namespace imhotep::gridsim
     /// with an item that it can't put down while others are missing.
     bool GridSim::Wants(PieceID target, ItemID item) const
     {
-        return TypeOf(target).kind != PieceKind::Maker || RoomFor(m_makers[m_pieces[target].part], item) != 0;
+        return TypeOf(target).kind != PieceKind::Maker || RoomIn(m_makers[m_pieces[target].part], item) != 0;
     }
 
     GridSim::Takable GridSim::FindTakable(const Arm &arm) const
@@ -656,19 +656,14 @@ namespace imhotep::gridsim
             return 0;
         }
         const std::uint32_t part = m_pieces[id].part;
-        std::uint32_t added = 0;
+        const std::uint32_t added = std::min(count, RoomFor(at, item));
         if (TypeOf(id).kind == PieceKind::Chest)
         {
-            // It can hold more than its capacity, if that was larger when the grid was saved.
-            Chest &chest = m_chests[part];
-            const auto capacity = static_cast<std::uint32_t>(TypeOf(id).capacity);
-            added = std::min(count, capacity - std::min(capacity, chest.total));
-            chest.total += added;
-            AddUp(chest.contents, item, added);
+            m_chests[part].total += added;
+            AddUp(m_chests[part].contents, item, added);
         }
         else if (TypeOf(id).kind == PieceKind::Maker)
         {
-            added = std::min(count, RoomFor(m_makers[part], item));
             AddUp(m_makers[part].in, item, added);
             m_makersAwake.Add(part);
         }
@@ -677,6 +672,48 @@ namespace imhotep::gridsim
             WakeArmsAround(id);
         }
         return added;
+    }
+
+    std::uint32_t GridSim::RoomFor(TilePos at, ItemID item) const
+    {
+        const PieceID id = m_tiles.Get(at);
+        if (id == NoPiece || !m_catalog->HasItem(item))
+        {
+            return 0;
+        }
+        const std::uint32_t part = m_pieces[id].part;
+        switch (TypeOf(id).kind)
+        {
+        case PieceKind::Chest:
+        {
+            // It can hold more than its capacity, if that was larger when the grid was saved.
+            const auto capacity = static_cast<std::uint32_t>(TypeOf(id).capacity);
+            return capacity - std::min(capacity, m_chests[part].total);
+        }
+        case PieceKind::Maker:
+            return RoomIn(m_makers[part], item);
+        default:
+            return 0;
+        }
+    }
+
+    std::uint32_t GridSim::Offers(TilePos at, ItemID item) const
+    {
+        const PieceID id = m_tiles.Get(at);
+        if (id == NoPiece)
+        {
+            return 0;
+        }
+        const std::uint32_t part = m_pieces[id].part;
+        switch (TypeOf(id).kind)
+        {
+        case PieceKind::Chest:
+            return CountOf(m_chests[part].contents, item);
+        case PieceKind::Maker:
+            return CountOf(m_makers[part].out, item);
+        default:
+            return 0;
+        }
     }
 
     std::uint32_t GridSim::TakeOut(TilePos at, ItemID item, std::uint32_t count)

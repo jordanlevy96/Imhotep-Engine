@@ -107,6 +107,7 @@ namespace imhotep::gridsim
             if (type.recipes.size() == 1)
             {
                 UseRecipe(m_makers[piece.part], type.recipes.front());
+                m_makersAwake.Add(piece.part); // Its recipe may need nothing.
             }
             break;
         case PieceKind::Arm:

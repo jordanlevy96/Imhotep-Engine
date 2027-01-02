@@ -161,6 +161,10 @@ namespace imhotep::gridsim
         /// From a maker, what it made goes first. Without enough left to go on, it stops. @return How many came out
         std::uint32_t TakeOut(TilePos at, ItemID item, std::uint32_t count);
         std::vector<ItemStack> Contents(TilePos at) const; ///< Also of an arm: the item in its hand
+        /// How many of an item PutIn() would take.
+        std::uint32_t RoomFor(TilePos at, ItemID item) const;
+        /// How many of an item an arm could take out: of all that is in a chest, but from a maker only what it made.
+        std::uint32_t Offers(TilePos at, ItemID item) const;
         ///@}
 
         /// Tells a maker what to make; None for nothing. What was in it for another recipe is added to @p left.
@@ -347,7 +351,7 @@ namespace imhotep::gridsim
         // Makers and arms
         const Recipe *RecipeOf(const Maker &maker) const; ///< nullptr if it has none
         int HoldsOf(const Maker &maker) const { return TypeOf(maker.piece).holds; }
-        std::uint32_t RoomFor(const Maker &maker, ItemID item) const; ///< How many more of an item it takes in
+        std::uint32_t RoomIn(const Maker &maker, ItemID item) const; ///< How many more of an item it takes in
         bool HasAll(const Maker &maker) const;                        ///< Everything for one run
         bool IsFull(const Maker &maker) const;                        ///< Of what it made
         /// Gives a maker a recipe. What was in it for the one before stays inside, to be taken out.

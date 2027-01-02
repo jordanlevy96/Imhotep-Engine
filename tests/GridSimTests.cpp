@@ -434,7 +434,6 @@ TEST_CASE("Catalog: says what is wrong with a recipe, a maker and an arm")
         return error;
     };
     CHECK(mistake({"", {{Red, 1}}, {{Red, 1}}, 5}) == "a recipe needs a name");
-    CHECK(mistake({"a", {}, {{Red, 1}}, 5}) == "recipe 'a': it must take at least one item");
     CHECK(mistake({"a", {{Red, 1}}, {}, 5}) == "recipe 'a': it must give at least one item");
     CHECK(mistake({"a", {{Red, 1}, {Red, 2}}, {{Red, 1}}, 5}) == "recipe 'a': it takes the same item twice");
     CHECK(mistake({"a", {{Red, 1}}, {{Blue, 1}}, 5}) == "recipe 'a': it gives an item that doesn't exist");
@@ -505,6 +504,60 @@ TEST_CASE("GridSim: a maker takes what its recipe needs, and makes it into somet
     CHECK(world.sim.TakeOut(at, Green, 2) == 2);
     world.Run(30);
     CHECK(world.In(at, Green) == 6);
+}
+
+TEST_CASE("GridSim: a maker that needs nothing works until it is full, and says what it offers and has room for")
+{
+    auto catalog = std::make_shared<Catalog>();
+    std::string error;
+    REQUIRE(catalog->AddItem("red", error) == Red);
+    REQUIRE(catalog->AddItem("blue", error) == Blue);
+    REQUIRE(catalog->AddRecipe({"grow", {}, {{Red, 1}}, 10}, error) == 1);
+    REQUIRE(catalog->AddRecipe({"turn", {{Red, 2}}, {{Blue, 1}}, 10}, error) == 2);
+    for (const auto& [name, recipe, holds] : {std::tuple{"garden", 1, 3}, std::tuple{"kiln", 2, 4}})
+    {
+        PieceType maker;
+        maker.name = name;
+        maker.kind = PieceKind::Maker;
+        maker.recipes = {static_cast<RecipeID>(recipe)};
+        maker.holds = holds;
+        REQUIRE(catalog->AddPiece(maker, error) != None);
+    }
+    PieceType chest;
+    chest.name = "chest";
+    chest.kind = PieceKind::Chest;
+    chest.capacity = 5;
+    REQUIRE(catalog->AddPiece(chest, error) == 3);
+
+    GridSim sim(catalog, 10, 10);
+    std::vector<ItemStack> left;
+    for (TypeID type = 1; type <= 3; ++type)
+    {
+        REQUIRE(sim.Place(type, {type, 1}, Direction::North, left) == EditResult::Done);
+    }
+    for (int step = 0; step < 100; ++step)
+    {
+        sim.Step();
+        REQUIRE(sim.FindMistake().empty());
+    }
+    CHECK(sim.Offers({1, 1}, Red) == 3);
+    CHECK(sim.MakerAt({1, 1}).state == MakerState::Full);
+    CHECK(sim.RoomFor({1, 1}, Red) == 0);
+    CHECK(sim.TakeOut({1, 1}, Red, 1) == 1);
+    CHECK(sim.MakerAt({1, 1}).state != MakerState::Full);
+
+    CHECK(sim.RoomFor({2, 1}, Red) == 8);
+    CHECK(sim.RoomFor({2, 1}, Blue) == 0);
+    CHECK(sim.PutIn({2, 1}, Red, 3) == 3);
+    CHECK(sim.RoomFor({2, 1}, Red) == 5);
+    CHECK_MESSAGE(sim.Offers({2, 1}, Red) == 0, "it needs them itself");
+
+    CHECK(sim.PutIn({3, 1}, Red, 4) == 4);
+    CHECK(sim.RoomFor({3, 1}, Blue) == 1);
+    CHECK(sim.Offers({3, 1}, Red) == 4);
+    CHECK(sim.Offers({3, 1}, Blue) == 0);
+    CHECK(sim.Offers({9, 9}, Red) == 0);
+    CHECK(sim.RoomFor({9, 9}, Red) == 0);
 }
 
 TEST_CASE("GridSim: another recipe hands back what was inside")
