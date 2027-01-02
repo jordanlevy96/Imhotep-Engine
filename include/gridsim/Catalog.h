@@ -46,7 +46,7 @@ namespace imhotep::gridsim
     struct Recipe
     {
         std::string name;
-        std::vector<ItemStack> takes; ///< In the catalog in the order of the items' numbers, however they were given
+        std::vector<ItemStack> takes; ///< In the order of the items' numbers, however they were given. Can be empty.
         std::vector<ItemStack> gives;
         int steps = 0;
     };

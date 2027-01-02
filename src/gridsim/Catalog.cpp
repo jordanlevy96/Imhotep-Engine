@@ -23,12 +23,12 @@ namespace imhotep::gridsim
             return found == entries.end() ? None : static_cast<std::uint16_t>(found - entries.begin() + 1);
         }
 
-        /// One side of a recipe
+        /// One side of a recipe. It can take nothing, for what grows or is pumped up by itself.
         std::string FindMistake(const std::vector<ItemStack> &stacks, const Catalog &catalog, const std::string &side)
         {
-            if (stacks.empty())
+            if (stacks.empty() && side == "give")
             {
-                return "it must " + side + " at least one item";
+                return "it must give at least one item";
             }
             for (std::size_t i = 0; i < stacks.size(); ++i)
             {

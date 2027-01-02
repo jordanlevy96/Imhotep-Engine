@@ -301,6 +301,49 @@ TEST_CASE("GridWalker in Lua: walks at its speed and bumps into machines")
     CHECK(grid.Error("GridWalker.new(1, 1, 1):Walk(nil, 1, 1, 1)").find("GridSim") != std::string::npos);
 }
 
+TEST_CASE("GridRoutes in Lua: a walker finds its way around machines, and goes on with a saved route")
+{
+    LuaGrid grid;
+    const std::string error = grid.Error(R"(
+        local grid = GridSim.new(machines, 20, 20)
+        for y = 0, 9 do grid:Place("chest", 8, y) end
+        grid:Place("mason", 12, 3)
+        grid:SetRecipe(12, 3, "brick")
+        grid:PutIn(8, 0, "brick", 3)
+        assert(grid:Offers(8, 0, "brick") == 3 and grid:RoomFor(8, 0, "wall") == 17)
+        assert(grid:Offers(12, 3, "stone") == 0 and grid:RoomFor(12, 3, "stone") == 8)
+
+        local routes = GridRoutes.new(grid)
+        local walker = GridWalker.new(2.5, 2.5, 0.5)
+        local route = routes:Beside(walker, 12, 3, 2, 1)
+        local text = route:Pack()
+        local copy = GridWalker.new(2.5, 2.5, 0.5)
+        local state, x, y
+        for step = 1, 200 do
+            state, x, y = walker:Follow(grid, route, 3)
+            assert(state == "walking", state)
+            assert(not grid:IsInTheWay(math.floor(x), math.floor(y)))
+        end
+        local again = GridRoute.unpack(route:Pack())
+        copy:SetPosition(x, y)
+        repeat state, x, y = walker:Follow(grid, route, 3) until state ~= "walking"
+        local otherState, otherX, otherY
+        repeat otherState, otherX, otherY = copy:Follow(grid, again, 3) until otherState ~= "walking"
+        assert(state == "there" and otherState == "there" and x == otherX and y == otherY)
+        assert(walker:Reaches(12, 3, 2, 1, 0.5))
+
+        local found, atX, atY = routes:BesideItem(walker, "brick")
+        assert(found and atX == 8 and atY == 0)
+        assert(routes:BesideItem(walker, "wall") == nil)
+        assert(routes:Onto(walker, 8, 3) == nil and routes:Onto(walker, 9, 3))
+        assert(GridRoute.unpack("nonsense") == nil and text:match("^2,2,%d+$"))
+    )");
+    CHECK_MESSAGE(error == "", error);
+    CHECK(grid.Error("GridRoutes.new(5)").find("with a colon") != std::string::npos);
+    CHECK(grid.Error("GridWalker.new(1, 1, 1):Follow(GridSim.new(machines, 5, 5), nil, 1)").find("needs a route") !=
+          std::string::npos);
+}
+
 TEST_CASE("GridBuilder: belts follow a drag, each turned towards the next")
 {
     LuaGrid grid;

@@ -1,5 +1,6 @@
 /** @file GridSimLua.cpp Machine files in Lua, and the GridSim type for scripts. */
 #include "gridsim/GridSimLua.h"
+#include "gridsim/GridRoute.h"
 #include "gridsim/GridWalker.h"
 
 #include <algorithm>
@@ -439,6 +440,88 @@ namespace imhotep::gridsim
             return static_cast<int>(std::lround(units));
         }
 
+        GridRoute &RouteFrom(const sol::object &self)
+        {
+            if (!self.is<GridRoute>())
+            {
+                Fail("this needs a route, as GridRoutes gives it");
+            }
+            return self.as<GridRoute &>();
+        }
+
+        /// A finder with the grid it was made for.
+        struct Routes
+        {
+            std::shared_ptr<GridSim> sim;
+            RouteFinder finder;
+        };
+
+        Routes &RoutesFrom(const sol::object &self)
+        {
+            if (!self.is<Routes>())
+            {
+                Fail("call it with a colon, like routes:Beside(...)");
+            }
+            return self.as<Routes &>();
+        }
+
+        std::shared_ptr<Routes> MakeRoutes(const sol::object &grid, int limit)
+        {
+            const GridSim &sim = Self(grid); // says so if it is something else
+            return std::make_shared<Routes>(Routes{grid.as<std::shared_ptr<GridSim>>(), RouteFinder(sim, limit)});
+        }
+
+        sol::object ToObject(std::optional<GridRoute> route, sol::this_state state)
+        {
+            return route ? sol::make_object(state, std::move(*route)) : sol::object(sol::lua_nil);
+        }
+
+        void RegisterRoutes(sol::state_view lua)
+        {
+            using Object = sol::object;
+            auto route = lua.new_usertype<GridRoute>("GridRoute", sol::no_constructor);
+            route["unpack"] = [](Object text, sol::this_state state)
+            {
+                return ToObject(GridRoute::Unpack(Text(text, "a packed route")), state);
+            };
+            route["Pack"] = [](Object self)
+            {
+                return RouteFrom(self).Pack();
+            };
+
+            auto type = lua.new_usertype<Routes>("GridRoutes", sol::no_constructor);
+            type["new"] = sol::factories([](Object grid) { return MakeRoutes(grid, RouteFinder::DefaultLimit); },
+                                         [](Object grid, Object limit)
+                                         { return MakeRoutes(grid, WholeNumber(limit, "the limit")); });
+            type["Onto"] = [](Object self, Object walker, Object x, Object y, sol::this_state state)
+            {
+                Routes &routes = RoutesFrom(self);
+                return ToObject(routes.finder.Onto(*routes.sim, WalkerFrom(walker).Tile(), Tile(x, y)), state);
+            };
+            type["Beside"] =
+                [](Object self, Object walker, Object x, Object y, Object width, Object height, sol::this_state state)
+            {
+                Routes &routes = RoutesFrom(self);
+                return ToObject(
+                    routes.finder.Beside(*routes.sim, WalkerFrom(walker).Tile(), Tile(x, y), Tile(width, height)),
+                    state);
+            };
+            type["BesideItem"] = [](Object self, Object walker, Object item,
+                                    sol::this_state state) -> std::tuple<Object, sol::optional<int>, sol::optional<int>>
+            {
+                Routes &routes = RoutesFrom(self);
+                PieceID piece = NoPiece;
+                auto found = routes.finder.BesideItem(*routes.sim, WalkerFrom(walker).Tile(),
+                                                      ItemFrom(*routes.sim, item), piece);
+                if (!found)
+                {
+                    return {sol::lua_nil, sol::nullopt, sol::nullopt};
+                }
+                const TilePos at = routes.sim->Get(piece).at;
+                return {ToObject(std::move(found), state), at.x, at.y};
+            };
+        }
+
         void RegisterWalker(sol::state_view lua)
         {
             using Object = sol::object;
@@ -480,6 +563,20 @@ namespace imhotep::gridsim
                 return walker.Move(Self(sim), static_cast<int>(std::lround(x / length * step)),
                                    static_cast<int>(std::lround(y / length * step)));
             };
+            type["Follow"] = [](Object self, Object sim, Object route, Object speed)
+            {
+                GridWalker &walker = WalkerFrom(self);
+                const double distance = Number(speed, "the speed (tiles a second)") * TileUnits / StepsPerSecond;
+                if (!(distance >= 0.0 && distance <= 100.0 * TileUnits))
+                {
+                    Fail("the speed must be from 0 to 6000 tiles a second");
+                }
+                const WalkState state =
+                    Follow(walker, Self(sim), RouteFrom(route), static_cast<int>(std::lround(distance)));
+                constexpr const char *names[] = {"walking", "there", "blocked"};
+                return std::make_tuple(names[static_cast<int>(state)], static_cast<double>(walker.x) / TileUnits,
+                                       static_cast<double>(walker.y) / TileUnits);
+            };
             type["IsOn"] = [](Object self, Object x, Object y, Object width, Object height)
             {
                 return WalkerFrom(self).IsOn(Tile(x, y), Tile(width, height));
@@ -494,6 +591,7 @@ namespace imhotep::gridsim
     void RegisterGridSim(sol::state_view lua)
     {
         RegisterWalker(lua);
+        RegisterRoutes(lua);
         using Object = sol::object;
         auto grid = lua.new_usertype<GridSim>("GridSim", sol::no_constructor);
         grid["new"] = sol::factories(&Create);
@@ -631,6 +729,16 @@ namespace imhotep::gridsim
         {
             GridSim &sim = Self(self);
             return sim.TakeOut(Tile(x, y), ItemFrom(sim, item), Amount(count));
+        };
+        grid["RoomFor"] = [](Object self, Object x, Object y, Object item)
+        {
+            const GridSim &sim = Self(self);
+            return sim.RoomFor(Tile(x, y), ItemFrom(sim, item));
+        };
+        grid["Offers"] = [](Object self, Object x, Object y, Object item)
+        {
+            const GridSim &sim = Self(self);
+            return sim.Offers(Tile(x, y), ItemFrom(sim, item));
         };
         grid["Contents"] = [](Object self, Object x, Object y, sol::this_state state)
         {

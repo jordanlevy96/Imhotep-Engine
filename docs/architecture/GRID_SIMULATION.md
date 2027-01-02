@@ -42,7 +42,7 @@ end
 
 Every piece has a `name` and a `kind`. A field that isn't listed here is an error, so a spelling mistake can't hide. What the game itself wants to know about a piece or a recipe goes in a table called `game`, which the engine ignores.
 
-A recipe has a `name`, the items it `takes` and `gives` with their numbers, and the `seconds` it needs.
+A recipe has a `name`, the items it `takes` and `gives` with their numbers, and the `seconds` it needs. With `takes = {}` it makes something from nothing, like a well.
 
 | Kind | Fields |
 |---|---|
@@ -67,6 +67,7 @@ Sizes and outlets are for a piece that faces north. Placing it with another turn
 | `grid:At(x, y)` | `{ name, x, y, turn }` of the piece there, or nil |
 | `grid:SetDeposit(x, y, item, amount)`, `grid:GetDeposit(x, y)` | What a miner on the tile digs up. Endless without an amount; nothing without an item |
 | `grid:Contents(x, y)`, `grid:PutIn(x, y, item, count)`, `grid:TakeOut(x, y, item, count)` | The items in a chest or a maker, or in an arm's hand. The last two give how many went in or came out, and do nothing for an arm. A maker takes in only what its recipe needs |
+| `grid:RoomFor(x, y, item)`, `grid:Offers(x, y, item)` | How many of an item `PutIn` would take, and how many an arm could take out: of all that is in a chest, but from a maker only what it made |
 | `grid:SetRecipe(x, y, recipe)` | What a maker makes; nothing without a name. Answers like `Place`, with what was inside for the recipe before, or `false` and `"empty"` or `"not its recipe"` |
 | `grid:GetMaker(x, y)` | `"no recipe"`, `"making"`, `"waiting"` for items or `"full"`; how far it is, from 0 to 1; and its recipe or nil |
 | `grid:GetArm(x, y)` | `"waiting"`, `"bringing"`, `"blocked"` or `"returning"`; where its hand is, from 0 over the tile it takes from to 1; and the item in it or nil |
@@ -107,6 +108,24 @@ Sizes and outlets are for a piece that faces north. Placing it with another turn
 | `walker:GetPosition()`, `walker:SetPosition(x, y)` | Its middle, in tiles |
 | `walker:IsOn(x, y, width, height)` | Is some of it on these tiles? |
 | `walker:Reaches(x, y, width, height, reach)` | Is the nearest point of these tiles at most `reach` tiles away? |
+
+**Routes.** A walker that is at most a tile wide can find its own way, around machines and over belts. `GridRoutes` finds the shortest one, and the walker follows it a step at a time.
+
+```lua
+local routes = GridRoutes.new(grid)                     -- one for everybody on this grid
+local route = routes:Beside(walker, x, y, width, height) -- nil if there is no way
+-- each step:
+local state, x, y = walker:Follow(grid, route, 3)       -- at 3 tiles a second
+```
+
+| Call | Does |
+|---|---|
+| `GridRoutes.new(grid, limit)` | A search gives up after `limit` tiles, 20,000 if left out. Without a way it has to look at all it can reach |
+| `routes:Onto(walker, x, y)` | To that tile |
+| `routes:Beside(walker, x, y, width, height)` | To the nearest tile beside these, such as those of a machine |
+| `routes:BesideItem(walker, item)` | To the nearest chest or maker that offers the item, by the way there. Also gives its north-west tile |
+| `walker:Follow(grid, route, speed)` | One step. `"walking"`, `"there"`, or `"blocked"` when something was built in its way; and where it is now |
+| `route:Pack()`, `GridRoute.unpack(text)` | What is left of a route as a short text, for a save |
 
 **The tile under the mouse.** `GameManager.window:GetCursor()` gives the mouse, `GetGroundPoint(cursor.x, cursor.y, height)` the x and z of the ground it is over (nil in the sky), for any camera. `GameManager.window:IsMousePressed(0)` tells if the left button is held. Use the `InputTypes.CLICK` event as well, because a quick click can be over before a tick looks.
 
